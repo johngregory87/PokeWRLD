@@ -1,18 +1,11 @@
 import * as THREE from 'three';
 import { CHUNK_SIZE, type Building, type Tile, World } from './world';
-
-const palette: Record<Tile['kind'], number> = {
-  water: 0x3d87b5,
-  grass: 0x5ca54b,
-  ground: 0x84af67,
-  road: 0xb5a378,
-  bridge: 0x93785b,
-  plaza: 0xd0c39c,
-};
+import { roofTexture, signTexture, terrainAtlas, terrainUvs, wallTexture } from './procedural-textures';
 
 interface ChunkView {
   group: THREE.Group;
   terrain: THREE.BufferGeometry;
+  water?: THREE.BufferGeometry;
   instances: THREE.InstancedMesh[];
 }
 
@@ -25,27 +18,48 @@ export class WorldView {
   private readonly chunks = new Map<string, ChunkView>();
   private readonly queued = new Set<string>();
   private readonly queue: Array<[number, number]> = [];
-  private readonly groundMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  private readonly grassGeometry = new THREE.ConeGeometry(0.12, 0.45, 4);
-  private readonly grassMaterial = new THREE.MeshLambertMaterial({ color: 0x28743d });
-  private readonly treeGeometry = new THREE.ConeGeometry(0.65, 2.4, 6);
-  private readonly treeMaterial = new THREE.MeshLambertMaterial({ color: 0x347b44, flatShading: true });
+  private readonly terrainTexture = terrainAtlas();
+  private readonly groundMaterial = new THREE.MeshLambertMaterial({ map: this.terrainTexture, vertexColors: true, side: THREE.DoubleSide });
+  private readonly waveMaterial = new THREE.ShaderMaterial({
+    uniforms: { time: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    vertexShader: 'varying vec2 vWorld; void main(){ vWorld=position.xz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader: 'uniform float time; varying vec2 vWorld; void main(){ float a=sin(vWorld.x*1.6+vWorld.y*.7+time*1.2); float b=sin(vWorld.y*2.2-vWorld.x*.35-time*.8); float shimmer=smoothstep(1.28,1.85,a+b); gl_FragColor=vec4(.75,.95,1.0,shimmer*.27); }',
+  });
+  private readonly grassGeometry = new THREE.ConeGeometry(0.19, 0.58, 5);
+  private readonly grassMaterial = new THREE.MeshLambertMaterial({ color: 0x3d8c45, flatShading: true });
+  private readonly treeGeometry = new THREE.ConeGeometry(0.78, 1.7, 7);
+  private readonly treeUpperGeometry = new THREE.ConeGeometry(0.56, 1.5, 7);
+  private readonly roundTreeGeometry = new THREE.IcosahedronGeometry(0.91, 1);
+  private readonly treeMaterial = new THREE.MeshLambertMaterial({ color: 0x397c4d, flatShading: true });
+  private readonly treeLightMaterial = new THREE.MeshLambertMaterial({ color: 0x55a05a, flatShading: true });
   private readonly trunkGeometry = new THREE.CylinderGeometry(0.12, 0.17, 0.7, 5);
   private readonly trunkMaterial = new THREE.MeshLambertMaterial({ color: 0x6e5139 });
+  private readonly wallTextures = { house: wallTexture('house'), centre: wallTexture('centre'), shop: wallTexture('shop') };
   private readonly buildingMaterials: Record<Building['kind'], THREE.MeshLambertMaterial> = {
-    house: new THREE.MeshLambertMaterial({ color: 0xe8dcb8 }),
-    centre: new THREE.MeshLambertMaterial({ color: 0xfff1e3 }),
-    shop: new THREE.MeshLambertMaterial({ color: 0xf5e8ad }),
+    house: new THREE.MeshLambertMaterial({ map: this.wallTextures.house }),
+    centre: new THREE.MeshLambertMaterial({ map: this.wallTextures.centre }),
+    shop: new THREE.MeshLambertMaterial({ map: this.wallTextures.shop }),
   };
+  private readonly roofMap = roofTexture();
   private readonly roofMaterials: Record<Building['kind'], THREE.MeshLambertMaterial> = {
-    house: new THREE.MeshLambertMaterial({ color: 0x986955 }),
-    centre: new THREE.MeshLambertMaterial({ color: 0xd95059 }),
-    shop: new THREE.MeshLambertMaterial({ color: 0x3978b6 }),
+    house: new THREE.MeshLambertMaterial({ color: 0xa66750, map: this.roofMap, flatShading: true }),
+    centre: new THREE.MeshLambertMaterial({ color: 0xe75f68, map: this.roofMap, flatShading: true }),
+    shop: new THREE.MeshLambertMaterial({ color: 0x448fc6, map: this.roofMap, flatShading: true }),
   };
   private readonly bodyGeometry = new THREE.BoxGeometry(3, 2.2, 3);
   private readonly roofGeometry = new THREE.ConeGeometry(2.55, 1.25, 4);
+  private readonly foundationGeometry = new THREE.BoxGeometry(3.55, 0.16, 3.55);
+  private readonly foundationMaterial = new THREE.MeshLambertMaterial({ color: 0x8f8c75 });
   private readonly doorGeometry = new THREE.BoxGeometry(0.8, 1.2, 0.09);
   private readonly doorMaterial = new THREE.MeshLambertMaterial({ color: 0x594331 });
+  private readonly doorKnobGeometry = new THREE.SphereGeometry(0.055, 6, 4);
+  private readonly doorKnobMaterial = new THREE.MeshLambertMaterial({ color: 0xf5d17a });
+  private readonly signGeometry = new THREE.PlaneGeometry(1.22, 0.8);
+  private readonly signTextures = { centre: signTexture('centre'), shop: signTexture('shop') };
+  private readonly signMaterials = {
+    centre: new THREE.MeshBasicMaterial({ map: this.signTextures.centre, side: THREE.DoubleSide }),
+    shop: new THREE.MeshBasicMaterial({ map: this.signTextures.shop, side: THREE.DoubleSide }),
+  };
   private readonly npcBodyGeometry = new THREE.CylinderGeometry(0.26, 0.3, 0.65, 7);
   private readonly npcHeadGeometry = new THREE.SphereGeometry(0.24, 8, 6);
   private readonly npcSkinMaterial = new THREE.MeshLambertMaterial({ color: 0xe1b894 });
@@ -56,13 +70,16 @@ export class WorldView {
 
   constructor(container: HTMLElement, world: World) {
     this.world = world;
-    this.scene.background = new THREE.Color(0xa9d6d1);
-    this.scene.fog = new THREE.Fog(0xa9d6d1, 65, 105);
+    this.scene.background = new THREE.Color(0xb4d9d8);
+    this.scene.fog = new THREE.Fog(0xb4d9d8, 65, 105);
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, window.innerWidth < 700 ? 1.5 : 2));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.35;
     container.appendChild(this.renderer.domElement);
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x657951, 2.2));
-    const sun = new THREE.DirectionalLight(0xfff3cd, 2.2);
+    this.scene.add(new THREE.HemisphereLight(0xfff9e9, 0x648473, 2.1));
+    const sun = new THREE.DirectionalLight(0xffe7b6, 2.4);
     sun.position.set(-15, 25, 11);
     this.scene.add(sun);
     this.createPlayer();
@@ -71,13 +88,21 @@ export class WorldView {
   }
 
   private createPlayer(): void {
+    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.52, 16), new THREE.MeshBasicMaterial({ color: 0x203829, transparent: true, opacity: 0.28, depthWrite: false }));
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.y = 0.035;
     const clothes = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.42, 0.8, 8), new THREE.MeshLambertMaterial({ color: 0x394cbb }));
     clothes.position.y = 0.7;
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 7), new THREE.MeshLambertMaterial({ color: 0xf0c69d }));
     head.position.y = 1.28;
     const cap = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0xd84045 }));
     cap.position.y = 1.37;
-    this.player.add(clothes, head, cap);
+    const brim = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.07, 0.32), new THREE.MeshLambertMaterial({ color: 0xc72e3c }));
+    brim.position.set(0, 1.43, 0.24);
+    const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.62, 0.24), new THREE.MeshLambertMaterial({ color: 0x947353 }));
+    backpack.position.set(0, 0.76, -0.37);
+    const legs = [-0.22, 0.22].map((x) => { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.38, 0.3), new THREE.MeshLambertMaterial({ color: 0x314575 })); leg.position.set(x, 0.24, 0); return leg; });
+    this.player.add(shadow, ...legs, clothes, backpack, head, cap, brim);
     this.surfBoard.position.y = 0.08;
     this.surfBoard.visible = false;
     this.player.add(this.surfBoard);
@@ -106,16 +131,29 @@ export class WorldView {
   setReducedMotion(enabled: boolean): void { this.reducedMotion = enabled; }
 
   private makeBuilding(building: Building, group: THREE.Group): void {
+    const height = building.kind === 'house' ? 2.15 + Math.abs(building.x * 11 + building.z * 7) % 3 * 0.17 : 2.3;
+    const foundation = new THREE.Mesh(this.foundationGeometry, this.foundationMaterial);
+    foundation.position.set(building.x + 0.5, 0.07, building.z + 0.5);
+    group.add(foundation);
     const body = new THREE.Mesh(this.bodyGeometry, this.buildingMaterials[building.kind]);
-    body.position.set(building.x + 0.5, 1.1, building.z + 0.5);
+    body.scale.y = height / 2.2;
+    body.position.set(building.x + 0.5, height / 2 + 0.16, building.z + 0.5);
     group.add(body);
     const roof = new THREE.Mesh(this.roofGeometry, this.roofMaterials[building.kind]);
     roof.rotation.y = Math.PI / 4;
-    roof.position.set(building.x + 0.5, 2.7, building.z + 0.5);
+    roof.position.set(building.x + 0.5, height + 0.74, building.z + 0.5);
     group.add(roof);
     const door = new THREE.Mesh(this.doorGeometry, this.doorMaterial);
-    door.position.set(building.x + 0.5, 0.65, building.z + 2.045);
+    door.position.set(building.x + 0.5, 0.75, building.z + 2.045);
     group.add(door);
+    const knob = new THREE.Mesh(this.doorKnobGeometry, this.doorKnobMaterial);
+    knob.position.set(building.x + 0.76, 0.76, building.z + 2.11);
+    group.add(knob);
+    if (building.kind !== 'house') {
+      const sign = new THREE.Mesh(this.signGeometry, this.signMaterials[building.kind]);
+      sign.position.set(building.x + 0.5, height - 0.32, building.z + 2.09);
+      group.add(sign);
+    }
     if (building.kind === 'house') {
       const outfit = this.npcOutfits[Math.abs(building.x * 7 + building.z * 13) % this.npcOutfits.length];
       const body = new THREE.Mesh(this.npcBodyGeometry, outfit);
@@ -130,9 +168,13 @@ export class WorldView {
     const group = new THREE.Group();
     const positions: number[] = [];
     const colors: number[] = [];
+    const uvs: number[] = [];
     const indices: number[] = [];
+    const waterPositions: number[] = [];
+    const waterIndices: number[] = [];
     const grass: Array<[number, number]> = [];
-    const trees: Array<[number, number]> = [];
+    const pines: Array<[number, number]> = [];
+    const roundTrees: Array<[number, number]> = [];
     const visitedBuildings = new Set<string>();
     const color = new THREE.Color();
     for (let lz = 0; lz < CHUNK_SIZE; lz++) {
@@ -144,13 +186,22 @@ export class WorldView {
         const index = positions.length / 3;
         positions.push(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1);
         indices.push(index, index + 2, index + 1, index, index + 3, index + 2);
-        color.setHex(palette[tile.kind]);
-        if (tile.biome === 'hills' && tile.kind === 'ground') color.multiplyScalar(0.85);
-        if (tile.biome === 'wetland' && tile.kind === 'ground') color.multiplyScalar(0.78);
-        color.multiplyScalar(tile.shade);
+        const [u0, v0, u1, v1] = terrainUvs(tile.kind);
+        uvs.push(u0, v0, u1, v0, u1, v1, u0, v1);
+        color.setRGB(1, 1, 1);
+        if (tile.biome === 'hills' && tile.kind === 'ground') color.multiplyScalar(0.89);
+        if (tile.biome === 'wetland' && tile.kind === 'ground') color.multiplyScalar(0.84);
+        color.multiplyScalar(Math.max(0.83, Math.min(1.1, tile.shade)));
         for (let vertex = 0; vertex < 4; vertex++) colors.push(color.r, color.g, color.b);
-        if (tile.kind === 'grass' && (x + z) % 2 === 0) grass.push([x + 0.5, z + 0.5]);
-        if (tile.tree) trees.push([x + 0.5, z + 0.5]);
+        if (tile.kind === 'water') {
+          const waterIndex = waterPositions.length / 3;
+          waterPositions.push(x, -0.115, z, x + 1, -0.115, z, x + 1, -0.115, z + 1, x, -0.115, z + 1);
+          waterIndices.push(waterIndex, waterIndex + 2, waterIndex + 1, waterIndex, waterIndex + 3, waterIndex + 2);
+        }
+        if (tile.kind === 'grass' && (x + z) % 2 === 0) {
+          grass.push([x + 0.3, z + 0.38], [x + 0.69, z + 0.68]);
+        }
+        if (tile.tree) (tile.biome === 'hills' || (x * 13 + z * 17) % 3 === 0 ? pines : roundTrees).push([x + 0.5, z + 0.5]);
         if (tile.building) {
           const key = `${tile.building.x},${tile.building.z}`;
           if (!visitedBuildings.has(key) && x === tile.building.x && z === tile.building.z) {
@@ -163,9 +214,19 @@ export class WorldView {
     const terrain = new THREE.BufferGeometry();
     terrain.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     terrain.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    terrain.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     terrain.setIndex(indices);
+    terrain.computeVertexNormals();
     terrain.computeBoundingSphere();
     group.add(new THREE.Mesh(terrain, this.groundMaterial));
+    let water: THREE.BufferGeometry | undefined;
+    if (waterPositions.length) {
+      water = new THREE.BufferGeometry();
+      water.setAttribute('position', new THREE.Float32BufferAttribute(waterPositions, 3));
+      water.setIndex(waterIndices);
+      water.computeBoundingSphere();
+      group.add(new THREE.Mesh(water, this.waveMaterial));
+    }
     const instances: THREE.InstancedMesh[] = [];
     const transform = new THREE.Object3D();
     const addInstances = (locations: Array<[number, number]>, geometry: THREE.BufferGeometry, material: THREE.Material, height: number): void => {
@@ -174,7 +235,7 @@ export class WorldView {
       locations.forEach(([x, z], i) => {
         transform.position.set(x, height, z);
         transform.rotation.y = (x * 17 + z * 11) % (Math.PI * 2);
-        transform.scale.setScalar(0.8 + ((x * 7 + z * 13) % 5) * 0.06);
+        transform.scale.setScalar(0.78 + Math.abs(Math.floor(x * 7 + z * 13) % 7) * 0.055);
         transform.updateMatrix();
         mesh.setMatrixAt(i, transform.matrix);
       });
@@ -182,14 +243,17 @@ export class WorldView {
       group.add(mesh);
       instances.push(mesh);
     };
-    addInstances(grass, this.grassGeometry, this.grassMaterial, 0.22);
-    addInstances(trees, this.treeGeometry, this.treeMaterial, 1.65);
-    addInstances(trees, this.trunkGeometry, this.trunkMaterial, 0.4);
+    addInstances(grass, this.grassGeometry, this.grassMaterial, 0.27);
+    addInstances(pines, this.treeGeometry, this.treeMaterial, 1.48);
+    addInstances(pines, this.treeUpperGeometry, this.treeLightMaterial, 2.25);
+    addInstances(roundTrees, this.roundTreeGeometry, this.treeLightMaterial, 1.9);
+    addInstances([...pines, ...roundTrees], this.trunkGeometry, this.trunkMaterial, 0.4);
     this.scene.add(group);
-    this.chunks.set(`${cx},${cz}`, { group, terrain, instances });
+    this.chunks.set(`${cx},${cz}`, { group, terrain, water, instances });
   }
 
   update(x: number, z: number, dt: number): void {
+    if (!this.reducedMotion) this.waveMaterial.uniforms.time.value += dt;
     this.surfBoard.visible = this.world.tile(Math.floor(x), Math.floor(z)).kind === 'water';
     this.player.position.set(x, this.surfBoard.visible ? 0.18 : 0, z);
     const target = new THREE.Vector3(x, 0, z);
@@ -227,6 +291,7 @@ export class WorldView {
       if (needed.has(key)) continue;
       this.scene.remove(chunk.group);
       chunk.terrain.dispose();
+      chunk.water?.dispose();
       for (const mesh of chunk.instances) mesh.dispose();
       this.chunks.delete(key);
     }
@@ -237,9 +302,15 @@ export class WorldView {
     window.removeEventListener('resize', this.resize);
     for (const chunk of this.chunks.values()) {
       chunk.terrain.dispose();
+      chunk.water?.dispose();
       for (const mesh of chunk.instances) mesh.dispose();
     }
     this.renderer.dispose();
+    this.terrainTexture.dispose();
+    this.roofMap.dispose();
+    Object.values(this.wallTextures).forEach((texture) => texture.dispose());
+    Object.values(this.signTextures).forEach((texture) => texture.dispose());
+    this.waveMaterial.dispose();
     this.renderer.domElement.remove();
   }
 }
