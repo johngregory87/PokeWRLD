@@ -56,6 +56,14 @@ for (let rz = -20; rz <= 20; rz++) {
   }
 }
 assert.ok(towns > 0 && cities > 0 && cities < towns / 4, `Unexpected settlement ratio: ${towns} towns, ${cities} cities`);
+const landBiomes = ['grassland', 'meadow', 'forest', 'jungle', 'mountain', 'desert', 'swamp', 'tundra', 'savanna'];
+const biomeCounts = new Map(landBiomes.map((biome) => [biome, 0]));
+for (let z = -8; z <= 8; z++) for (let x = -8; x <= 8; x++) {
+  const biome = world.landBiome(x * 480, z * 480);
+  biomeCounts.set(biome, (biomeCounts.get(biome) ?? 0) + 1);
+}
+for (const [biome, count] of biomeCounts) assert.ok(count >= 4, `Biome ${biome} is missing or too rare: ${count}`);
+assert.equal(world.landBiome(0, 0), 'grassland', 'Starting region changed');
 let bridges = 0;
 let ocean = 0;
 for (let z = -200; z <= 200; z += 2) {
@@ -71,5 +79,6 @@ const originalHome = world.tile(0, 0);
 for (let step = 0; step < 5000; step++) world.tile(step * 24, (step % 17) * 96);
 assert.ok(world.settlementCache.size <= 512, 'Settlement cache grew without bound');
 assert.ok(world.buildingCache.size <= 128, 'Building cache grew without bound');
+assert.ok(world.biomeCache.size <= 256, 'Biome cache grew without bound');
 assert.deepEqual(world.tile(0, 0), originalHome, 'Revisiting an evicted region changed it');
 console.log(`Checked ${SPECIES_COUNT} species routes and habitats; ${towns} towns, ${cities} cities in sample.`);

@@ -27,6 +27,8 @@ export class WorldView {
   });
   private readonly grassGeometry = new THREE.ConeGeometry(0.19, 0.58, 5);
   private readonly grassMaterial = new THREE.MeshLambertMaterial({ color: 0x3d8c45, flatShading: true });
+  private readonly dryGrassMaterial = new THREE.MeshLambertMaterial({ color: 0x9d9960, flatShading: true });
+  private readonly frostGrassMaterial = new THREE.MeshLambertMaterial({ color: 0x9eb8ae, flatShading: true });
   private readonly treeGeometry = new THREE.ConeGeometry(0.78, 1.7, 7);
   private readonly treeUpperGeometry = new THREE.ConeGeometry(0.56, 1.5, 7);
   private readonly roundTreeGeometry = new THREE.IcosahedronGeometry(0.91, 1);
@@ -34,6 +36,10 @@ export class WorldView {
   private readonly treeLightMaterial = new THREE.MeshLambertMaterial({ color: 0x55a05a, flatShading: true });
   private readonly trunkGeometry = new THREE.CylinderGeometry(0.12, 0.17, 0.7, 5);
   private readonly trunkMaterial = new THREE.MeshLambertMaterial({ color: 0x6e5139 });
+  private readonly rockGeometry = new THREE.DodecahedronGeometry(0.65, 0);
+  private readonly rockMaterial = new THREE.MeshLambertMaterial({ color: 0x747d79, flatShading: true });
+  private readonly cactusGeometry = new THREE.CylinderGeometry(0.16, 0.22, 1.4, 6);
+  private readonly cactusMaterial = new THREE.MeshLambertMaterial({ color: 0x47866a, flatShading: true });
   private readonly wallTextures = { house: wallTexture('house'), centre: wallTexture('centre'), shop: wallTexture('shop') };
   private readonly buildingMaterials: Record<Building['kind'], THREE.MeshLambertMaterial> = {
     house: new THREE.MeshLambertMaterial({ map: this.wallTextures.house }),
@@ -173,8 +179,12 @@ export class WorldView {
     const waterPositions: number[] = [];
     const waterIndices: number[] = [];
     const grass: Array<[number, number]> = [];
+    const dryGrass: Array<[number, number]> = [];
+    const frostGrass: Array<[number, number]> = [];
     const pines: Array<[number, number]> = [];
     const roundTrees: Array<[number, number]> = [];
+    const rocks: Array<[number, number]> = [];
+    const cacti: Array<[number, number]> = [];
     const visitedBuildings = new Set<string>();
     const color = new THREE.Color();
     for (let lz = 0; lz < CHUNK_SIZE; lz++) {
@@ -186,11 +196,11 @@ export class WorldView {
         const index = positions.length / 3;
         positions.push(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1);
         indices.push(index, index + 2, index + 1, index, index + 3, index + 2);
-        const [u0, v0, u1, v1] = terrainUvs(tile.kind);
+        const [u0, v0, u1, v1] = terrainUvs(tile);
         uvs.push(u0, v0, u1, v0, u1, v1, u0, v1);
         color.setRGB(1, 1, 1);
-        if (tile.biome === 'hills' && tile.kind === 'ground') color.multiplyScalar(0.89);
-        if (tile.biome === 'wetland' && tile.kind === 'ground') color.multiplyScalar(0.84);
+        if (tile.biome === 'forest' && tile.kind === 'ground') color.multiplyScalar(0.91);
+        if (tile.biome === 'swamp' && tile.kind === 'ground') color.multiplyScalar(0.85);
         color.multiplyScalar(Math.max(0.83, Math.min(1.1, tile.shade)));
         for (let vertex = 0; vertex < 4; vertex++) colors.push(color.r, color.g, color.b);
         if (tile.kind === 'water') {
@@ -199,9 +209,15 @@ export class WorldView {
           waterIndices.push(waterIndex, waterIndex + 2, waterIndex + 1, waterIndex, waterIndex + 3, waterIndex + 2);
         }
         if (tile.kind === 'grass' && (x + z) % 2 === 0) {
-          grass.push([x + 0.3, z + 0.38], [x + 0.69, z + 0.68]);
+          const tufts = ['desert', 'savanna', 'coast'].includes(tile.biome) ? dryGrass : tile.biome === 'tundra' ? frostGrass : grass;
+          tufts.push([x + 0.3, z + 0.38], [x + 0.69, z + 0.68]);
         }
-        if (tile.tree) (tile.biome === 'hills' || (x * 13 + z * 17) % 3 === 0 ? pines : roundTrees).push([x + 0.5, z + 0.5]);
+        if (tile.tree) (['mountain', 'tundra', 'forest'].includes(tile.biome) || (x * 13 + z * 17) % 3 === 0 ? pines : roundTrees).push([x + 0.5, z + 0.5]);
+        if (!tile.settlement && tile.kind === 'ground') {
+          const detailRoll = Math.abs(Math.sin(x * 127.1 + z * 311.7) * 43758.5453) % 1;
+          if (tile.biome === 'mountain' && detailRoll < 0.13) rocks.push([x + 0.5, z + 0.5]);
+          if (tile.biome === 'desert' && detailRoll < 0.025) cacti.push([x + 0.5, z + 0.5]);
+        }
         if (tile.building) {
           const key = `${tile.building.x},${tile.building.z}`;
           if (!visitedBuildings.has(key) && x === tile.building.x && z === tile.building.z) {
@@ -244,10 +260,14 @@ export class WorldView {
       instances.push(mesh);
     };
     addInstances(grass, this.grassGeometry, this.grassMaterial, 0.27);
+    addInstances(dryGrass, this.grassGeometry, this.dryGrassMaterial, 0.27);
+    addInstances(frostGrass, this.grassGeometry, this.frostGrassMaterial, 0.27);
     addInstances(pines, this.treeGeometry, this.treeMaterial, 1.48);
     addInstances(pines, this.treeUpperGeometry, this.treeLightMaterial, 2.25);
     addInstances(roundTrees, this.roundTreeGeometry, this.treeLightMaterial, 1.9);
     addInstances([...pines, ...roundTrees], this.trunkGeometry, this.trunkMaterial, 0.4);
+    addInstances(rocks, this.rockGeometry, this.rockMaterial, 0.43);
+    addInstances(cacti, this.cactusGeometry, this.cactusMaterial, 0.75);
     this.scene.add(group);
     this.chunks.set(`${cx},${cz}`, { group, terrain, water, instances });
   }

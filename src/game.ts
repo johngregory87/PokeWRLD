@@ -46,11 +46,11 @@ const strong: Record<string, string[]> = {
 };
 const immune: Record<string, string[]> = { normal: ['ghost'], fighting: ['ghost'], poison: ['steel'], ground: ['flying'], electric: ['ground'], psychic: ['dark'], ghost: ['normal'], dragon: ['fairy'] };
 const favouredBiomes: Record<string, Biome[]> = {
-  normal: ['plains', 'coast'], fire: ['hills', 'plains'], water: ['wetland', 'coast', 'ocean'], electric: ['plains', 'hills'],
-  grass: ['forest', 'plains'], ice: ['hills', 'coast'], fighting: ['hills', 'plains'], poison: ['wetland', 'forest'],
-  ground: ['hills', 'plains'], flying: ['coast', 'hills'], psychic: ['plains', 'forest'], bug: ['forest', 'wetland'],
-  rock: ['hills', 'coast'], ghost: ['wetland', 'forest'], dragon: ['hills', 'ocean'], dark: ['forest', 'hills'],
-  steel: ['hills', 'plains'], fairy: ['forest', 'plains'],
+  normal: ['grassland', 'meadow', 'savanna'], fire: ['desert', 'savanna', 'mountain'], water: ['river', 'coast', 'ocean', 'swamp'], electric: ['grassland', 'mountain'],
+  grass: ['forest', 'jungle', 'meadow'], ice: ['tundra', 'mountain'], fighting: ['mountain', 'grassland'], poison: ['swamp', 'jungle'],
+  ground: ['desert', 'mountain', 'savanna'], flying: ['coast', 'mountain', 'grassland'], psychic: ['meadow', 'forest'], bug: ['forest', 'jungle', 'swamp'],
+  rock: ['mountain', 'desert', 'coast'], ghost: ['swamp', 'forest'], dragon: ['mountain', 'ocean'], dark: ['forest', 'jungle'],
+  steel: ['mountain', 'desert'], fairy: ['meadow', 'forest'],
 };
 
 export function maxHp(mon: Pokemon): number {
@@ -121,7 +121,7 @@ export class Game {
     return `${monName(attacker)} used ${displayName(chosenMove.name)} for ${damage}.`;
   }
 
-  beginEncounter(rx: number, rz: number, habitat: 'grass' | 'water', biome: Biome = 'plains'): boolean {
+  beginEncounter(rx: number, rz: number, habitat: 'grass' | 'water', biome: Biome = 'grassland'): boolean {
     const pool = encounterPool(rx, rz, habitat);
     if (!pool.length || this.battle) return false;
     const tracked = this.data.trackedSpeciesId;

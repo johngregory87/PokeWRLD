@@ -1,10 +1,12 @@
 import * as THREE from 'three';
-import type { TileKind } from './world';
+import type { Tile, TileKind } from './world';
 
 const SIZE = 64;
-const WIDTH = SIZE * 3;
-const HEIGHT = SIZE * 2;
-export const tileOrder: TileKind[] = ['ground', 'grass', 'road', 'plaza', 'bridge', 'water'];
+const COLUMNS = 4;
+const WIDTH = SIZE * COLUMNS;
+const HEIGHT = SIZE * 3;
+type TextureKind = TileKind | 'sand' | 'stone' | 'meadow' | 'jungle' | 'snow' | 'swamp';
+export const tileOrder: TextureKind[] = ['ground', 'grass', 'road', 'plaza', 'bridge', 'water', 'sand', 'stone', 'meadow', 'jungle', 'snow', 'swamp'];
 
 function random(seed: number): () => number {
   let state = seed >>> 0;
@@ -24,10 +26,11 @@ function dots(ctx: CanvasRenderingContext2D, rng: () => number, count: number, c
   }
 }
 
-function drawTile(ctx: CanvasRenderingContext2D, kind: TileKind, seed: number): void {
+function drawTile(ctx: CanvasRenderingContext2D, kind: TextureKind, seed: number): void {
   const rng = random(seed);
-  const base: Record<TileKind, string> = {
+  const base: Record<TextureKind, string> = {
     ground: '#8cbb76', grass: '#4e984e', road: '#b49a71', plaza: '#cfc3a1', bridge: '#9c7b58', water: '#4b9dc0',
+    sand: '#d7bd7d', stone: '#858b85', meadow: '#9dc67e', jungle: '#488d5b', snow: '#d4e2da', swamp: '#697c63',
   };
   ctx.fillStyle = base[kind];
   ctx.fillRect(0, 0, SIZE, SIZE);
@@ -62,6 +65,29 @@ function drawTile(ctx: CanvasRenderingContext2D, kind: TileKind, seed: number): 
       ctx.fillStyle = '#614c39'; ctx.fillRect(5, y + 2, 2, 2); ctx.fillRect(57, y + 2, 2, 2);
       ctx.strokeStyle = '#b9966b'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, y + 3); ctx.lineTo(SIZE, y + 3); ctx.stroke();
     }
+  } else if (kind === 'sand') {
+    dots(ctx, rng, 125, ['#ead397', '#c9aa68', '#d0b775', '#f0d9a0'], 1.3);
+    ctx.strokeStyle = '#c7a76c'; ctx.lineWidth = 1;
+    for (let i = 0; i < 9; i++) { const x = rng() * SIZE, y = rng() * SIZE; ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + 6, y - 2, x + 13, y); ctx.stroke(); }
+  } else if (kind === 'stone') {
+    dots(ctx, rng, 90, ['#a1a7a0', '#707b78', '#b3b8a9'], 2.8);
+    ctx.strokeStyle = '#65716e'; ctx.lineWidth = 1.1;
+    for (let i = 0; i < 11; i++) { const x = rng() * SIZE, y = rng() * SIZE; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 5, y + 2); ctx.lineTo(x + 8, y - 1); ctx.stroke(); }
+  } else if (kind === 'meadow') {
+    dots(ctx, rng, 110, ['#83b766', '#b0d18c', '#78ac69'], 2);
+    dots(ctx, rng, 28, ['#f6db76', '#f4a4bc', '#f9f4d8', '#b8a9e4'], 1.5);
+  } else if (kind === 'jungle') {
+    dots(ctx, rng, 140, ['#34794d', '#66a462', '#448258', '#76ad61'], 2.7);
+    ctx.strokeStyle = '#2c704d'; ctx.lineWidth = 2;
+    for (let i = 0; i < 15; i++) { const x = rng() * SIZE, y = rng() * SIZE; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 3, y - 7); ctx.lineTo(x + 7, y - 3); ctx.stroke(); }
+  } else if (kind === 'snow') {
+    dots(ctx, rng, 95, ['#eef6ee', '#b7cfc9', '#f5f7eb'], 2.4);
+    ctx.strokeStyle = '#a9c5c8'; ctx.lineWidth = 0.8;
+    for (let i = 0; i < 12; i++) { const x = rng() * SIZE, y = rng() * SIZE; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 4, y - 1); ctx.stroke(); }
+  } else if (kind === 'swamp') {
+    dots(ctx, rng, 125, ['#4e725a', '#81936b', '#506b59', '#97a179'], 2.5);
+    ctx.fillStyle = '#527b76';
+    for (let i = 0; i < 12; i++) { ctx.beginPath(); ctx.ellipse(rng() * SIZE, rng() * SIZE, 2 + rng() * 4, 1 + rng() * 2, 0, 0, Math.PI * 2); ctx.fill(); }
   } else {
     dots(ctx, rng, 35, ['#388bac', '#62aac6', '#70b6ce'], 2);
     ctx.strokeStyle = '#a9dbe0'; ctx.lineWidth = 1.7;
@@ -77,7 +103,7 @@ export function terrainAtlas(): THREE.CanvasTexture {
   canvas.width = WIDTH; canvas.height = HEIGHT;
   const ctx = canvas.getContext('2d')!;
   tileOrder.forEach((kind, index) => {
-    ctx.save(); ctx.translate(index % 3 * SIZE, Math.floor(index / 3) * SIZE);
+    ctx.save(); ctx.translate(index % COLUMNS * SIZE, Math.floor(index / COLUMNS) * SIZE);
     drawTile(ctx, kind, 1000 + index * 1973); ctx.restore();
   });
   const texture = new THREE.CanvasTexture(canvas);
@@ -88,9 +114,18 @@ export function terrainAtlas(): THREE.CanvasTexture {
   return texture;
 }
 
-export function terrainUvs(kind: TileKind): [number, number, number, number] {
+export function terrainUvs(tile: Tile): [number, number, number, number] {
+  let kind: TextureKind = tile.kind;
+  if (kind === 'ground' || kind === 'grass') {
+    if (tile.biome === 'desert' || tile.biome === 'coast' || tile.biome === 'savanna') kind = 'sand';
+    else if (tile.biome === 'mountain') kind = 'stone';
+    else if (tile.biome === 'tundra') kind = 'snow';
+    else if (tile.biome === 'swamp') kind = 'swamp';
+    else if (tile.biome === 'jungle') kind = 'jungle';
+    else if (tile.biome === 'meadow') kind = 'meadow';
+  }
   const index = tileOrder.indexOf(kind);
-  const column = index % 3, row = Math.floor(index / 3);
+  const column = index % COLUMNS, row = Math.floor(index / COLUMNS);
   return [(column * SIZE + 0.5) / WIDTH, 1 - ((row + 1) * SIZE - 0.5) / HEIGHT,
     ((column + 1) * SIZE - 0.5) / WIDTH, 1 - (row * SIZE + 0.5) / HEIGHT];
 }
