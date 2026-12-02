@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pokéwrld</title>
+  </head>
+  <body>
+    <div id="game"></div>
+    <div id="hud">
+      <div class="brand">POKÉWRLD <span>exploration prototype</span></div>
+      <div id="place">Countryside</div>
+      <div id="position"></div>
+      <div id="progress"></div>
+      <div id="tracking"></div>
+      <div class="hint">WASD / arrows to move · E to inspect · Hold Shift to run</div>
+      <div class="hint" id="message"></div>
+    </div>
+    <div id="menu">
+      <button id="party-button">Party</button>
+      <button id="dex-button">Pokédex</button>
+      <button id="settings-button">Settings</button>
+    </div>
+    <div id="touch-controls" aria-label="Touch movement controls">
+      <div class="touch-pad">
+        <button type="button" data-touch-key="w" aria-label="Move north">▲</button>
+        <div><button type="button" data-touch-key="a" aria-label="Move west">◀</button><button type="button" data-touch-key="s" aria-label="Move south">▼</button><button type="button" data-touch-key="d" aria-label="Move east">▶</button></div>
+      </div>
+      <div class="touch-actions"><button type="button" data-touch-key="shift" aria-label="Hold to run">Run</button><button type="button" id="touch-interact">Talk / Enter</button></div>
+    </div>
+    <div id="overlay" hidden><div id="dialog"></div></div>
+    <details id="toolbar"><summary>World / Save</summary><div class="toolbar-content">
+      <label>World seed <input id="seed" aria-label="World seed" /></label>
+      <button id="new-world">New world</button><button id="save">Save</button>
+      <button id="export-save">Export</button><button id="import-save">Import</button>
+      <input id="import-file" type="file" accept="application/json,.json" hidden />
+    </div></details>
+    <script type="module" src="/src/app.ts"></script>
+  </body>
+</html>

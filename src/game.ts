@@ -1,0 +1,303 @@
+import { availableMoves, displayName, encounterPool, homeRegion, ROSTER_VERSION, SPECIES, species, type Move, type Species } from './species';
+import type { Biome } from './world';
+
+export interface Pokemon {
+  uid: string;
+  speciesId: number;
+  level: number;
+  xp: number;
+  hp: number;
+}
+
+export interface SaveData {
+  version: 2;
+  rosterVersion: string;
+  seed: string;
+  x: number;
+  z: number;
+  money: number;
+  balls: number;
+  potions: number;
+  stones: number;
+  linkCables: number;
+  surf: boolean;
+  party: Pokemon[];
+  storage: Pokemon[];
+  seen: number[];
+  caught: number[];
+  trades: string[];
+  trackedSpeciesId: number | null;
+  trackedMisses: number;
+}
+
+export interface Battle {
+  wild: Pokemon;
+  log: string;
+  dazedTurns: number;
+  guarded: boolean;
+}
+
+const strong: Record<string, string[]> = {
+  normal: [], fire: ['grass', 'ice', 'bug', 'steel'], water: ['fire', 'ground', 'rock'], electric: ['water', 'flying'],
+  grass: ['water', 'ground', 'rock'], ice: ['grass', 'ground', 'flying', 'dragon'], fighting: ['normal', 'ice', 'rock', 'dark', 'steel'],
+  poison: ['grass', 'fairy'], ground: ['fire', 'electric', 'poison', 'rock', 'steel'], flying: ['grass', 'fighting', 'bug'],
+  psychic: ['fighting', 'poison'], bug: ['grass', 'psychic', 'dark'], rock: ['fire', 'ice', 'flying', 'bug'],
+  ghost: ['psychic', 'ghost'], dragon: ['dragon'], dark: ['psychic', 'ghost'], steel: ['ice', 'rock', 'fairy'], fairy: ['fighting', 'dragon', 'dark'],
+};
+const immune: Record<string, string[]> = { normal: ['ghost'], fighting: ['ghost'], poison: ['steel'], ground: ['flying'], electric: ['ground'], psychic: ['dark'], ghost: ['normal'], dragon: ['fairy'] };
+const favouredBiomes: Record<string, Biome[]> = {
+  normal: ['plains', 'coast'], fire: ['hills', 'plains'], water: ['wetland', 'coast', 'ocean'], electric: ['plains', 'hills'],
+  grass: ['forest', 'plains'], ice: ['hills', 'coast'], fighting: ['hills', 'plains'], poison: ['wetland', 'forest'],
+  ground: ['hills', 'plains'], flying: ['coast', 'hills'], psychic: ['plains', 'forest'], bug: ['forest', 'wetland'],
+  rock: ['hills', 'coast'], ghost: ['wetland', 'forest'], dragon: ['hills', 'ocean'], dark: ['forest', 'hills'],
+  steel: ['hills', 'plains'], fairy: ['forest', 'plains'],
+};
+
+export function maxHp(mon: Pokemon): number {
+  return Math.floor((2 * species(mon.speciesId).stats[0] * mon.level) / 100) + mon.level + 10;
+}
+
+function stat(mon: Pokemon, index: number): number {
+  return Math.floor((2 * species(mon.speciesId).stats[index] * mon.level) / 100) + 5;
+}
+
+export function makePokemon(speciesId: number, level: number): Pokemon {
+  const mon = { uid: crypto.randomUUID(), speciesId, level, xp: level ** 3, hp: 0 };
+  mon.hp = maxHp(mon);
+  return mon;
+}
+
+export function monName(mon: Pokemon): string { return displayName(species(mon.speciesId).name); }
+
+export class Game {
+  data: SaveData;
+  battle: Battle | null = null;
+
+  constructor(data: SaveData) { this.data = data; }
+
+  static fresh(seed: string): Game {
+    return new Game({ version: 2, rosterVersion: ROSTER_VERSION, seed, x: 1.5, z: 1.5, money: 500, balls: 8, potions: 3, stones: 0, linkCables: 0, surf: false, party: [makePokemon(1, 5)], storage: [], seen: [1], caught: [1], trades: [], trackedSpeciesId: null, trackedMisses: 0 });
+  }
+
+  get lead(): Pokemon { return this.data.party.find((mon) => mon.hp > 0) ?? this.data.party[0]; }
+  movesFor(mon: Pokemon): Move[] { return availableMoves(mon.speciesId, mon.level); }
+
+  private attackDamage(attacker: Pokemon, defender: Pokemon, moveType: string, power: number, damageClass: Move['damageClass']): number {
+    const defending = species(defender.speciesId).types;
+    let multiplier = species(attacker.speciesId).types.includes(moveType) ? 1.5 : 1;
+    for (const type of defending) {
+      if (immune[moveType]?.includes(type)) multiplier *= 0;
+      else if (strong[moveType]?.includes(type)) multiplier *= 2;
+      else if (strong[type]?.includes(moveType)) multiplier *= 0.5;
+    }
+    const attack = stat(attacker, damageClass === 'physical' ? 1 : 3);
+    const defense = Math.max(1, stat(defender, damageClass === 'physical' ? 2 : 4));
+    return multiplier === 0 ? 0 : Math.max(1, Math.floor((((2 * attacker.level / 5 + 2) * power * attack / defense) / 50 + 2) * multiplier * (0.85 + Math.random() * 0.15)));
+  }
+
+  private enemyTurn(): string {
+    if (!this.battle) return '';
+    if (this.battle.dazedTurns > 0) {
+      this.battle.dazedTurns--;
+      return `${monName(this.battle.wild)} is dazed and misses a turn.`;
+    }
+    const defender = this.lead;
+    const attacker = this.battle.wild;
+    const enemyMoves = this.movesFor(attacker);
+    const chosenMove = enemyMoves[Math.floor(Math.random() * enemyMoves.length)];
+    if (Math.random() * 100 >= chosenMove.accuracy) return `${monName(attacker)} used ${displayName(chosenMove.name)}, but missed.`;
+    const rawDamage = this.attackDamage(attacker, defender, chosenMove.type, Math.min(32, chosenMove.power), chosenMove.damageClass);
+    const damage = rawDamage === 0 ? 0 : Math.max(1, Math.floor(rawDamage * (this.battle.guarded ? 0.5 : 1)));
+    this.battle.guarded = false;
+    defender.hp = Math.max(0, defender.hp - damage);
+    if (defender.hp === 0) {
+      if (this.data.party.some((mon) => mon.hp > 0)) return `${monName(attacker)} used ${displayName(chosenMove.name)} for ${damage}. ${monName(defender)} fainted! ${monName(this.lead)} stepped in.`;
+      this.data.x = 1.5;
+      this.data.z = 1.5;
+      this.heal();
+      this.battle = null;
+      return `Your party fainted. You recovered at Firstfield.`;
+    }
+    return `${monName(attacker)} used ${displayName(chosenMove.name)} for ${damage}.`;
+  }
+
+  beginEncounter(rx: number, rz: number, habitat: 'grass' | 'water', biome: Biome = 'plains'): boolean {
+    const pool = encounterPool(rx, rz, habitat);
+    if (!pool.length || this.battle) return false;
+    const tracked = this.data.trackedSpeciesId;
+    const trackedHome = tracked ? homeRegion(tracked) : null;
+    const trackingHere = tracked !== null && trackedHome?.[0] === rx && trackedHome?.[1] === rz && pool.some((entry) => entry.id === tracked);
+    const weights = pool.map((entry) => {
+      const parent = entry.evolvesFrom ? species(entry.evolvesFrom) : null;
+      const stageWeight = parent?.evolvesFrom ? 0.12 : parent ? 0.3 : 1;
+      const base = entry.mythical ? 0.03 : entry.legendary ? 0.06 : Math.max(0.1, Math.min(2, entry.captureRate / 90)) * stageWeight * (favouredBiomes[entry.types[0]]?.includes(biome) ? 1.8 : 0.65);
+      return base * (trackingHere && entry.id === tracked ? 8 : 1);
+    });
+    const total = weights.reduce((sum, weight) => sum + weight, 0);
+    let roll = Math.random() * total;
+    let chosen = pool[pool.length - 1];
+    for (let i = 0; i < pool.length; i++) {
+      roll -= weights[i];
+      if (roll <= 0) { chosen = pool[i]; break; }
+    }
+    if (trackingHere && this.data.trackedMisses >= 12) chosen = species(tracked!);
+    if (trackingHere) this.data.trackedMisses = chosen.id === tracked ? 0 : this.data.trackedMisses + 1;
+    const wild = makePokemon(chosen.id, 3 + Math.floor(Math.random() * 6));
+    if (!this.data.seen.includes(chosen.id)) this.data.seen.push(chosen.id);
+    this.battle = { wild, log: `A wild ${monName(wild)} appeared!`, dazedTurns: 0, guarded: false };
+    return true;
+  }
+
+  attack(moveId: number): string {
+    if (!this.battle) return '';
+    const attacker = this.lead;
+    const defender = this.battle.wild;
+    const chosenMove = this.movesFor(attacker).find((entry) => entry.id === moveId);
+    if (!chosenMove) return 'That move is unavailable.';
+    if (Math.random() * 100 >= chosenMove.accuracy) {
+      const log = `${monName(attacker)} used ${displayName(chosenMove.name)}, but missed. ${this.enemyTurn()}`;
+      if (this.battle) this.battle.log = log;
+      return log;
+    }
+    const damage = this.attackDamage(attacker, defender, chosenMove.type, chosenMove.power, chosenMove.damageClass);
+    defender.hp = Math.max(0, defender.hp - damage);
+    let log = `${monName(attacker)} used ${displayName(chosenMove.name)} for ${damage} damage.`;
+    if (defender.hp === 0) {
+      const xpGain = defender.level * 12;
+      const moneyGain = 30 + defender.level * 5;
+      attacker.xp += xpGain;
+      this.data.money += moneyGain;
+      const oldLevel = attacker.level;
+      while (attacker.xp >= (attacker.level + 1) ** 3) attacker.level++;
+      if (attacker.level > oldLevel) attacker.hp += maxHp(attacker) - (Math.floor((2 * species(attacker.speciesId).stats[0] * oldLevel) / 100) + oldLevel + 10);
+      this.battle = null;
+      return `${log} Wild ${monName(defender)} fainted. Gained ${xpGain} XP and ₽${moneyGain}${attacker.level > oldLevel ? `, and reached level ${attacker.level}` : ''}.`;
+    }
+    log += ` ${this.enemyTurn()}`;
+    if (this.battle) this.battle.log = log;
+    return log;
+  }
+
+  throwBall(): string {
+    if (!this.battle) return '';
+    if (this.data.balls <= 0) return 'You have no Poké Balls.';
+    this.data.balls--;
+    const wild = this.battle.wild;
+    const rate = species(wild.speciesId).captureRate;
+    const chance = Math.min(0.96, Math.max(0.03, ((3 * maxHp(wild) - 2 * wild.hp) * rate) / (3 * maxHp(wild) * 255)) * (this.battle.dazedTurns > 0 ? 1.4 : 1));
+    if (Math.random() < chance) {
+      if (this.data.party.length < 6) this.data.party.push(wild);
+      else this.data.storage.push(wild);
+      if (!this.data.caught.includes(wild.speciesId)) this.data.caught.push(wild.speciesId);
+      if (this.data.trackedSpeciesId === wild.speciesId) { this.data.trackedSpeciesId = null; this.data.trackedMisses = 0; }
+      this.battle = null;
+      return `Caught ${monName(wild)}! ${this.data.party.includes(wild) ? 'Added to your party.' : 'Sent to storage.'}`;
+    }
+    const log = `${monName(wild)} broke free! ${this.enemyTurn()}`;
+    if (this.battle) this.battle.log = log;
+    return log;
+  }
+
+  potion(): string {
+    if (!this.battle) return '';
+    const lead = this.lead;
+    if (!this.data.potions || lead.hp === maxHp(lead)) return 'No potion needed or available.';
+    this.data.potions--;
+    lead.hp = Math.min(maxHp(lead), lead.hp + 20);
+    const log = `${monName(lead)} recovered HP. ${this.enemyTurn()}`;
+    if (this.battle) this.battle.log = log;
+    return log;
+  }
+
+  guard(): string {
+    if (!this.battle) return '';
+    this.battle.guarded = true;
+    const log = `${monName(this.lead)} braced for the next hit. ${this.enemyTurn()}`;
+    if (this.battle) this.battle.log = log;
+    return log;
+  }
+
+  daze(): string {
+    if (!this.battle) return '';
+    const success = Math.random() < 0.65;
+    if (success) this.battle.dazedTurns = 2;
+    const log = `${monName(this.lead)} used Daze. ${success ? this.enemyTurn() : `It failed. ${this.enemyTurn()}`}`;
+    if (this.battle) this.battle.log = log;
+    return log;
+  }
+
+  run(): string {
+    if (!this.battle) return '';
+    if (Math.random() < 0.9) { this.battle = null; return 'Got away safely.'; }
+    const log = `Could not escape. ${this.enemyTurn()}`;
+    if (this.battle) this.battle.log = log;
+    return log;
+  }
+
+  switchTo(index: number): string {
+    if (!this.battle) return '';
+    const mon = this.data.party[index];
+    if (!mon || mon.hp <= 0 || mon === this.lead) return 'Choose another healthy Pokémon.';
+    [this.data.party[0], this.data.party[index]] = [this.data.party[index], this.data.party[0]];
+    const log = `Go, ${monName(mon)}! ${this.enemyTurn()}`;
+    if (this.battle) this.battle.log = log;
+    return log;
+  }
+
+  heal(): void { for (const mon of this.data.party) mon.hp = maxHp(mon); }
+
+  evolutionCandidates(mon: Pokemon): Species[] {
+    return SPECIES.filter((entry) => entry.evolvesFrom === mon.speciesId);
+  }
+
+  evolutionRequirement(mon: Pokemon, target: Species): string {
+    const trigger = target.evolution?.trigger;
+    if (trigger === 'use-item') return 'Evolution Item';
+    if (trigger === 'trade') return 'Link Cable';
+    const threshold = target.evolution?.level ?? (species(mon.speciesId).evolvesFrom ? 32 : 20);
+    return `Level ${threshold}`;
+  }
+
+  evolutionOptions(mon: Pokemon): Species[] {
+    return this.evolutionCandidates(mon).filter((target) => {
+      const trigger = target.evolution?.trigger;
+      if (trigger === 'use-item') return this.data.stones > 0;
+      if (trigger === 'trade') return this.data.linkCables > 0;
+      return mon.level >= (target.evolution?.level ?? (species(mon.speciesId).evolvesFrom ? 32 : 20));
+    });
+  }
+
+  evolve(uid: string, targetId: number): string {
+    const mon = [...this.data.party, ...this.data.storage].find((entry) => entry.uid === uid);
+    if (!mon || !this.evolutionOptions(mon).some((entry) => entry.id === targetId)) return 'This evolution is not available yet.';
+    const oldName = monName(mon);
+    const oldMax = maxHp(mon);
+    const oldHp = mon.hp;
+    const trigger = species(targetId).evolution?.trigger;
+    if (trigger === 'use-item') this.data.stones--;
+    if (trigger === 'trade') this.data.linkCables--;
+    mon.speciesId = targetId;
+    mon.hp = oldHp === 0 ? 0 : Math.max(1, Math.round(oldHp / oldMax * maxHp(mon)));
+    if (!this.data.caught.includes(targetId)) this.data.caught.push(targetId);
+    if (!this.data.seen.includes(targetId)) this.data.seen.push(targetId);
+    return `${oldName} evolved into ${monName(mon)}!`;
+  }
+
+  locationCoordinates(id: number): { x: number; z: number; habitat: 'Water' | 'Tall grass' } {
+    const [rx, rz] = homeRegion(id);
+    const water = habitatLabel(id) === 'Water';
+    const x = rx * 96 + (water ? 33 : -23);
+    const z = rz * 96 + (water ? 13 : -17);
+    return { x, z, habitat: water ? 'Water' : 'Tall grass' };
+  }
+
+  locationHint(id: number): string {
+    const { x, z, habitat } = this.locationCoordinates(id);
+    return `${habitat} near X ${x}, Z ${z}`;
+  }
+}
+
+function habitatLabel(id: number): string {
+  const entry: Species = species(id);
+  return entry.types.includes('water') || entry.types[0] === 'ice' ? 'Water' : 'Tall grass';
+}

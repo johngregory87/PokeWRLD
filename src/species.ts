@@ -1,0 +1,112 @@
+import manifest from './data/species.json';
+
+export interface Species {
+  id: number;
+  name: string;
+  types: string[];
+  stats: number[];
+  captureRate: number;
+  evolvesFrom: number | null;
+  legendary: boolean;
+  mythical: boolean;
+  learnset: Array<[number, number]>;
+  evolution: EvolutionRule | null;
+  provisional?: boolean;
+}
+
+export interface EvolutionRule {
+  trigger: string;
+  level: number | null;
+  item: string | null;
+  heldItem: string | null;
+  timeOfDay: string | null;
+}
+
+export interface Move {
+  id: number;
+  name: string;
+  type: string;
+  power: number;
+  accuracy: number;
+  damageClass: 'physical' | 'special';
+}
+
+export const ROSTER_VERSION = manifest.version;
+export const SPECIES = manifest.species as Species[];
+export const SPECIES_COUNT = SPECIES.length;
+export const NUMBERED_SPECIES_COUNT = SPECIES.filter((entry) => !entry.provisional).length;
+const MOVES = manifest.moves as Record<string, Move>;
+const FALLBACK_MOVE: Move = { id: 0, name: 'quick-strike', type: 'normal', power: 40, accuracy: 100, damageClass: 'physical' };
+
+export function move(id: number): Move {
+  return MOVES[id] ?? FALLBACK_MOVE;
+}
+
+export function availableMoves(speciesId: number, level: number): Move[] {
+  const seen = new Set<number>();
+  const chosen: Move[] = [];
+  for (const [atLevel, moveId] of [...species(speciesId).learnset].reverse()) {
+    if (atLevel > level || seen.has(moveId)) continue;
+    seen.add(moveId);
+    chosen.push(move(moveId));
+    if (chosen.length >= 4) break;
+  }
+  return chosen.length ? chosen.reverse() : [FALLBACK_MOVE];
+}
+
+export function species(id: number): Species {
+  const entry = SPECIES[id - 1];
+  if (!entry || entry.id !== id) throw new Error(`Unknown species ${id}`);
+  return entry;
+}
+
+export function displayName(name: string): string {
+  return name.split('-').map((part) => part[0]?.toUpperCase() + part.slice(1)).join(' ');
+}
+
+export function dexNumber(entry: Species): string {
+  return entry.provisional ? `P${entry.id - NUMBERED_SPECIES_COUNT}` : `#${String(entry.id).padStart(4, '0')}`;
+}
+
+export function habitat(id: number): 'water' | 'grass' {
+  const types = species(id).types;
+  return types.includes('water') || types[0] === 'ice' ? 'water' : 'grass';
+}
+
+// Ten species share each nearby region. The list is finite, while the world continues forever.
+const homeRegions: Array<[number, number]> = [];
+let x = 0;
+let z = 0;
+let dx = 1;
+let dz = 0;
+let legLength = 1;
+let legProgress = 0;
+let turns = 0;
+while (homeRegions.length < Math.ceil(SPECIES_COUNT / 10)) {
+  homeRegions.push([x, z]);
+  x += dx;
+  z += dz;
+  legProgress++;
+  if (legProgress === legLength) {
+    [dx, dz] = [-dz, dx];
+    legProgress = 0;
+    turns++;
+    if (turns % 2 === 0) legLength++;
+  }
+}
+const regionIndices = new Map(homeRegions.map(([rx, rz], index) => [`${rx},${rz}`, index]));
+
+export function homeRegion(id: number): [number, number] {
+  return homeRegions[Math.floor((id - 1) / 10)];
+}
+
+export function encounterPool(rx: number, rz: number, tile: 'water' | 'grass'): Species[] {
+  const index = regionIndices.get(`${rx},${rz}`);
+  if (index === undefined) {
+    const offset = Math.abs((rx * 499 + rz * 991) % SPECIES_COUNT);
+    const randomPool = Array.from({ length: 10 }, (_, i) => species((offset + i * 31) % SPECIES_COUNT + 1)).filter((entry) => habitat(entry.id) === tile);
+    return randomPool.length ? randomPool : [species(tile === 'water' ? 7 : 10)];
+  }
+  const localPool = SPECIES.slice(index * 10, index * 10 + 10).filter((entry) => habitat(entry.id) === tile);
+  return localPool.length ? localPool : [species(tile === 'water' ? 7 : 10)];
+}

@@ -1,0 +1,502 @@
+import './style.css';
+import { Game, makePokemon, maxHp, monName, type Pokemon, type SaveData } from './game';
+import { dexNumber, displayName, encounterPool, ROSTER_VERSION, SPECIES, SPECIES_COUNT, species } from './species';
+import { World, type Building } from './world';
+import { WorldView } from './view';
+import { hasSpriteCode, loadSpriteCode, portrait } from './portrait';
+
+const SAVE_KEY = 'pokewrld.game.v2';
+const OLD_SAVE_KEY = 'pokewrld.exploration.v1';
+const gameElement = document.querySelector<HTMLDivElement>('#game')!;
+const seedElement = document.querySelector<HTMLInputElement>('#seed')!;
+const placeElement = document.querySelector<HTMLDivElement>('#place')!;
+const positionElement = document.querySelector<HTMLDivElement>('#position')!;
+const progressElement = document.querySelector<HTMLDivElement>('#progress')!;
+const trackingElement = document.querySelector<HTMLDivElement>('#tracking')!;
+const messageElement = document.querySelector<HTMLDivElement>('#message')!;
+const overlayElement = document.querySelector<HTMLDivElement>('#overlay')!;
+const dialogElement = document.querySelector<HTMLDivElement>('#dialog')!;
+const keys = new Set<string>();
+
+type Panel = 'party' | 'dex' | 'centre' | 'shop' | 'house' | 'settings' | null;
+interface UiSettings { largeText: boolean; highContrast: boolean; reducedMotion: boolean; zoom: number }
+const SETTINGS_KEY = 'pokewrld.settings.v1';
+let panel: Panel = null;
+let activeBuilding: Building | null = null;
+let dexQuery = '';
+let dexPage = 0;
+let dexSelected = 1;
+let storagePage = 0;
+let messageTimer = 0;
+let autosaveTimer = 0;
+let encounterDistance = 0;
+let lastTime = performance.now();
+
+function randomSeed(): string { return Math.random().toString(36).slice(2, 10).toUpperCase(); }
+
+function loadSettings(): UiSettings {
+  const defaults = { largeText: false, highContrast: false, reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches, zoom: 23 };
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return defaults;
+    const value = JSON.parse(raw) as Partial<UiSettings>;
+    return {
+      largeText: typeof value.largeText === 'boolean' ? value.largeText : defaults.largeText,
+      highContrast: typeof value.highContrast === 'boolean' ? value.highContrast : defaults.highContrast,
+      reducedMotion: typeof value.reducedMotion === 'boolean' ? value.reducedMotion : defaults.reducedMotion,
+      zoom: Number.isFinite(value.zoom) ? Math.max(16, Math.min(35, value.zoom!)) : defaults.zoom,
+    };
+  } catch { return defaults; }
+}
+
+function parseSave(raw: string): SaveData | null {
+  const data = JSON.parse(raw) as Partial<SaveData>;
+  if (data.version !== 2 || typeof data.seed !== 'string' || data.seed.length > 80 || !Number.isFinite(data.x) || !Number.isFinite(data.z) || !Number.isFinite(data.money) || !Number.isFinite(data.balls) || !Number.isFinite(data.potions) || typeof data.surf !== 'boolean' || !Array.isArray(data.party) || !data.party.length || data.party.length > 6 || !Array.isArray(data.storage) || !Array.isArray(data.seen) || !Array.isArray(data.caught)) return null;
+  data.stones ??= 0;
+  data.linkCables ??= 0;
+  if (!Number.isFinite(data.stones) || !Number.isFinite(data.linkCables)) return null;
+  for (const mon of [...data.party, ...data.storage]) {
+    if (!mon || typeof mon.uid !== 'string' || !/^[a-f0-9-]{36}$/i.test(mon.uid) || !Number.isInteger(mon.speciesId) || mon.speciesId < 1 || mon.speciesId > SPECIES_COUNT || !Number.isInteger(mon.level) || mon.level < 1 || !Number.isFinite(mon.hp) || !Number.isFinite(mon.xp)) return null;
+  }
+  if (!Array.isArray(data.trades)) data.trades = [];
+  data.trackedSpeciesId ??= null;
+  data.trackedMisses ??= 0;
+  if (data.trackedSpeciesId !== null && (!Number.isInteger(data.trackedSpeciesId) || data.trackedSpeciesId < 1 || data.trackedSpeciesId > SPECIES_COUNT)) data.trackedSpeciesId = null;
+  if (!Number.isInteger(data.trackedMisses) || data.trackedMisses < 0) data.trackedMisses = 0;
+  data.rosterVersion = ROSTER_VERSION;
+  return data as SaveData;
+}
+
+function load(): Game | null {
+  try {
+    const saved = localStorage.getItem(SAVE_KEY);
+    if (saved) {
+      const data = parseSave(saved);
+      if (data) return new Game(data);
+    }
+    const old = localStorage.getItem(OLD_SAVE_KEY);
+    if (old) {
+      const data = JSON.parse(old) as { seed?: string; x?: number; z?: number };
+      if (typeof data.seed === 'string' && Number.isFinite(data.x) && Number.isFinite(data.z)) {
+        const game = Game.fresh(data.seed);
+        game.data.x = data.x!;
+        game.data.z = data.z!;
+        return game;
+      }
+    }
+  } catch { /* invalid or inaccessible save */ }
+  return null;
+}
+
+let game = load() ?? Game.fresh(randomSeed());
+let world = new World(game.data.seed);
+let view = new WorldView(gameElement, world);
+const settings = loadSettings();
+seedElement.value = game.data.seed;
+
+function applySettings(): void {
+  document.body.classList.toggle('large-text', settings.largeText);
+  document.body.classList.toggle('high-contrast', settings.highContrast);
+  view.setReducedMotion(settings.reducedMotion);
+  view.setZoom(settings.zoom);
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* storage unavailable */ }
+}
+applySettings();
+
+function showMessage(text: string): void {
+  messageElement.textContent = text;
+  messageTimer = 5;
+}
+
+function save(announce = false): void {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(game.data));
+    if (announce) showMessage('Game saved.');
+  } catch { if (announce) showMessage('Could not save to this browser.'); }
+}
+
+function health(mon: Pokemon): string {
+  return `<div class="meter"><span style="width:${Math.max(0, Math.min(100, mon.hp / maxHp(mon) * 100))}%"></span></div>`;
+}
+
+function closePanel(): void {
+  if (game.battle) return;
+  panel = null;
+  activeBuilding = null;
+  overlayElement.hidden = true;
+}
+
+function renderBattle(): void {
+  const battle = game.battle;
+  if (!battle) { overlayElement.hidden = true; return; }
+  overlayElement.hidden = false;
+  const lead = game.lead;
+  const wild = battle.wild;
+  const portraitIds = [lead.speciesId, wild.speciesId];
+  if (portraitIds.some((id) => !hasSpriteCode(id))) void loadSpriteCode(portraitIds).then(() => { if (game.battle === battle) renderBattle(); });
+  dialogElement.innerHTML = `<div class="arena"><div>${portrait(lead.speciesId)}<small>Your ${monName(lead)}</small></div><div>${portrait(wild.speciesId)}<small>Wild ${monName(wild)}</small></div></div><h2>Wild ${monName(wild)} · Lv ${wild.level}</h2>
+    <div>HP ${wild.hp}/${maxHp(wild)}</div>${health(wild)}
+    <h3>${monName(lead)} · Lv ${lead.level}</h3><div>HP ${lead.hp}/${maxHp(lead)}</div>${health(lead)}
+    <p class="log">${battle.log}</p>
+    <div class="actions">
+      ${game.movesFor(lead).map((move) => `<button data-action="attack" data-move="${move.id}">${displayName(move.name)} · ${displayName(move.type)} ${move.power}</button>`).join('')}
+      <button data-action="daze">Daze</button>
+      <button data-action="guard">Guard</button>
+      <button data-action="ball">Poké Ball (${game.data.balls})</button>
+      <button data-action="potion">Potion (${game.data.potions})</button>
+      <button data-action="run">Run</button>
+    </div><h3>Switch Pokémon</h3><div class="actions">${game.data.party.map((mon, i) => `<button data-action="switch" data-index="${i}" ${mon.hp <= 0 || mon === lead ? 'disabled' : ''}>${monName(mon)} ${mon.hp}/${maxHp(mon)}</button>`).join('')}</div>`;
+}
+
+function evolutionButtons(mon: Pokemon): string {
+  const available = new Set(game.evolutionOptions(mon).map((entry) => entry.id));
+  return game.evolutionCandidates(mon).map((entry) => `<button data-action="evolve" data-uid="${mon.uid}" data-target="${entry.id}" ${available.has(entry.id) ? '' : 'disabled'}>Evolve to ${displayName(entry.name)} · ${game.evolutionRequirement(mon, entry)}</button>`).join('');
+}
+
+function renderDexList(): void {
+  const list = dialogElement.querySelector<HTMLDivElement>('#dex-list');
+  if (!list) return;
+  const query = dexQuery.toLowerCase().trim();
+  const matches = SPECIES.filter((entry) => !query || entry.name.includes(query) || String(entry.id).includes(query));
+  const pageCount = Math.max(1, Math.ceil(matches.length / 48));
+  dexPage = Math.min(dexPage, pageCount - 1);
+  const selected = species(dexSelected);
+  const visible = matches.slice(dexPage * 48, dexPage * 48 + 48);
+  const portraitIds = [selected.id, ...visible.map((entry) => entry.id)];
+  if (portraitIds.some((id) => !hasSpriteCode(id))) void loadSpriteCode(portraitIds).then(() => { if (panel === 'dex') renderDexList(); });
+  const preview = dialogElement.querySelector<HTMLDivElement>('#dex-preview');
+  if (preview) preview.innerHTML = `<div class="dex-feature-art">${portrait(selected.id)}</div><div><strong>${dexNumber(selected)} ${displayName(selected.name)}</strong>${selected.provisional ? ' · Preview species' : ''}<br><small>${selected.types.map(displayName).join(' / ')} · ${game.data.caught.includes(selected.id) ? 'Caught' : game.data.seen.includes(selected.id) ? 'Seen' : 'Not caught'}</small><br><small>${game.locationHint(selected.id)}</small></div>`;
+  list.innerHTML = visible.map((entry) => {
+    const caught = game.data.caught.includes(entry.id);
+    const seen = game.data.seen.includes(entry.id);
+    return `<div class="dex-card">${portrait(entry.id, 'dex-thumb')}<strong>${dexNumber(entry)} ${displayName(entry.name)}</strong><small>${caught ? 'Caught' : seen ? 'Seen' : 'Not caught'}${entry.provisional ? ' · Preview' : ''}</small><div class="dex-card-actions"><button data-action="dex-view" data-species="${entry.id}">View</button><button data-action="track" data-species="${entry.id}">${game.data.trackedSpeciesId === entry.id ? 'Untrack' : 'Track'}</button></div></div>`;
+  }).join('') || '<p>No species found.</p>';
+  const paging = dialogElement.querySelector<HTMLDivElement>('#dex-paging');
+  if (paging) paging.innerHTML = `<button data-action="dex-prev" ${dexPage === 0 ? 'disabled' : ''}>Previous</button><span>Page ${dexPage + 1}/${pageCount} · ${matches.length} species</span><button data-action="dex-next" ${dexPage + 1 >= pageCount ? 'disabled' : ''}>Next</button>`;
+}
+
+function tradeOffer(building: Building): { request: number; offer: number; key: string } {
+  const rx = Math.round(building.x / 96);
+  const rz = Math.round(building.z / 96);
+  const pool = encounterPool(rx, rz, 'grass');
+  let hash = 2166136261;
+  for (const char of `${game.data.seed}:${building.x},${building.z}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  const request = pool.length ? pool[(hash >>> 0) % pool.length].id : (hash >>> 0) % SPECIES_COUNT + 1;
+  const offer = ((request + 199 + ((hash >>> 8) % 500)) % SPECIES_COUNT) + 1;
+  return { request, offer, key: `${building.x},${building.z}` };
+}
+
+function renderPanel(): void {
+  if (game.battle) { renderBattle(); return; }
+  if (!panel) { overlayElement.hidden = true; return; }
+  overlayElement.hidden = false;
+  const close = '<button data-action="close">Close (Esc)</button>';
+  if (panel === 'party') {
+    dialogElement.innerHTML = `<h2>Your party</h2><p>Money: ₽${game.data.money} · Balls: ${game.data.balls} · Potions: ${game.data.potions} · Evolution Items: ${game.data.stones} · Link Cables: ${game.data.linkCables}</p>
+      ${game.data.party.map((mon) => `<div class="row"><div><strong>${monName(mon)} · Lv ${mon.level}</strong><br><small>HP ${mon.hp}/${maxHp(mon)} · ${species(mon.speciesId).types.join(' / ')}</small>${health(mon)}</div></div>`).join('')}
+      <p class="muted">Storage: ${game.data.storage.length} Pokémon. Visit a Centre to change your party.</p>${close}`;
+  } else if (panel === 'dex') {
+    dialogElement.innerHTML = `<h2>Pokédex</h2><p>${game.data.caught.length}/${SPECIES_COUNT} caught · ${game.data.seen.length} seen · Roster ${ROSTER_VERSION}</p>
+      ${game.data.caught.length === SPECIES_COUNT ? '<p class="victory">Pokédex complete! You caught every species in this roster.</p>' : ''}
+      <input id="dex-search" aria-label="Search Pokédex" placeholder="Search name or number" style="width:100%;margin:0 0 12px" />
+      <div id="dex-preview" class="dex-preview"></div><div id="dex-list" class="dex-list"></div><div id="dex-paging" class="dex-paging"></div>${close}`;
+    dialogElement.querySelector<HTMLInputElement>('#dex-search')!.value = dexQuery;
+    renderDexList();
+  } else if (panel === 'centre') {
+    const pageCount = Math.max(1, Math.ceil(game.data.storage.length / 30));
+    storagePage = Math.min(storagePage, pageCount - 1);
+    dialogElement.innerHTML = `<h2>Pokémon Centre</h2><p>Heal your party, arrange six Pokémon, or sell one for money.</p>
+      <div class="actions"><button data-action="heal">Heal party</button>${game.data.surf ? '' : '<button data-action="surf">Get water travel board</button>'}${game.data.balls === 0 ? '<button data-action="emergency-balls">Collect 3 basic balls</button>' : ''}</div>
+      <h3>Party (${game.data.party.length}/6)</h3>
+      ${game.data.party.map((mon) => `<div class="row"><div>${monName(mon)} · Lv ${mon.level}<br><small>HP ${mon.hp}/${maxHp(mon)}</small></div><div class="actions">${evolutionButtons(mon)}<button data-action="store" data-uid="${mon.uid}">Store</button><button data-action="sell" data-uid="${mon.uid}">Sell</button></div></div>`).join('')}
+      <h3>Storage (${game.data.storage.length})</h3>
+      ${game.data.storage.slice(storagePage * 30, storagePage * 30 + 30).map((mon) => `<div class="row"><div>${monName(mon)} · Lv ${mon.level}</div><div class="actions">${evolutionButtons(mon)}<button data-action="withdraw" data-uid="${mon.uid}">Add to party</button><button data-action="sell" data-uid="${mon.uid}">Sell</button></div></div>`).join('') || '<p class="muted">No stored Pokémon.</p>'}
+      <div class="actions"><button data-action="storage-prev" ${storagePage === 0 ? 'disabled' : ''}>Previous</button><span>Page ${storagePage + 1}/${pageCount}</span><button data-action="storage-next" ${storagePage + 1 >= pageCount ? 'disabled' : ''}>Next</button></div>${close}`;
+  } else if (panel === 'shop') {
+    dialogElement.innerHTML = `<h2>Poké Mart</h2><p>Money: ₽${game.data.money}</p>
+      <div class="row"><span>Poké Ball · ₽200</span><button data-action="buy-ball">Buy one</button></div>
+      <div class="row"><span>Potion · ₽300</span><button data-action="buy-potion">Buy one</button></div>
+      <div class="row"><span>Evolution Item · ₽500</span><button data-action="buy-stone">Buy one</button></div>
+      <div class="row"><span>Link Cable · ₽500</span><button data-action="buy-cable">Buy one</button></div>${close}`;
+  } else if (panel === 'settings') {
+    dialogElement.innerHTML = `<h2>Settings</h2><p>Adjust the view and interface.</p>
+      <div class="row"><span>Large text</span><button data-action="large-text">${settings.largeText ? 'On' : 'Off'}</button></div>
+      <div class="row"><span>High contrast interface</span><button data-action="high-contrast">${settings.highContrast ? 'On' : 'Off'}</button></div>
+      <div class="row"><span>Reduced camera motion</span><button data-action="reduced-motion">${settings.reducedMotion ? 'On' : 'Off'}</button></div>
+      <div class="row"><span>Camera zoom</span><div class="actions"><button data-action="zoom-out">−</button><strong>${settings.zoom}</strong><button data-action="zoom-in">+</button></div></div>
+      <p class="muted">Move with WASD or arrow keys. Hold Shift to run. Press E near a building to interact. Esc closes a panel.</p>${close}`;
+  } else if (panel === 'house' && activeBuilding) {
+    const trade = tradeOffer(activeBuilding);
+    const traded = game.data.trades.includes(trade.key);
+    dialogElement.innerHTML = `<h2>Local trainer</h2><p>${traded ? 'Thanks for the trade!' : `I'll trade my ${displayName(species(trade.offer).name)} for your ${displayName(species(trade.request).name)}.`}</p>
+      ${traded ? '' : `<button data-action="trade">Trade Pokémon</button>`} ${close}`;
+  }
+}
+
+function nearbyBuilding(): Building | null {
+  let nearest: Building | null = null;
+  let distance = 3.5;
+  for (let tz = Math.floor(game.data.z) - 3; tz <= Math.floor(game.data.z) + 3; tz++) {
+    for (let tx = Math.floor(game.data.x) - 3; tx <= Math.floor(game.data.x) + 3; tx++) {
+      const building = world.buildingAt(tx, tz);
+      if (!building) continue;
+      const current = Math.hypot(game.data.x - (building.x + 0.5), game.data.z - (building.z + 1.5));
+      if (current < distance) { nearest = building; distance = current; }
+    }
+  }
+  return nearest;
+}
+
+function interact(): void {
+  if (game.battle || panel) return;
+  const building = nearbyBuilding();
+  if (building) {
+    activeBuilding = building;
+    panel = building.kind === 'centre' ? 'centre' : building.kind === 'shop' ? 'shop' : 'house';
+    renderPanel();
+  } else showMessage('There is no one to talk to here.');
+}
+
+function canMoveTo(nx: number, nz: number): boolean {
+  for (const dx of [-0.25, 0.25]) {
+    for (const dz of [-0.25, 0.25]) {
+      const tile = world.tile(Math.floor(nx + dx), Math.floor(nz + dz));
+      if ((tile.kind === 'water' && !game.data.surf) || tile.building) return false;
+    }
+  }
+  return true;
+}
+
+function sell(uid: string): void {
+  const partyIndex = game.data.party.findIndex((mon) => mon.uid === uid);
+  const storageIndex = game.data.storage.findIndex((mon) => mon.uid === uid);
+  const mon = partyIndex >= 0 ? game.data.party[partyIndex] : game.data.storage[storageIndex];
+  if (!mon) return;
+  if (partyIndex >= 0 && (game.data.party.length <= 1 || (mon.hp > 0 && game.data.party.filter((entry) => entry.hp > 0).length <= 1))) {
+    showMessage('Keep at least one usable Pokémon in your party.');
+    return;
+  }
+  const value = Math.max(50, Math.floor(mon.level * 20 + species(mon.speciesId).stats.reduce((a, b) => a + b, 0) / 12));
+  if (partyIndex >= 0) game.data.party.splice(partyIndex, 1);
+  else game.data.storage.splice(storageIndex, 1);
+  game.data.money += value;
+  showMessage(`Sold ${monName(mon)} for ₽${value}.`);
+}
+
+dialogElement.addEventListener('click', (event) => {
+  const target = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-action]');
+  if (!target) return;
+  const action = target.dataset.action;
+  if (action === 'close') { closePanel(); return; }
+  if (game.battle) {
+    let result = '';
+    if (action === 'attack') result = game.attack(Number(target.dataset.move));
+    if (action === 'daze') result = game.daze();
+    if (action === 'guard') result = game.guard();
+    if (action === 'ball') result = game.throwBall();
+    if (action === 'potion') result = game.potion();
+    if (action === 'run') result = game.run();
+    if (action === 'switch') result = game.switchTo(Number(target.dataset.index));
+    if (!game.battle) { overlayElement.hidden = true; showMessage(result); }
+    else { game.battle.log = result; renderBattle(); }
+    save();
+    return;
+  }
+  if (action === 'heal') { game.heal(); showMessage('Your party is fully healed.'); }
+  if (action === 'large-text') { settings.largeText = !settings.largeText; applySettings(); }
+  if (action === 'high-contrast') { settings.highContrast = !settings.highContrast; applySettings(); }
+  if (action === 'reduced-motion') { settings.reducedMotion = !settings.reducedMotion; applySettings(); }
+  if (action === 'zoom-out') { settings.zoom = Math.min(35, settings.zoom + 2); applySettings(); }
+  if (action === 'zoom-in') { settings.zoom = Math.max(16, settings.zoom - 2); applySettings(); }
+  if (action === 'track') {
+    game.data.trackedSpeciesId = game.data.trackedSpeciesId === Number(target.dataset.species) ? null : Number(target.dataset.species);
+    game.data.trackedMisses = 0;
+  }
+  if (action === 'dex-view') dexSelected = Number(target.dataset.species);
+  if (action === 'dex-prev') dexPage = Math.max(0, dexPage - 1);
+  if (action === 'dex-next') dexPage++;
+  if (action === 'evolve') showMessage(game.evolve(target.dataset.uid!, Number(target.dataset.target)));
+  if (action === 'emergency-balls' && game.data.balls === 0) { game.data.balls = 3; showMessage('The Centre supplied 3 Poké Balls.'); }
+  if (action === 'storage-prev') storagePage = Math.max(0, storagePage - 1);
+  if (action === 'storage-next') storagePage++;
+  if (action === 'surf') { game.data.surf = true; showMessage('Water travel unlocked. Walk onto water to surf.'); }
+  if (action === 'buy-ball' || action === 'buy-potion' || action === 'buy-stone' || action === 'buy-cable') {
+    const cost = action === 'buy-ball' ? 200 : action === 'buy-potion' ? 300 : 500;
+    if (game.data.money < cost) showMessage('Not enough money.');
+    else {
+      game.data.money -= cost;
+      if (action === 'buy-ball') game.data.balls++;
+      if (action === 'buy-potion') game.data.potions++;
+      if (action === 'buy-stone') game.data.stones++;
+      if (action === 'buy-cable') game.data.linkCables++;
+      showMessage('Purchase complete.');
+    }
+  }
+  if (action === 'store') {
+    if (game.data.party.length <= 1) showMessage('Keep at least one Pokémon in your party.');
+    else {
+      const index = game.data.party.findIndex((mon) => mon.uid === target.dataset.uid);
+      if (index >= 0 && game.data.party[index].hp > 0 && game.data.party.filter((mon) => mon.hp > 0).length <= 1) showMessage('Keep at least one usable Pokémon in your party.');
+      else if (index >= 0) game.data.storage.push(...game.data.party.splice(index, 1));
+    }
+  }
+  if (action === 'withdraw') {
+    if (game.data.party.length >= 6) showMessage('Your party is full.');
+    else {
+      const index = game.data.storage.findIndex((mon) => mon.uid === target.dataset.uid);
+      if (index >= 0) game.data.party.push(...game.data.storage.splice(index, 1));
+    }
+  }
+  if (action === 'sell') sell(target.dataset.uid!);
+  if (action === 'trade' && activeBuilding) {
+    const trade = tradeOffer(activeBuilding);
+    if (game.data.trades.includes(trade.key)) return;
+    const partyIndex = game.data.party.findIndex((mon) => mon.speciesId === trade.request);
+    const storageIndex = game.data.storage.findIndex((mon) => mon.speciesId === trade.request);
+    if (partyIndex < 0 && storageIndex < 0) showMessage(`You need ${displayName(species(trade.request).name)} for this trade.`);
+    else {
+      const given = partyIndex >= 0 ? game.data.party.splice(partyIndex, 1)[0] : game.data.storage.splice(storageIndex, 1)[0];
+      const received = makePokemon(trade.offer, given.level);
+      if (game.data.party.length < 6) game.data.party.push(received);
+      else game.data.storage.push(received);
+      if (!game.data.caught.includes(trade.offer)) game.data.caught.push(trade.offer);
+      if (!game.data.seen.includes(trade.offer)) game.data.seen.push(trade.offer);
+      game.data.trades.push(trade.key);
+      showMessage(`Traded for ${monName(received)}!`);
+    }
+  }
+  save();
+  renderPanel();
+});
+
+dialogElement.addEventListener('input', (event) => {
+  const target = event.target as HTMLInputElement;
+  if (target.id === 'dex-search') { dexQuery = target.value; dexPage = 0; renderDexList(); }
+});
+
+document.querySelector<HTMLButtonElement>('#party-button')!.addEventListener('click', () => { if (!game.battle) { panel = 'party'; renderPanel(); } });
+document.querySelector<HTMLButtonElement>('#dex-button')!.addEventListener('click', () => { if (!game.battle) { panel = 'dex'; renderPanel(); } });
+document.querySelector<HTMLButtonElement>('#settings-button')!.addEventListener('click', () => { if (!game.battle) { panel = 'settings'; renderPanel(); } });
+document.querySelector<HTMLButtonElement>('#save')!.addEventListener('click', () => save(true));
+document.querySelector<HTMLButtonElement>('#export-save')!.addEventListener('click', () => {
+  save();
+  const blob = new Blob([JSON.stringify(game.data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `pokewrld-${game.data.seed.replace(/[^a-z0-9_-]/gi, '_')}.json`;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showMessage('Save exported.');
+});
+const importFile = document.querySelector<HTMLInputElement>('#import-file')!;
+document.querySelector<HTMLButtonElement>('#import-save')!.addEventListener('click', () => importFile.click());
+importFile.addEventListener('change', async () => {
+  const file = importFile.files?.[0];
+  importFile.value = '';
+  if (!file) return;
+  try {
+    const data = parseSave(await file.text());
+    if (!data) { showMessage('This is not a compatible game save.'); return; }
+    const sameWorld = data.seed === game.data.seed;
+    if (!sameWorld) view.dispose();
+    game = new Game(data);
+    if (!sameWorld) {
+      world = new World(data.seed);
+      view = new WorldView(gameElement, world);
+      applySettings();
+    }
+    seedElement.value = data.seed;
+    panel = null;
+    overlayElement.hidden = true;
+    encounterDistance = 0;
+    save();
+    showMessage('Save imported.');
+  } catch { showMessage('Could not read that save file.'); }
+});
+document.querySelector<HTMLButtonElement>('#new-world')!.addEventListener('click', () => {
+  const seed = seedElement.value.trim() || randomSeed();
+  view.dispose();
+  game = Game.fresh(seed);
+  world = new World(seed);
+  view = new WorldView(gameElement, world);
+  applySettings();
+  seedElement.value = seed;
+  panel = null;
+  overlayElement.hidden = true;
+  encounterDistance = 0;
+  save();
+  showMessage(`Exploring world ${seed}.`);
+});
+window.addEventListener('beforeunload', () => save());
+window.addEventListener('keydown', (event) => {
+  if (document.activeElement === seedElement || document.activeElement?.id === 'dex-search') return;
+  const key = event.key.toLowerCase();
+  if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift', 'e', 'escape'].includes(key)) event.preventDefault();
+  keys.add(key);
+  if (key === 'e' && !event.repeat) interact();
+  if (key === 'escape' && !game.battle) closePanel();
+});
+window.addEventListener('keyup', (event) => keys.delete(event.key.toLowerCase()));
+window.addEventListener('blur', () => keys.clear());
+for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>('[data-touch-key]'))) {
+  const key = button.dataset.touchKey!;
+  button.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    button.setPointerCapture(event.pointerId);
+    keys.add(key);
+  });
+  const release = () => keys.delete(key);
+  button.addEventListener('pointerup', release);
+  button.addEventListener('pointercancel', release);
+  button.addEventListener('lostpointercapture', release);
+}
+document.querySelector<HTMLButtonElement>('#touch-interact')!.addEventListener('click', interact);
+
+function frame(now: number): void {
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+  let mx = Number(keys.has('d') || keys.has('arrowright')) - Number(keys.has('a') || keys.has('arrowleft'));
+  let mz = Number(keys.has('s') || keys.has('arrowdown')) - Number(keys.has('w') || keys.has('arrowup'));
+  const oldX = game.data.x;
+  const oldZ = game.data.z;
+  if (!game.battle && !panel && (mx || mz)) {
+    const length = Math.hypot(mx, mz);
+    mx /= length;
+    mz /= length;
+    const speed = keys.has('shift') ? 8 : 4.5;
+    const nx = game.data.x + mx * speed * dt;
+    const nz = game.data.z + mz * speed * dt;
+    if (canMoveTo(nx, game.data.z)) game.data.x = nx;
+    if (canMoveTo(game.data.x, nz)) game.data.z = nz;
+  }
+  const tile = world.tile(Math.floor(game.data.x), Math.floor(game.data.z));
+  const travelled = Math.hypot(game.data.x - oldX, game.data.z - oldZ);
+  if (!game.battle && !panel && (tile.kind === 'grass' || tile.kind === 'water')) {
+    encounterDistance += travelled;
+    if (encounterDistance >= 1) {
+      encounterDistance = 0;
+      if (Math.random() < 0.12 && game.beginEncounter(Math.round(game.data.x / 96), Math.round(game.data.z / 96), tile.kind, tile.biome)) {
+        renderBattle();
+        save();
+      }
+    }
+  } else if (tile.kind !== 'grass' && tile.kind !== 'water') encounterDistance = 0;
+  view.update(game.data.x, game.data.z, dt);
+  placeElement.textContent = tile.settlement ? `${tile.settlement.name} · ${tile.settlement.kind}` : tile.kind === 'grass' ? `Tall grass · ${tile.biome}` : tile.kind === 'water' ? 'Surfing · water' : tile.biome[0].toUpperCase() + tile.biome.slice(1);
+  positionElement.textContent = `X ${Math.floor(game.data.x)} · Z ${Math.floor(game.data.z)} · Seed ${game.data.seed}`;
+  progressElement.textContent = `Pokédex ${game.data.caught.length}/${SPECIES_COUNT} · ₽${game.data.money} · ${game.data.balls} balls`;
+  if (game.data.trackedSpeciesId) {
+    const target = game.locationCoordinates(game.data.trackedSpeciesId);
+    const dx = target.x - game.data.x;
+    const dz = target.z - game.data.z;
+    const directions = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    const heading = directions[(Math.round(Math.atan2(dx, -dz) / (Math.PI / 4)) + 8) % 8];
+    trackingElement.textContent = `Tracking ${dexNumber(species(game.data.trackedSpeciesId))} · ${Math.round(Math.hypot(dx, dz))}m ${heading} · ${target.habitat}`;
+  } else trackingElement.textContent = '';
+  if (messageTimer > 0) { messageTimer -= dt; if (messageTimer <= 0) messageElement.textContent = ''; }
+  autosaveTimer += dt;
+  if (autosaveTimer > 10) { autosaveTimer = 0; save(); }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);

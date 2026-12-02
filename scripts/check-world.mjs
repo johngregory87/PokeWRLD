@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+import { readFile } from 'node:fs/promises';
+
+async function importSource(entry) {
+  const result = await build({ entryPoints: [entry], bundle: true, write: false, platform: 'node', format: 'esm' });
+  const encoded = Buffer.from(result.outputFiles[0].contents).toString('base64');
+  return import(`data:text/javascript;base64,${encoded}`);
+}
+
+const { World } = await importSource('src/world.ts');
+const { SPECIES, SPECIES_COUNT, homeRegion, habitat, encounterPool, availableMoves } = await importSource('src/species.ts');
+assert.equal(SPECIES_COUNT, 1028);
+assert.equal(SPECIES[0].id, 1);
+assert.equal(SPECIES.at(-1).id, SPECIES_COUNT);
+assert.deepEqual(SPECIES.slice(-3).map((entry) => entry.name), ['browt', 'pombon', 'gecqua']);
+assert.ok(SPECIES.slice(-3).every((entry) => entry.provisional));
+const artPages = new Map();
+
+const world = new World('validation-seed');
+const twin = new World('validation-seed');
+for (const [x, z] of [[0, 0], [23, -19], [-49, 72], [240, -180], [-1000, 431]]) {
+  assert.deepEqual(world.tile(x, z), twin.tile(x, z), `World differs at ${x},${z}`);
+}
+
+for (const entry of SPECIES) {
+  if (!entry.provisional) {
+    const page = Math.floor((entry.id - 1) / 48);
+    if (!artPages.has(page)) artPages.set(page, JSON.parse(await readFile(`src/data/sprite-code/${String(page).padStart(2, '0')}.json`, 'utf8')));
+    const data = artPages.get(page);
+    const art = data.sprites[entry.id - data.start];
+    assert.ok(art && art[0] > 0 && art[1] > 0 && art[2].length > 0 && art[5] > 0 && art[6] > 0, `Missing converted sprite for ${entry.name}`);
+    assert.ok(art[2].every(([colour, path]) => /^#[0-9a-f]{6}([0-9a-f]{2})?$/.test(colour) && /^[-M0-9 hvz]+$/.test(path)), `Invalid sprite code for ${entry.name}`);
+  }
+  const [rx, rz] = homeRegion(entry.id);
+  assert.ok(encounterPool(rx, rz, habitat(entry.id)).some((candidate) => candidate.id === entry.id), `Missing encounter route for ${entry.name}`);
+  assert.ok(availableMoves(entry.id, 5).length > 0, `Missing battle move for ${entry.name}`);
+  assert.equal(world.tile(rx * 96 - 23, rz * 96 - 17).kind, 'grass', `Missing meadow in ${rx},${rz}`);
+  assert.equal(world.tile(rx * 96 + 33, rz * 96 + 13).kind, 'water', `Missing water in ${rx},${rz}`);
+}
+
+let towns = 0;
+let cities = 0;
+for (let rz = -20; rz <= 20; rz++) {
+  for (let rx = -20; rx <= 20; rx++) {
+    const settlement = world.settlementNear(rx * 96, rz * 96);
+    if (settlement?.kind === 'town') towns++;
+    if (settlement?.kind === 'city') cities++;
+    if (settlement) {
+      const buildings = world.buildings(settlement);
+      assert.ok(buildings.some((entry) => entry.kind === 'centre'), `No Centre in ${settlement.name}`);
+      assert.ok(buildings.some((entry) => entry.kind === 'shop'), `No shop in ${settlement.name}`);
+      assert.equal(world.tile(settlement.x, settlement.z).kind, 'plaza', `Blocked settlement centre at ${settlement.x},${settlement.z}`);
+      if (settlement.kind === 'city') assert.ok(buildings.length >= 12, `City ${settlement.name} has too few buildings`);
+    }
+  }
+}
+assert.ok(towns > 0 && cities > 0 && cities < towns / 4, `Unexpected settlement ratio: ${towns} towns, ${cities} cities`);
+let bridges = 0;
+let ocean = 0;
+for (let z = -200; z <= 200; z += 2) {
+  for (let x = -200; x <= 200; x += 2) {
+    const tile = world.tile(x, z);
+    if (tile.kind === 'bridge') bridges++;
+    if (tile.kind === 'water' && tile.biome === 'ocean') ocean++;
+  }
+}
+assert.ok(bridges > 0, 'No road bridges generated');
+assert.ok(ocean > 0, 'No ocean generated');
+const originalHome = world.tile(0, 0);
+for (let step = 0; step < 5000; step++) world.tile(step * 24, (step % 17) * 96);
+assert.ok(world.settlementCache.size <= 512, 'Settlement cache grew without bound');
+assert.ok(world.buildingCache.size <= 128, 'Building cache grew without bound');
+assert.deepEqual(world.tile(0, 0), originalHome, 'Revisiting an evicted region changed it');
+console.log(`Checked ${SPECIES_COUNT} species routes and habitats; ${towns} towns, ${cities} cities in sample.`);
