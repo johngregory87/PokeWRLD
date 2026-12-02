@@ -36,6 +36,10 @@ body.large-text #position, body.large-text #tracking, body.large-text .hint, bod
 .arena { display: flex; justify-content: space-around; gap: 12px; border-radius: 12px; background: linear-gradient(#365e53, #6a996b); margin-bottom: 15px; }
 .arena > div { width: 42%; max-width: 180px; text-align: center; }
 .arena small { display: block; margin: -10px 0 10px; }
+.starter-card { display: flex; align-items: center; gap: 16px; max-width: 440px; padding: 12px; margin: 14px 0; border: 1px solid #ffffff44; border-radius: 12px; background: #294a3d; }
+.starter-card .portrait { width: 140px; max-width: 42%; flex: none; }
+.starter-card strong { display: block; color: #ffe3a2; font-size: 22px; }
+.starter-card small { display: block; margin-top: 6px; opacity: .8; }
 .portrait { width: 100%; height: auto; }
 .dex-preview { display: flex; align-items: center; gap: 14px; padding: 8px 12px; margin-bottom: 10px; background: #294a3d; border-radius: 10px; }
 .dex-feature-art { flex: 0 0 118px; }

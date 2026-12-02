@@ -1,6 +1,6 @@
 import './style.css';
 import { Game, makePokemon, maxHp, monName, type Pokemon, type SaveData } from './game';
-import { dexNumber, displayName, encounterPool, ROSTER_VERSION, SPECIES, SPECIES_COUNT, species } from './species';
+import { dexNumber, displayName, encounterPool, randomStarter, rarityOf, ROSTER_VERSION, SPECIES, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { World, type Building } from './world';
 import { WorldView } from './view';
 import { hasSpriteCode, loadSpriteCode, portrait } from './portrait';
@@ -18,10 +18,12 @@ const overlayElement = document.querySelector<HTMLDivElement>('#overlay')!;
 const dialogElement = document.querySelector<HTMLDivElement>('#dialog')!;
 const keys = new Set<string>();
 
-type Panel = 'party' | 'dex' | 'centre' | 'shop' | 'house' | 'settings' | null;
+type Panel = 'starter' | 'party' | 'dex' | 'centre' | 'shop' | 'house' | 'settings' | null;
+interface StarterOffer { seed: string; speciesId: number; rerollsLeft: number; replaceGame: boolean }
 interface UiSettings { largeText: boolean; highContrast: boolean; reducedMotion: boolean; zoom: number }
 const SETTINGS_KEY = 'pokewrld.settings.v1';
 let panel: Panel = null;
+let starterOffer: StarterOffer | null = null;
 let activeBuilding: Building | null = null;
 let dexQuery = '';
 let dexPage = 0;
@@ -88,7 +90,12 @@ function load(): Game | null {
   return null;
 }
 
-let game = load() ?? Game.fresh(randomSeed());
+const loadedGame = load();
+let game = loadedGame ?? Game.fresh(randomSeed());
+if (!loadedGame) {
+  starterOffer = { seed: game.data.seed, speciesId: game.data.party[0].speciesId, rerollsLeft: 1, replaceGame: false };
+  panel = 'starter';
+}
 let world = new World(game.data.seed);
 let view = new WorldView(gameElement, world);
 const settings = loadSettings();
@@ -109,6 +116,7 @@ function showMessage(text: string): void {
 }
 
 function save(announce = false): void {
+  if (starterOffer && !starterOffer.replaceGame) return;
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(game.data));
     if (announce) showMessage('Game saved.');
@@ -121,6 +129,8 @@ function health(mon: Pokemon): string {
 
 function closePanel(): void {
   if (game.battle) return;
+  if (panel === 'starter' && starterOffer && !starterOffer.replaceGame) return;
+  if (panel === 'starter') starterOffer = null;
   panel = null;
   activeBuilding = null;
   overlayElement.hidden = true;
@@ -165,11 +175,11 @@ function renderDexList(): void {
   const portraitIds = [selected.id, ...visible.map((entry) => entry.id)];
   if (portraitIds.some((id) => !hasSpriteCode(id))) void loadSpriteCode(portraitIds).then(() => { if (panel === 'dex') renderDexList(); });
   const preview = dialogElement.querySelector<HTMLDivElement>('#dex-preview');
-  if (preview) preview.innerHTML = `<div class="dex-feature-art">${portrait(selected.id)}</div><div><strong>${dexNumber(selected)} ${displayName(selected.name)}</strong>${selected.provisional ? ' · Preview species' : ''}<br><small>${selected.types.map(displayName).join(' / ')} · ${game.data.caught.includes(selected.id) ? 'Caught' : game.data.seen.includes(selected.id) ? 'Seen' : 'Not caught'}</small><br><small>${game.locationHint(selected.id)}</small></div>`;
+  if (preview) preview.innerHTML = `<div class="dex-feature-art">${portrait(selected.id)}</div><div><strong>${dexNumber(selected)} ${displayName(selected.name)}</strong>${selected.provisional ? ' · Preview species' : ''}<br><small>${selected.types.map(displayName).join(' / ')} · ${displayName(rarityOf(selected))} · ${game.data.caught.includes(selected.id) ? 'Caught' : game.data.seen.includes(selected.id) ? 'Seen' : 'Not caught'}</small><br><small>${game.locationHint(selected.id)}</small></div>`;
   list.innerHTML = visible.map((entry) => {
     const caught = game.data.caught.includes(entry.id);
     const seen = game.data.seen.includes(entry.id);
-    return `<div class="dex-card">${portrait(entry.id, 'dex-thumb')}<strong>${dexNumber(entry)} ${displayName(entry.name)}</strong><small>${caught ? 'Caught' : seen ? 'Seen' : 'Not caught'}${entry.provisional ? ' · Preview' : ''}</small><div class="dex-card-actions"><button data-action="dex-view" data-species="${entry.id}">View</button><button data-action="track" data-species="${entry.id}">${game.data.trackedSpeciesId === entry.id ? 'Untrack' : 'Track'}</button></div></div>`;
+    return `<div class="dex-card">${portrait(entry.id, 'dex-thumb')}<strong>${dexNumber(entry)} ${displayName(entry.name)}</strong><small>${displayName(rarityOf(entry))} · ${caught ? 'Caught' : seen ? 'Seen' : 'Not caught'}${entry.provisional ? ' · Preview' : ''}</small><div class="dex-card-actions"><button data-action="dex-view" data-species="${entry.id}">View</button><button data-action="track" data-species="${entry.id}">${game.data.trackedSpeciesId === entry.id ? 'Untrack' : 'Track'}</button></div></div>`;
   }).join('') || '<p>No species found.</p>';
   const paging = dialogElement.querySelector<HTMLDivElement>('#dex-paging');
   if (paging) paging.innerHTML = `<button data-action="dex-prev" ${dexPage === 0 ? 'disabled' : ''}>Previous</button><span>Page ${dexPage + 1}/${pageCount} · ${matches.length} species</span><button data-action="dex-next" ${dexPage + 1 >= pageCount ? 'disabled' : ''}>Next</button>`;
@@ -191,7 +201,15 @@ function renderPanel(): void {
   if (!panel) { overlayElement.hidden = true; return; }
   overlayElement.hidden = false;
   const close = '<button data-action="close">Close (Esc)</button>';
-  if (panel === 'party') {
+  if (panel === 'starter' && starterOffer) {
+    const offered = species(starterOffer.speciesId);
+    const generation = Math.floor(STARTER_IDS.indexOf(starterOffer.speciesId as typeof STARTER_IDS[number]) / 3) + 1;
+    if (!hasSpriteCode(offered.id)) void loadSpriteCode([offered.id]).then(() => { if (panel === 'starter' && starterOffer?.speciesId === offered.id) renderPanel(); });
+    dialogElement.innerHTML = `<h2>Professor Oak</h2><p>Welcome to your new world! I have a surprise starter Pokémon for you.</p>
+      <div class="starter-card">${portrait(offered.id)}<div><strong>${displayName(offered.name)}</strong><small>Generation ${generation} · ${offered.types.map(displayName).join(' / ')} · Lv 5</small></div></div>
+      <p>${starterOffer.rerollsLeft ? 'You can ask for one different starter. The next offer is final.' : 'This is your final offer.'}</p>
+      <div class="actions"><button data-action="accept-starter">Choose ${displayName(offered.name)}</button>${starterOffer.rerollsLeft ? '<button data-action="reroll-starter">Reroll once</button>' : ''}${starterOffer.replaceGame ? '<button data-action="cancel-starter">Keep current game</button>' : ''}</div>`;
+  } else if (panel === 'party') {
     dialogElement.innerHTML = `<h2>Your party</h2><p>Money: ₽${game.data.money} · Balls: ${game.data.balls} · Potions: ${game.data.potions} · Evolution Items: ${game.data.stones} · Link Cables: ${game.data.linkCables}</p>
       ${game.data.party.map((mon) => `<div class="row"><div><strong>${monName(mon)} · Lv ${mon.level}</strong><br><small>HP ${mon.hp}/${maxHp(mon)} · ${species(mon.speciesId).types.join(' / ')}</small>${health(mon)}</div></div>`).join('')}
       <p class="muted">Storage: ${game.data.storage.length} Pokémon. Visit a Centre to change your party.</p>${close}`;
@@ -287,6 +305,30 @@ dialogElement.addEventListener('click', (event) => {
   const target = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-action]');
   if (!target) return;
   const action = target.dataset.action;
+  if (panel === 'starter' && starterOffer) {
+    if (action === 'reroll-starter' && starterOffer.rerollsLeft > 0) {
+      starterOffer.speciesId = randomStarter(starterOffer.speciesId);
+      starterOffer.rerollsLeft--;
+      renderPanel();
+    } else if (action === 'cancel-starter' && starterOffer.replaceGame) closePanel();
+    else if (action === 'accept-starter') {
+      const { seed, speciesId } = starterOffer;
+      const chosenName = displayName(species(speciesId).name);
+      view.dispose();
+      game = Game.fresh(seed, speciesId);
+      world = new World(seed);
+      view = new WorldView(gameElement, world);
+      applySettings();
+      seedElement.value = seed;
+      starterOffer = null;
+      panel = null;
+      overlayElement.hidden = true;
+      encounterDistance = 0;
+      save();
+      showMessage(`Professor Oak gave you ${chosenName}!`);
+    }
+    return;
+  }
   if (action === 'close') { closePanel(); return; }
   if (game.battle) {
     let result = '';
@@ -374,9 +416,9 @@ dialogElement.addEventListener('input', (event) => {
   if (target.id === 'dex-search') { dexQuery = target.value; dexPage = 0; renderDexList(); }
 });
 
-document.querySelector<HTMLButtonElement>('#party-button')!.addEventListener('click', () => { if (!game.battle) { panel = 'party'; renderPanel(); } });
-document.querySelector<HTMLButtonElement>('#dex-button')!.addEventListener('click', () => { if (!game.battle) { panel = 'dex'; renderPanel(); } });
-document.querySelector<HTMLButtonElement>('#settings-button')!.addEventListener('click', () => { if (!game.battle) { panel = 'settings'; renderPanel(); } });
+document.querySelector<HTMLButtonElement>('#party-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { panel = 'party'; renderPanel(); } });
+document.querySelector<HTMLButtonElement>('#dex-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { panel = 'dex'; renderPanel(); } });
+document.querySelector<HTMLButtonElement>('#settings-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { panel = 'settings'; renderPanel(); } });
 document.querySelector<HTMLButtonElement>('#save')!.addEventListener('click', () => save(true));
 document.querySelector<HTMLButtonElement>('#export-save')!.addEventListener('click', () => {
   save();
@@ -416,17 +458,9 @@ importFile.addEventListener('change', async () => {
 });
 document.querySelector<HTMLButtonElement>('#new-world')!.addEventListener('click', () => {
   const seed = seedElement.value.trim() || randomSeed();
-  view.dispose();
-  game = Game.fresh(seed);
-  world = new World(seed);
-  view = new WorldView(gameElement, world);
-  applySettings();
-  seedElement.value = seed;
-  panel = null;
-  overlayElement.hidden = true;
-  encounterDistance = 0;
-  save();
-  showMessage(`Exploring world ${seed}.`);
+  starterOffer = { seed, speciesId: randomStarter(), rerollsLeft: 1, replaceGame: true };
+  panel = 'starter';
+  renderPanel();
 });
 window.addEventListener('beforeunload', () => save());
 window.addEventListener('keydown', (event) => {
@@ -499,4 +533,5 @@ function frame(now: number): void {
   if (autosaveTimer > 10) { autosaveTimer = 0; save(); }
   requestAnimationFrame(frame);
 }
+if (starterOffer) renderPanel();
 requestAnimationFrame(frame);

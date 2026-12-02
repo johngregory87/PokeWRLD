@@ -4,10 +4,33 @@ import { build } from 'esbuild';
 const result = await build({ entryPoints: ['src/game.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
 const encoded = Buffer.from(result.outputFiles[0].contents).toString('base64');
 const { Game, makePokemon, maxHp } = await import(`data:text/javascript;base64,${encoded}`);
+const speciesBuild = await build({ entryPoints: ['src/species.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
+const speciesEncoded = Buffer.from(speciesBuild.outputFiles[0].contents).toString('base64');
+const { STARTER_IDS, randomStarter, rarityOf, RARITY_WEIGHT, species } = await import(`data:text/javascript;base64,${speciesEncoded}`);
 
 const originalRandom = Math.random;
 Math.random = () => 0;
 try {
+  assert.equal(STARTER_IDS.length, 30);
+  assert.equal(new Set(STARTER_IDS).size, 30);
+  assert.ok(STARTER_IDS.every((id) => species(id).evolvesFrom === null));
+  assert.equal(randomStarter(), STARTER_IDS[0]);
+  assert.equal(randomStarter(STARTER_IDS[0]), STARTER_IDS[1], 'Reroll repeated the same starter');
+  assert.equal(Game.fresh('starter-check', 906).data.party[0].speciesId, 906);
+  assert.equal(rarityOf(species(10)), 'common');
+  assert.equal(rarityOf(species(1)), 'rare');
+  assert.equal(rarityOf(species(150)), 'legendary');
+  assert.equal(rarityOf(species(151)), 'mythical');
+  assert.ok(RARITY_WEIGHT.common > RARITY_WEIGHT.uncommon && RARITY_WEIGHT.uncommon > RARITY_WEIGHT.rare && RARITY_WEIGHT.rare > RARITY_WEIGHT['very rare'] && RARITY_WEIGHT['very rare'] > RARITY_WEIGHT.legendary && RARITY_WEIGHT.legendary > RARITY_WEIGHT.mythical);
+  const leveled = Game.fresh('level-check', 4);
+  leveled.data.party.push(makePokemon(7, 30));
+  assert.ok(leveled.beginEncounter(0, 0, 'grass'));
+  assert.equal(leveled.battle.wild.level, 28, 'Wild level ignored highest party member');
+  leveled.run();
+  Math.random = () => 0.999999;
+  assert.ok(leveled.beginEncounter(0, 0, 'grass'));
+  assert.equal(leveled.battle.wild.level, 32);
+  Math.random = () => 0;
   const game = Game.fresh('capture-check');
   assert.equal(game.data.party.length, 1);
   assert.ok(game.beginEncounter(1, 0, 'grass'));
@@ -81,7 +104,7 @@ try {
   assert.equal(game.data.x, 1.5);
   assert.equal(game.data.z, 1.5);
   assert.equal(game.data.party[0].hp, maxHp(game.data.party[0]));
-  console.log('Checked capture, party overflow, tracking guarantee, habitat hints, evolution, species moves, battle tactics, and faint recovery.');
+  console.log('Checked starter pool and reroll, rarity weights, wild level scaling, capture, party overflow, tracking guarantee, habitat hints, evolution, battle tactics, and faint recovery.');
 } finally {
   Math.random = originalRandom;
 }

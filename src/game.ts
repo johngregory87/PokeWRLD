@@ -1,4 +1,4 @@
-import { availableMoves, displayName, encounterPool, homeRegion, ROSTER_VERSION, SPECIES, species, type Move, type Species } from './species';
+import { availableMoves, displayName, encounterPool, homeRegion, randomStarter, RARITY_WEIGHT, rarityOf, ROSTER_VERSION, SPECIES, species, STARTER_IDS, type Move, type Species } from './species';
 import type { Biome } from './world';
 
 export interface Pokemon {
@@ -75,8 +75,9 @@ export class Game {
 
   constructor(data: SaveData) { this.data = data; }
 
-  static fresh(seed: string): Game {
-    return new Game({ version: 2, rosterVersion: ROSTER_VERSION, seed, x: 1.5, z: 1.5, money: 500, balls: 8, potions: 3, stones: 0, linkCables: 0, surf: false, party: [makePokemon(1, 5)], storage: [], seen: [1], caught: [1], trades: [], trackedSpeciesId: null, trackedMisses: 0 });
+  static fresh(seed: string, starterId = randomStarter()): Game {
+    if (!(STARTER_IDS as readonly number[]).includes(starterId)) throw new Error(`Invalid starter ${starterId}`);
+    return new Game({ version: 2, rosterVersion: ROSTER_VERSION, seed, x: 1.5, z: 1.5, money: 500, balls: 8, potions: 3, stones: 0, linkCables: 0, surf: false, party: [makePokemon(starterId, 5)], storage: [], seen: [starterId], caught: [starterId], trades: [], trackedSpeciesId: null, trackedMisses: 0 });
   }
 
   get lead(): Pokemon { return this.data.party.find((mon) => mon.hp > 0) ?? this.data.party[0]; }
@@ -128,9 +129,7 @@ export class Game {
     const trackedHome = tracked ? homeRegion(tracked) : null;
     const trackingHere = tracked !== null && trackedHome?.[0] === rx && trackedHome?.[1] === rz && pool.some((entry) => entry.id === tracked);
     const weights = pool.map((entry) => {
-      const parent = entry.evolvesFrom ? species(entry.evolvesFrom) : null;
-      const stageWeight = parent?.evolvesFrom ? 0.12 : parent ? 0.3 : 1;
-      const base = entry.mythical ? 0.03 : entry.legendary ? 0.06 : Math.max(0.1, Math.min(2, entry.captureRate / 90)) * stageWeight * (favouredBiomes[entry.types[0]]?.includes(biome) ? 1.8 : 0.65);
+      const base = RARITY_WEIGHT[rarityOf(entry)] * (favouredBiomes[entry.types[0]]?.includes(biome) ? 1.5 : 0.8);
       return base * (trackingHere && entry.id === tracked ? 8 : 1);
     });
     const total = weights.reduce((sum, weight) => sum + weight, 0);
@@ -142,7 +141,8 @@ export class Game {
     }
     if (trackingHere && this.data.trackedMisses >= 12) chosen = species(tracked!);
     if (trackingHere) this.data.trackedMisses = chosen.id === tracked ? 0 : this.data.trackedMisses + 1;
-    const wild = makePokemon(chosen.id, 3 + Math.floor(Math.random() * 6));
+    const highestLevel = Math.max(...this.data.party.map((mon) => mon.level));
+    const wild = makePokemon(chosen.id, Math.max(1, highestLevel - 2 + Math.floor(Math.random() * 5)));
     if (!this.data.seen.includes(chosen.id)) this.data.seen.push(chosen.id);
     this.battle = { wild, log: `A wild ${monName(wild)} appeared!`, dazedTurns: 0, guarded: false };
     return true;

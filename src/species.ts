@@ -35,6 +35,28 @@ export const ROSTER_VERSION = manifest.version;
 export const SPECIES = manifest.species as Species[];
 export const SPECIES_COUNT = SPECIES.length;
 export const NUMBERED_SPECIES_COUNT = SPECIES.filter((entry) => !entry.provisional).length;
+export const STARTER_IDS = [
+  1, 4, 7, 152, 155, 158, 252, 255, 258, 387, 390, 393, 495, 498, 501,
+  650, 653, 656, 722, 725, 728, 810, 813, 816, 906, 909, 912, 1026, 1027, 1028,
+] as const;
+export type Rarity = 'common' | 'uncommon' | 'rare' | 'very rare' | 'legendary' | 'mythical';
+export const RARITY_WEIGHT: Record<Rarity, number> = {
+  common: 48, uncommon: 20, rare: 7, 'very rare': 2, legendary: 0.35, mythical: 0.15,
+};
+
+export function rarityOf(entry: Species): Rarity {
+  if (entry.mythical) return 'mythical';
+  if (entry.legendary) return 'legendary';
+  if (entry.captureRate <= 30) return 'very rare';
+  if (entry.captureRate <= 75) return 'rare';
+  if (entry.captureRate <= 150) return 'uncommon';
+  return 'common';
+}
+
+export function randomStarter(excludeId?: number): number {
+  const choices = STARTER_IDS.filter((id) => id !== excludeId);
+  return choices[Math.floor(Math.random() * choices.length)];
+}
 const MOVES = manifest.moves as Record<string, Move>;
 const FALLBACK_MOVE: Move = { id: 0, name: 'quick-strike', type: 'normal', power: 40, accuracy: 100, damageClass: 'physical' };
 

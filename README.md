@@ -11,12 +11,14 @@ npm run dev
 
 Open the local address printed by Vite. Use WASD or arrow keys to walk, hold Shift to run, and press E beside a building or trainer to interact. Party, Pokédex, and Settings are in the upper right. Track a species in the Pokédex for a direction and distance to its habitat; tracking also raises its encounter chance there and guarantees an appearance after repeated misses. Settings offer larger text, stronger interface contrast, reduced camera motion, and zoom. The Centre gives the water travel board. The game saves locally every ten seconds and when leaving the page; the Save button saves immediately. Export and Import back up or restore progress as a JSON file.
 
+On a new game, Professor Oak offers a random starter from the first partner Pokémon of all ten generations in the pinned roster. You may reroll once for a different final offer before accepting. Starting another world keeps the current game intact until you choose the offered starter. Existing saves continue normally.
+
 On a phone, use the direction pad, hold Run to move faster, and tap Talk / Enter near a building. The World / Save menu contains the seed and save controls. Browser saves are local to each device; use Export and Import to transfer progress between devices. The hosted preview is redeployed from this workspace as changes are made, rather than updating live on every local edit.
 
 ## What is playable
 
 - Infinite seeded geography with large, softly blended grassland, meadow, forest, jungle, mountain, desert, swamp, tundra, and savanna regions. Rivers, lakes, coasts, and oceans cross the land; each broad region can contain several towns and rare cities.
-- Step-based wild encounters in grass and water; species-specific damaging moves, turn-based items, capture, fleeing, experience, fainting, and Centre-based evolution choices.
+- Step-based wild encounters in grass and water; explicit common, uncommon, rare, very rare, legendary, and mythical appearance weights; and wild levels from two below to two above the highest-level party member. Biomes modify which types appear most often, and tracking can boost or guarantee a target in its home region. Battles include species-specific damaging moves, turn-based items, capture, fleeing, experience, fainting, and Centre-based evolution choices.
 - A pinned 1,028-species collection: 1,025 numbered National Pokédex species plus three officially announced preview species. Every entry has a reachable home habitat and an in-game coordinate hint.
 - Shops, Centres, six-member parties, storage, healing, Pokémon sales, and one-off trainer trades.
 - Generated low-poly scenery and people, with runtime-coded biome terrain, wall, roof, and sign textures, animated water, varied trees, rocks, cacti, and grass. 1,025 faithful pixel sprites are converted to SVG drawing paths in code, visible in battles and the paged Pokédex gallery. The three preview species use procedural portraits. No image files are shipped or requested at runtime.
