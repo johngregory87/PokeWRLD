@@ -18,6 +18,7 @@ export interface SaveData {
   seed: string;
   x: number;
   z: number;
+  inside?: { x: number; z: number; px: number; pz: number };
   money: number;
   balls: number;
   potions: number;

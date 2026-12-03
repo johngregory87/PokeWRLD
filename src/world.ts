@@ -167,11 +167,15 @@ export class World {
   }
 
   serviceDoorAt(x: number, z: number, nextZ: number): Building | null {
+    const building = this.buildingDoorAt(x, z, nextZ);
+    return building?.kind === 'house' ? null : building;
+  }
+
+  buildingDoorAt(x: number, z: number, nextZ: number): Building | null {
     if (nextZ >= z) return null;
     const settlement = this.settlementAtGrid(Math.round(x / REGION_SIZE), Math.round(z / REGION_SIZE));
     if (!settlement) return null;
     return this.buildings(settlement).find((building) =>
-      building.kind !== 'house' &&
       Math.abs(x - (building.x + 0.5)) <= 0.7 &&
       z >= building.z + 2.25 && z <= building.z + 3.1 &&
       nextZ <= building.z + 2.25

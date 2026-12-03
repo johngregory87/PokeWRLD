@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CHUNK_SIZE, type Building, type Tile, World } from './world';
 import { roofTexture, signTexture, terrainAtlas, terrainUvs, wallTexture } from './procedural-textures';
 import { CharacterFactory, type CharacterRig } from './characters';
+import { InteriorScene } from './interior';
 
 interface NpcActor { rig: CharacterRig; x: number; z: number; phase: number }
 
@@ -19,6 +20,7 @@ export class WorldView {
   readonly renderer: THREE.WebGLRenderer;
   readonly player = new THREE.Group();
   private readonly characters = new CharacterFactory();
+  private interior: InteriorScene | null = null;
   private playerRig!: CharacterRig;
   private lastPlayerX: number | null = null;
   private lastPlayerZ: number | null = null;
@@ -124,10 +126,11 @@ export class WorldView {
     const width = this.renderer.domElement.parentElement?.clientWidth ?? window.innerWidth;
     const height = this.renderer.domElement.parentElement?.clientHeight ?? window.innerHeight;
     const aspect = width / Math.max(1, height);
-    this.camera.left = -this.viewHeight * aspect / 2;
-    this.camera.right = this.viewHeight * aspect / 2;
-    this.camera.top = this.viewHeight / 2;
-    this.camera.bottom = -this.viewHeight / 2;
+    const viewSpan = this.interior ? Math.min(this.viewHeight, 15) : this.viewHeight;
+    this.camera.left = -viewSpan * aspect / 2;
+    this.camera.right = viewSpan * aspect / 2;
+    this.camera.top = viewSpan / 2;
+    this.camera.bottom = -viewSpan / 2;
     this.camera.near = 0.1;
     this.camera.far = 150;
     this.camera.updateProjectionMatrix();
@@ -140,6 +143,55 @@ export class WorldView {
   }
 
   setReducedMotion(enabled: boolean): void { this.reducedMotion = enabled; }
+
+  enterBuilding(building: Building): void {
+    this.exitBuilding();
+    this.interior = new InteriorScene(building, this.characters);
+    for (const chunk of this.chunks.values()) chunk.group.visible = false;
+    this.scene.add(this.interior.group);
+    this.scene.background = new THREE.Color(0x353d49);
+    this.scene.fog = null;
+    this.raft.visible = false;
+    this.lastPlayerX = null;
+    this.lastPlayerZ = null;
+    this.resize();
+  }
+
+  exitBuilding(): void {
+    if (!this.interior) return;
+    this.scene.remove(this.interior.group);
+    this.interior.dispose();
+    this.interior = null;
+    for (const chunk of this.chunks.values()) chunk.group.visible = true;
+    this.scene.background = new THREE.Color(0xb4d9d8);
+    this.scene.fog = new THREE.Fog(0xb4d9d8, 65, 105);
+    this.lastPlayerX = null;
+    this.lastPlayerZ = null;
+    this.resize();
+  }
+
+  canWalkInside(x: number, z: number): boolean { return this.interior?.canWalk(x, z) ?? false; }
+
+  updateInterior(x: number, z: number, dt: number): void {
+    if (!this.interior) return;
+    this.player.position.set(x, 0, z);
+    const dx = this.lastPlayerX === null ? 0 : x - this.lastPlayerX;
+    const dz = this.lastPlayerZ === null ? 0 : z - this.lastPlayerZ;
+    const distance = Math.hypot(dx, dz);
+    const walking = distance > 0.001 && distance <= dt * 10 + 0.05;
+    if (walking) {
+      this.playerRig.root.rotation.y = Math.atan2(dx, dz);
+      this.playerWalkPhase += distance * 11;
+    }
+    this.characters.pose(this.playerRig, this.playerWalkPhase, walking && !this.reducedMotion ? 1 : 0);
+    this.lastPlayerX = x;
+    this.lastPlayerZ = z;
+    const focusX = x * 0.35;
+    const focusZ = z * 0.18;
+    this.camera.position.set(focusX, 13, focusZ + 9);
+    this.camera.lookAt(focusX, 0, focusZ);
+    this.renderer.render(this.scene, this.camera);
+  }
 
   private makeBuilding(building: Building, group: THREE.Group, npcs: NpcActor[]): void {
     const height = building.kind === 'house' ? 2.15 + Math.abs(building.x * 11 + building.z * 7) % 3 * 0.17 : 2.3;
@@ -349,6 +401,7 @@ export class WorldView {
   }
 
   dispose(): void {
+    this.exitBuilding();
     window.removeEventListener('resize', this.resize);
     for (const chunk of this.chunks.values()) {
       chunk.terrain.dispose();

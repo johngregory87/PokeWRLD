@@ -75,6 +75,7 @@ function parseSave(raw: string): SaveData | null {
   if (!data.tracker) data.trackedSpeciesId = null;
   if (!Number.isInteger(data.trackedMisses) || data.trackedMisses < 0) data.trackedMisses = 0;
   if (!Number.isInteger(data.trackedLocationIndex) || data.trackedLocationIndex < 0 || data.trackedLocationIndex > 8) data.trackedLocationIndex = 0;
+  if (data.inside && (!Number.isInteger(data.inside.x) || !Number.isInteger(data.inside.z) || !Number.isFinite(data.inside.px) || !Number.isFinite(data.inside.pz) || Math.abs(data.inside.px) > 4.5 || Math.abs(data.inside.pz) > 3.7)) data.inside = undefined;
   data.rosterVersion = ROSTER_VERSION;
   return data as SaveData;
 }
@@ -108,6 +109,14 @@ if (!loadedGame) {
 }
 let world = new World(game.data.seed);
 let view = new WorldView(gameElement, world);
+function restoreInterior(): void {
+  const inside = game.data.inside;
+  if (!inside) return;
+  const building = world.buildingAt(inside.x, inside.z);
+  if (building?.x === inside.x && building.z === inside.z) view.enterBuilding(building);
+  else game.data.inside = undefined;
+}
+restoreInterior();
 const settings = loadSettings();
 seedElement.value = game.data.seed;
 
@@ -308,7 +317,7 @@ function renderPanel(): void {
       <div class="row"><span>High contrast interface</span><button data-action="high-contrast">${settings.highContrast ? 'On' : 'Off'}</button></div>
       <div class="row"><span>Reduced camera motion</span><button data-action="reduced-motion">${settings.reducedMotion ? 'On' : 'Off'}</button></div>
       <div class="row"><span>Camera zoom</span><div class="actions"><button data-action="zoom-out">−</button><strong>${settings.zoom}</strong><button data-action="zoom-in">+</button></div></div>
-      <p class="muted">Move with WASD or arrow keys. Hold Shift to run. Walk into shop and Centre doors to enter; press E near a house trainer to talk. Esc closes a panel.</p>${close}`;
+      <p class="muted">Move with WASD or arrow keys. Hold Shift to run. Walk into any building door to enter. Press E or tap Talk inside for services or a trade. Walk south through the doorway to leave. Esc closes a panel.</p>${close}`;
   } else if (panel === 'house' && activeBuilding) {
     const trade = tradeOffer(activeBuilding);
     const traded = game.data.trades.includes(trade.key);
@@ -333,6 +342,16 @@ function nearbyBuilding(): Building | null {
 
 function interact(): void {
   if (game.battle || panel) return;
+  if (game.data.inside) {
+    const inside = game.data.inside;
+    const building = world.buildingAt(inside.x, inside.z);
+    if (building) {
+      activeBuilding = building;
+      panel = building.kind;
+      renderPanel();
+    }
+    return;
+  }
   const building = nearbyBuilding();
   if (building) {
     activeBuilding = building;
@@ -343,6 +362,7 @@ function interact(): void {
 
 function fish(): void {
   if (game.battle || panel) return;
+  if (game.data.inside) { showMessage('Go outside to fish.'); return; }
   if (!game.data.rod) { showMessage('Buy a fishing rod from a Poké Mart first.'); return; }
   if (!world.isWaterEdge(game.data.x, game.data.z)) { showMessage('Stand on land beside water to fish.'); return; }
   const result = game.castRod();
@@ -393,6 +413,7 @@ dialogElement.addEventListener('click', (event) => {
       game = Game.fresh(seed, speciesId);
       world = new World(seed);
       view = new WorldView(gameElement, world);
+      restoreInterior();
       applySettings();
       seedElement.value = seed;
       starterOffer = null;
@@ -526,7 +547,8 @@ importFile.addEventListener('change', async () => {
       world = new World(data.seed);
       view = new WorldView(gameElement, world);
       applySettings();
-    }
+    } else view.exitBuilding();
+    restoreInterior();
     seedElement.value = data.seed;
     panel = null;
     overlayElement.hidden = true;
@@ -575,28 +597,46 @@ function frame(now: number): void {
   let mz = Number(keys.has('s') || keys.has('arrowdown')) - Number(keys.has('w') || keys.has('arrowup'));
   const oldX = game.data.x;
   const oldZ = game.data.z;
-  if (lastEnteredDoor && Math.hypot(game.data.x - (lastEnteredDoor.x + 0.5), game.data.z - (lastEnteredDoor.z + 2.25)) > 1.25) lastEnteredDoor = null;
+  if (!game.data.inside && lastEnteredDoor && Math.hypot(game.data.x - (lastEnteredDoor.x + 0.5), game.data.z - (lastEnteredDoor.z + 2.25)) > 1.25) lastEnteredDoor = null;
   if (!game.battle && !panel && (mx || mz)) {
     const length = Math.hypot(mx, mz);
     mx /= length;
     mz /= length;
     const speed = keys.has('shift') ? 8 : 4.5;
-    const nx = game.data.x + mx * speed * dt;
-    const nz = game.data.z + mz * speed * dt;
-    if (canMoveTo(nx, game.data.z)) game.data.x = nx;
-    const door = world.serviceDoorAt(game.data.x, game.data.z, nz);
-    if (door) {
-      if (lastEnteredDoor?.x !== door.x || lastEnteredDoor?.z !== door.z) {
-        lastEnteredDoor = door;
+    if (game.data.inside) {
+      const inside = game.data.inside;
+      const nx = inside.px + mx * speed * dt;
+      const nz = inside.pz + mz * speed * dt;
+      if (view.canWalkInside(nx, inside.pz)) inside.px = nx;
+      if (nz >= 3.55 && mz > 0 && Math.abs(inside.px) < 0.85) {
+        const building = world.buildingAt(inside.x, inside.z);
+        view.exitBuilding();
+        game.data.x = inside.x + 0.5;
+        game.data.z = inside.z + 3.25;
+        game.data.inside = undefined;
+        lastEnteredDoor = building;
+        activeBuilding = null;
+        save();
+      } else if (view.canWalkInside(inside.px, nz)) inside.pz = nz;
+    } else {
+      const nx = game.data.x + mx * speed * dt;
+      const nz = game.data.z + mz * speed * dt;
+      if (canMoveTo(nx, game.data.z)) game.data.x = nx;
+      const door = world.buildingDoorAt(game.data.x, game.data.z, nz);
+      if (door) {
+        game.data.inside = { x: door.x, z: door.z, px: 0, pz: 2.7 };
+        view.enterBuilding(door);
         activeBuilding = door;
         panel = door.kind;
         renderPanel();
-      }
-    } else if (canMoveTo(game.data.x, nz)) game.data.z = nz;
+        encounterDistance = 0;
+        save();
+      } else if (canMoveTo(game.data.x, nz)) game.data.z = nz;
+    }
   }
   const tile = world.tile(Math.floor(game.data.x), Math.floor(game.data.z));
   const travelled = Math.hypot(game.data.x - oldX, game.data.z - oldZ);
-  if (!game.battle && !panel && (tile.kind === 'grass' || tile.kind === 'water')) {
+  if (!game.data.inside && !game.battle && !panel && (tile.kind === 'grass' || tile.kind === 'water')) {
     encounterDistance += travelled;
     if (encounterDistance >= 1) {
       encounterDistance = 0;
@@ -606,8 +646,15 @@ function frame(now: number): void {
       }
     }
   } else if (tile.kind !== 'grass' && tile.kind !== 'water') encounterDistance = 0;
-  view.update(game.data.x, game.data.z, dt);
-  placeElement.textContent = tile.settlement ? `${tile.settlement.name} · ${tile.settlement.kind}` : tile.kind === 'grass' ? `Tall grass · ${tile.biome}` : tile.kind === 'water' ? `Rafting · ${tile.biome}` : tile.biome[0].toUpperCase() + tile.biome.slice(1);
+  if (game.data.inside) {
+    const inside = game.data.inside;
+    view.updateInterior(inside.px, inside.pz, dt);
+    const kind = world.buildingAt(inside.x, inside.z)?.kind;
+    placeElement.textContent = kind === 'centre' ? 'Pokémon Centre · inside' : kind === 'shop' ? 'Poké Mart · inside' : 'House · inside';
+  } else {
+    view.update(game.data.x, game.data.z, dt);
+    placeElement.textContent = tile.settlement ? `${tile.settlement.name} · ${tile.settlement.kind}` : tile.kind === 'grass' ? `Tall grass · ${tile.biome}` : tile.kind === 'water' ? `Rafting · ${tile.biome}` : tile.biome[0].toUpperCase() + tile.biome.slice(1);
+  }
   positionElement.textContent = `X ${Math.floor(game.data.x)} · Z ${Math.floor(game.data.z)} · Seed ${game.data.seed}`;
   progressElement.textContent = `Pokédex ${game.data.caught.length}/${SPECIES_COUNT} · ₽${game.data.money} · ${game.data.balls} balls`;
   if (game.data.tracker && game.data.trackedSpeciesId) {
