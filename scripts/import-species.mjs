@@ -13,11 +13,13 @@ async function rows(file) {
   return lines.map((line) => Object.fromEntries(line.split(',').map((value, index) => [columns[index], value])));
 }
 
-const [speciesRows, pokemonRows, statRows, typeRows, typesRows, moveRows, learnRows, versionRows, evolutionRows, triggerRows, itemRows] = await Promise.all([
+const [speciesRows, pokemonRows, statRows, typeRows, typesRows, moveRows, learnRows, versionRows, evolutionRows, triggerRows, itemRows, moveMetaRows, ailmentRows, categoryRows, moveStatRows, efficacyRows] = await Promise.all([
   rows('pokemon_species'), rows('pokemon'), rows('pokemon_stats'), rows('pokemon_types'), rows('types'),
   rows('moves'), rows('pokemon_moves'), rows('version_groups'), rows('pokemon_evolution'), rows('evolution_triggers'), rows('items'),
+  rows('move_meta'), rows('move_meta_ailments'), rows('move_meta_categories'), rows('move_meta_stat_changes'), rows('type_efficacy'),
 ]);
 const defaultForms = new Map(pokemonRows.filter((row) => row.is_default === '1').map((row) => [Number(row.species_id), Number(row.id)]));
+const weightsByForm = new Map(pokemonRows.map((row) => [Number(row.id), Number(row.weight) / 10]));
 const typeNames = new Map(typesRows.map((row) => [Number(row.id), row.identifier]));
 const statsByForm = new Map();
 for (const row of statRows) {
@@ -32,10 +34,32 @@ for (const row of typeRows) {
   typesByForm.get(id)[Number(row.slot) - 1] = typeNames.get(Number(row.type_id));
 }
 const versionOrder = new Map(versionRows.map((row) => [Number(row.id), Number(row.order)]));
-const moves = new Map(moveRows.filter((row) => Number(row.power) > 0 && ['2', '3'].includes(row.damage_class_id)).map((row) => [Number(row.id), {
-  id: Number(row.id), name: row.identifier, type: typeNames.get(Number(row.type_id)), power: Number(row.power),
-  accuracy: row.accuracy ? Number(row.accuracy) : 100, damageClass: Number(row.damage_class_id) === 2 ? 'physical' : 'special',
-}]));
+const ailments = new Map(ailmentRows.map((row) => [Number(row.id), row.identifier]));
+const categories = new Map(categoryRows.map((row) => [Number(row.id), row.identifier]));
+const moveMeta = new Map(moveMetaRows.map((row) => [Number(row.move_id), row]));
+const statChanges = new Map();
+for (const row of moveStatRows) {
+  const id = Number(row.move_id);
+  if (!statChanges.has(id)) statChanges.set(id, []);
+  statChanges.get(id).push([Number(row.stat_id), Number(row.change)]);
+}
+const moves = new Map(moveRows.filter((row) => ['1', '2', '3'].includes(row.damage_class_id)).map((row) => {
+  const id = Number(row.id);
+  const meta = moveMeta.get(id);
+  return [id, {
+    id, name: row.identifier, type: typeNames.get(Number(row.type_id)), power: row.power ? Number(row.power) : 0,
+    pp: row.pp ? Number(row.pp) : 5, accuracy: row.accuracy ? Number(row.accuracy) : null,
+    priority: Number(row.priority) || 0, target: Number(row.target_id), effectId: Number(row.effect_id) || 0,
+    effectChance: Number(row.effect_chance) || 0,
+    damageClass: Number(row.damage_class_id) === 1 ? 'status' : Number(row.damage_class_id) === 2 ? 'physical' : 'special',
+    category: categories.get(Number(meta?.meta_category_id)) ?? 'damage',
+    ailment: ailments.get(Number(meta?.meta_ailment_id)) ?? 'none',
+    ailmentChance: Number(meta?.ailment_chance) || 0, flinchChance: Number(meta?.flinch_chance) || 0,
+    statChance: Number(meta?.stat_chance) || 0, minHits: Number(meta?.min_hits) || 1, maxHits: Number(meta?.max_hits) || 1,
+    drain: Number(meta?.drain) || 0, healing: Number(meta?.healing) || 0, critRate: Number(meta?.crit_rate) || 0,
+    statChanges: statChanges.get(id) ?? [],
+  }];
+}));
 const learnByForm = new Map();
 for (const row of learnRows) {
   if (row.pokemon_move_method_id !== '1' || !moves.has(Number(row.move_id))) continue;
@@ -76,6 +100,7 @@ const species = speciesRows.map((row) => {
     name: row.identifier,
     types: types.filter(Boolean),
     stats,
+    weight: weightsByForm.get(form),
     captureRate: Number(row.capture_rate),
     evolvesFrom: row.evolves_from_species_id ? Number(row.evolves_from_species_id) : null,
     legendary: row.is_legendary === '1',
@@ -94,6 +119,7 @@ for (const [name, type] of [['browt', 'grass'], ['pombon', 'fire'], ['gecqua', '
     name,
     types: [type],
     stats: [45, 50, 50, 50, 50, 50], // clearly marked temporary game balance values
+    weight: 10,
     captureRate: 45,
     evolvesFrom: null,
     legendary: false,
@@ -103,8 +129,8 @@ for (const [name, type] of [['browt', 'grass'], ['pombon', 'fire'], ['gecqua', '
     provisional: true,
   });
 }
-const usedMoves = new Set(species.flatMap((entry) => entry.learnset.map(([, move]) => move)));
-const manifest = { version: `pokeapi-${SOURCE_COMMIT.slice(0, 12)}-preview-2026`, sourceCommit: SOURCE_COMMIT, previewSource: 'https://windswaves.pokemon.com/en-us/', moves: Object.fromEntries([...usedMoves].map((id) => [id, moves.get(id)])), species };
+const typeChart = Object.fromEntries(efficacyRows.filter((row) => Number(row.damage_factor) !== 100).map((row) => [`${typeNames.get(Number(row.damage_type_id))}:${typeNames.get(Number(row.target_type_id))}`, Number(row.damage_factor) / 100]));
+const manifest = { version: `pokeapi-${SOURCE_COMMIT.slice(0, 12)}-preview-2026`, sourceCommit: SOURCE_COMMIT, previewSource: 'https://windswaves.pokemon.com/en-us/', moves: Object.fromEntries(moves), typeChart, species };
 await mkdir('src/data', { recursive: true });
 await writeFile('src/data/species.json', JSON.stringify(manifest));
 console.log(`Imported ${species.length} species from ${SOURCE_COMMIT}`);

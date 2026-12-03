@@ -62,6 +62,9 @@ function parseSave(raw: string): SaveData | null {
   if (!Number.isFinite(data.stones) || !Number.isFinite(data.linkCables) || typeof data.rod !== 'boolean' || typeof data.tracker !== 'boolean') return null;
   for (const mon of [...data.party, ...data.storage]) {
     if (!mon || typeof mon.uid !== 'string' || !/^[a-f0-9-]{36}$/i.test(mon.uid) || !Number.isInteger(mon.speciesId) || mon.speciesId < 1 || mon.speciesId > SPECIES_COUNT || !Number.isInteger(mon.level) || mon.level < 1 || !Number.isFinite(mon.hp) || !Number.isFinite(mon.xp)) return null;
+    if (!mon.pp || typeof mon.pp !== 'object' || Array.isArray(mon.pp)) mon.pp = {};
+    if (!['burn', 'poison', 'paralysis', 'sleep', 'freeze'].includes(mon.status ?? '')) mon.status = null;
+    if (!Number.isInteger(mon.statusTurns) || mon.statusTurns! < 0) mon.statusTurns = 0;
   }
   if (!Array.isArray(data.trades)) data.trades = [];
   data.trackedSpeciesId ??= null;
@@ -156,11 +159,11 @@ function renderBattle(): void {
   const portraitIds = [lead.speciesId, wild.speciesId];
   if (portraitIds.some((id) => !hasSpriteCode(id))) void loadSpriteCode(portraitIds).then(() => { if (game.battle === battle) renderBattle(); });
   dialogElement.innerHTML = `<div class="arena"><div>${portrait(lead.speciesId)}<small>Your ${monName(lead)}</small></div><div>${portrait(wild.speciesId)}<small>Wild ${monName(wild)}</small></div></div><h2>Wild ${monName(wild)} · Lv ${wild.level}</h2>
-    <div>HP ${wild.hp}/${maxHp(wild)}</div>${health(wild)}
-    <h3>${monName(lead)} · Lv ${lead.level}</h3><div>HP ${lead.hp}/${maxHp(lead)}</div>${health(lead)}
+    <div>HP ${wild.hp}/${maxHp(wild)}${wild.status ? ` · ${displayName(wild.status)}` : ''}</div>${health(wild)}
+    <h3>${monName(lead)} · Lv ${lead.level}</h3><div>HP ${lead.hp}/${maxHp(lead)}${lead.status ? ` · ${displayName(lead.status)}` : ''}</div>${health(lead)}
     <p class="log">${battle.log}</p>
     <div class="actions">
-      ${game.movesFor(lead).map((move) => `<button data-action="attack" data-move="${move.id}">${displayName(move.name)} · ${displayName(move.type)} ${move.power}</button>`).join('')}
+      ${game.movesFor(lead).map((move) => `<button data-action="attack" data-move="${move.id}" ${game.ppFor(lead, move) <= 0 ? 'disabled' : ''}>${displayName(move.name)} · ${displayName(move.type)} · ${move.damageClass === 'status' ? 'Status' : move.power ? move.power : 'Varies'} · ${game.ppFor(lead, move)}/${move.pp} PP</button>`).join('')}
       <button data-action="daze">Daze</button>
       <button data-action="guard">Guard</button>
       <button data-action="ball">Poké Ball (${game.data.balls})</button>
@@ -186,7 +189,7 @@ function renderDexList(): void {
   const portraitIds = [selected.id, ...visible.map((entry) => entry.id)];
   if (portraitIds.some((id) => !hasSpriteCode(id))) void loadSpriteCode(portraitIds).then(() => { if (panel === 'dex') renderDexList(); });
   const preview = dialogElement.querySelector<HTMLDivElement>('#dex-preview');
-  if (preview) preview.innerHTML = `<div class="dex-feature-art">${portrait(selected.id)}</div><div><strong>${dexNumber(selected)} ${displayName(selected.name)}</strong>${selected.provisional ? ' · Preview species' : ''}<br><small>${selected.types.map(displayName).join(' / ')} · ${displayName(rarityOf(selected))} · ${game.data.caught.includes(selected.id) ? 'Caught' : game.data.seen.includes(selected.id) ? 'Seen' : 'Not caught'}</small><br><small>${game.data.trackedSpeciesId === selected.id ? game.locationHint(selected.id) : game.data.tracker ? 'Track this Pokémon to find its location' : 'Buy a tracker at a Poké Mart to find its location'}</small>${minimumWildLevel(selected) > 1 ? `<br><small>Wild Lv ${minimumWildLevel(selected)}+ · appears from party Lv ${Math.max(1, minimumWildLevel(selected) - 2)}</small>` : ''}</div>`;
+  if (preview) preview.innerHTML = `<div class="dex-feature-art">${portrait(selected.id)}</div><div><strong>${dexNumber(selected)} ${displayName(selected.name)}</strong>${selected.provisional ? ' · Preview species' : ''}<br><small>${selected.types.map(displayName).join(' / ')} · ${displayName(rarityOf(selected))} · ${game.data.caught.includes(selected.id) ? 'Caught' : game.data.seen.includes(selected.id) ? 'Seen' : 'Not caught'}</small><br><small>HP ${selected.stats[0]} · Atk ${selected.stats[1]} · Def ${selected.stats[2]} · SpA ${selected.stats[3]} · SpD ${selected.stats[4]} · Spe ${selected.stats[5]}</small><br><small>${game.data.trackedSpeciesId === selected.id ? game.locationHint(selected.id) : game.data.tracker ? 'Track this Pokémon to find its location' : 'Buy a tracker at a Poké Mart to find its location'}</small>${minimumWildLevel(selected) > 1 ? `<br><small>Wild Lv ${minimumWildLevel(selected)}+ · appears from party Lv ${Math.max(1, minimumWildLevel(selected) - 2)}</small>` : ''}</div>`;
   list.innerHTML = visible.map((entry) => {
     const caught = game.data.caught.includes(entry.id);
     const seen = game.data.seen.includes(entry.id);
@@ -222,7 +225,7 @@ function renderPanel(): void {
       <div class="actions"><button data-action="accept-starter">Choose ${displayName(offered.name)}</button>${starterOffer.rerollsLeft ? '<button data-action="reroll-starter">Reroll once</button>' : ''}${starterOffer.replaceGame ? '<button data-action="cancel-starter">Keep current game</button>' : ''}</div>`;
   } else if (panel === 'party') {
     dialogElement.innerHTML = `<h2>Your party</h2><p>Money: ₽${game.data.money} · Balls: ${game.data.balls} · Potions: ${game.data.potions} · Evolution Items: ${game.data.stones} · Link Cables: ${game.data.linkCables} · ${game.data.rod ? 'Fishing rod owned' : 'No fishing rod'}</p>
-      ${game.data.party.map((mon) => `<div class="row"><div class="party-status"><strong>${monName(mon)} · Lv ${mon.level}</strong><br><small>HP ${mon.hp}/${maxHp(mon)} · ${species(mon.speciesId).types.join(' / ')}</small>${health(mon)}${experience(mon)}</div><div class="actions">${evolutionButtons(mon, true)}</div></div>`).join('')}
+      ${game.data.party.map((mon) => `<div class="row"><div class="party-status"><strong>${monName(mon)} · Lv ${mon.level}</strong><br><small>HP ${mon.hp}/${maxHp(mon)} · ${species(mon.speciesId).types.join(' / ')}${mon.status ? ` · ${displayName(mon.status)}` : ''}</small>${health(mon)}${experience(mon)}<small>${game.movesFor(mon).map((entry) => `${displayName(entry.name)} ${game.ppFor(mon, entry)}/${entry.pp}`).join(' · ')}</small></div><div class="actions">${evolutionButtons(mon, true)}</div></div>`).join('')}
       <p class="muted">Defeat wild Pokémon for XP. Evolve eligible Pokémon here; visit a Centre to change your party. Storage: ${game.data.storage.length} Pokémon.</p>${close}`;
   } else if (panel === 'dex') {
     dialogElement.innerHTML = `<h2>Pokédex</h2><p>${game.data.caught.length}/${SPECIES_COUNT} caught · ${game.data.seen.length} seen · Roster ${ROSTER_VERSION}${game.data.tracker ? '' : ' · Buy a tracker at a Poké Mart to track Pokémon'}</p>

@@ -1,4 +1,4 @@
-import { availableMoves, displayName, encounterPool, habitat as speciesHabitat, homeRegion, minimumWildLevel, randomStarter, RARITY_WEIGHT, rarityOf, ROSTER_VERSION, SPECIES, species, STARTER_IDS, type Move, type Species } from './species';
+import { availableMoves, displayName, encounterPool, habitat as speciesHabitat, homeRegion, minimumWildLevel, move, randomStarter, RARITY_WEIGHT, rarityOf, ROSTER_VERSION, SPECIES, species, STARTER_IDS, typeEffectiveness, type Move, type Species } from './species';
 import type { Biome } from './world';
 
 export interface Pokemon {
@@ -7,6 +7,9 @@ export interface Pokemon {
   level: number;
   xp: number;
   hp: number;
+  pp?: Record<string, number>;
+  status?: 'burn' | 'poison' | 'paralysis' | 'sleep' | 'freeze' | null;
+  statusTurns?: number;
 }
 
 export interface SaveData {
@@ -38,6 +41,24 @@ export interface Battle {
   log: string;
   dazedTurns: number;
   guarded: boolean;
+  playerStages: Record<number, number>;
+  wildStages: Record<number, number>;
+  playerConfusion: number;
+  wildConfusion: number;
+  playerSeeded: boolean;
+  wildSeeded: boolean;
+  playerProtected: boolean;
+  wildProtected: boolean;
+  playerCritBoost: boolean;
+  wildCritBoost: boolean;
+  playerAquaRing: boolean;
+  wildAquaRing: boolean;
+  playerWish: number;
+  wildWish: number;
+  lastPlayerDamage: number;
+  lastWildDamage: number;
+  lastPlayerDamageClass: Move['damageClass'] | null;
+  lastWildDamageClass: Move['damageClass'] | null;
 }
 
 export const RAFT_PRICE = 1000;
@@ -46,14 +67,6 @@ export const TRACKER_PRICE = 750;
 export const FISHING_SPECIES_IDS = [129, 60, 118, 72, 194, 270] as const;
 const TRACKER_REGION_OFFSETS: ReadonlyArray<readonly [number, number]> = [[0, 0], [2, 0], [0, 2], [-2, 0], [0, -2], [2, 2], [-2, 2], [-2, -2], [2, -2]];
 
-const strong: Record<string, string[]> = {
-  normal: [], fire: ['grass', 'ice', 'bug', 'steel'], water: ['fire', 'ground', 'rock'], electric: ['water', 'flying'],
-  grass: ['water', 'ground', 'rock'], ice: ['grass', 'ground', 'flying', 'dragon'], fighting: ['normal', 'ice', 'rock', 'dark', 'steel'],
-  poison: ['grass', 'fairy'], ground: ['fire', 'electric', 'poison', 'rock', 'steel'], flying: ['grass', 'fighting', 'bug'],
-  psychic: ['fighting', 'poison'], bug: ['grass', 'psychic', 'dark'], rock: ['fire', 'ice', 'flying', 'bug'],
-  ghost: ['psychic', 'ghost'], dragon: ['dragon'], dark: ['psychic', 'ghost'], steel: ['ice', 'rock', 'fairy'], fairy: ['fighting', 'dragon', 'dark'],
-};
-const immune: Record<string, string[]> = { normal: ['ghost'], fighting: ['ghost'], poison: ['steel'], ground: ['flying'], electric: ['ground'], psychic: ['dark'], ghost: ['normal'], dragon: ['fairy'] };
 const favouredBiomes: Record<string, Biome[]> = {
   normal: ['grassland', 'meadow', 'savanna'], fire: ['desert', 'savanna', 'mountain'], water: ['river', 'coast', 'ocean', 'swamp'], electric: ['grassland', 'mountain'],
   grass: ['forest', 'jungle', 'meadow'], ice: ['tundra', 'mountain'], fighting: ['mountain', 'grassland'], poison: ['swamp', 'jungle'],
@@ -71,7 +84,7 @@ function stat(mon: Pokemon, index: number): number {
 }
 
 export function makePokemon(speciesId: number, level: number): Pokemon {
-  const mon = { uid: crypto.randomUUID(), speciesId, level, xp: level ** 3, hp: 0 };
+  const mon: Pokemon = { uid: crypto.randomUUID(), speciesId, level, xp: level ** 3, hp: 0, pp: {}, status: null, statusTurns: 0 };
   mon.hp = maxHp(mon);
   return mon;
 }
@@ -97,45 +110,294 @@ export class Game {
   }
 
   get lead(): Pokemon { return this.data.party.find((mon) => mon.hp > 0) ?? this.data.party[0]; }
-  movesFor(mon: Pokemon): Move[] { return availableMoves(mon.speciesId, mon.level); }
-
-  private attackDamage(attacker: Pokemon, defender: Pokemon, moveType: string, power: number, damageClass: Move['damageClass']): number {
-    const defending = species(defender.speciesId).types;
-    let multiplier = species(attacker.speciesId).types.includes(moveType) ? 1.5 : 1;
-    for (const type of defending) {
-      if (immune[moveType]?.includes(type)) multiplier *= 0;
-      else if (strong[moveType]?.includes(type)) multiplier *= 2;
-      else if (strong[type]?.includes(moveType)) multiplier *= 0.5;
-    }
-    const attack = stat(attacker, damageClass === 'physical' ? 1 : 3);
-    const defense = Math.max(1, stat(defender, damageClass === 'physical' ? 2 : 4));
-    return multiplier === 0 ? 0 : Math.max(1, Math.floor((((2 * attacker.level / 5 + 2) * power * attack / defense) / 50 + 2) * multiplier * (0.85 + Math.random() * 0.15)));
+  movesFor(mon: Pokemon): Move[] {
+    const moves = availableMoves(mon.speciesId, mon.level);
+    return moves.every((entry) => this.ppFor(mon, entry) <= 0) ? [move(0)] : moves;
   }
 
-  private enemyTurn(): string {
-    if (!this.battle) return '';
-    if (this.battle.dazedTurns > 0) {
-      this.battle.dazedTurns--;
-      return `${monName(this.battle.wild)} is dazed and misses a turn.`;
+  ppFor(mon: Pokemon, chosen: Move): number {
+    if (chosen.id === 0) return 1;
+    mon.pp ??= {};
+    mon.pp[chosen.id] ??= chosen.pp;
+    return mon.pp[chosen.id];
+  }
+
+  private stages(player: boolean): Record<number, number> { return player ? this.battle!.playerStages : this.battle!.wildStages; }
+
+  private battleStat(mon: Pokemon, index: number, player: boolean): number {
+    const stage = this.stages(player)[index + 1] ?? 0;
+    const factor = stage >= 0 ? (2 + stage) / 2 : 2 / (2 - stage);
+    const paralysis = index === 5 && mon.status === 'paralysis' ? 0.5 : 1;
+    return Math.max(1, Math.floor(stat(mon, index) * factor * paralysis));
+  }
+
+  private variablePower(attacker: Pokemon, defender: Pokemon, chosen: Move, player: boolean): number {
+    if (chosen.power > 0) return chosen.power;
+    const name = chosen.name;
+    const weight = species(defender.speciesId).weight;
+    if (name === 'low-kick' || name === 'grass-knot') return weight < 10 ? 20 : weight < 25 ? 40 : weight < 50 ? 60 : weight < 100 ? 80 : weight < 200 ? 100 : 120;
+    if (name === 'heavy-slam' || name === 'heat-crash') {
+      const ratio = species(attacker.speciesId).weight / Math.max(0.1, weight);
+      return ratio >= 5 ? 120 : ratio >= 4 ? 100 : ratio >= 3 ? 80 : ratio >= 2 ? 60 : 40;
     }
+    if (name === 'gyro-ball') return Math.max(1, Math.min(150, Math.floor(25 * this.battleStat(defender, 5, !player) / this.battleStat(attacker, 5, player))));
+    if (name === 'electro-ball') {
+      const ratio = this.battleStat(attacker, 5, player) / this.battleStat(defender, 5, !player);
+      return ratio >= 4 ? 150 : ratio >= 3 ? 120 : ratio >= 2 ? 80 : ratio >= 1 ? 60 : 40;
+    }
+    if (name === 'flail' || name === 'reversal') {
+      const ratio = attacker.hp / maxHp(attacker);
+      return ratio <= 1 / 48 ? 200 : ratio <= 1 / 5 ? 150 : ratio <= 7 / 20 ? 100 : ratio <= 17 / 25 ? 80 : ratio <= 11 / 16 ? 40 : 20;
+    }
+    if (name === 'crush-grip') return Math.max(1, Math.floor(120 * defender.hp / maxHp(defender)));
+    if (name === 'present') return [40, 40, 40, 80, 80, 120][Math.floor(Math.random() * 6)];
+    if (name === 'beat-up') return 10 * (player ? this.data.party.filter((mon) => mon.hp > 0).length : 1);
+    return 0;
+  }
+
+  private attackDamage(attacker: Pokemon, defender: Pokemon, chosen: Move, player: boolean, power: number): number {
+    const effectiveness = chosen.id === 0 ? 1 : typeEffectiveness(chosen.type, species(defender.speciesId).types);
+    if (effectiveness === 0) return 0;
+    const physical = chosen.damageClass === 'physical';
+    const attack = this.battleStat(attacker, physical ? 1 : 3, player);
+    const defense = this.battleStat(defender, physical ? 2 : 4, !player);
+    const stab = chosen.id !== 0 && species(attacker.speciesId).types.includes(chosen.type) ? 1.5 : 1;
+    const critical = Math.random() < ((player ? this.battle!.playerCritBoost : this.battle!.wildCritBoost) || chosen.critRate > 0 ? 1 / 8 : 1 / 24) ? 1.5 : 1;
+    const burn = physical && attacker.status === 'burn' ? 0.5 : 1;
+    return Math.max(1, Math.floor((Math.floor((2 * attacker.level / 5 + 2) * power * attack / defense / 50) + 2) * stab * effectiveness * critical * burn * (0.85 + Math.random() * 0.15)));
+  }
+
+  private canAct(mon: Pokemon, player: boolean): string | null {
+    if (!player && this.battle!.dazedTurns > 0) { this.battle!.dazedTurns--; return `${monName(mon)} is dazed and misses a turn.`; }
+    if (mon.status === 'sleep') {
+      if ((mon.statusTurns ?? 1) > 0) {
+        mon.statusTurns = Math.max(0, (mon.statusTurns ?? 1) - 1);
+        return `${monName(mon)} is asleep.`;
+      }
+      mon.status = null;
+      return null;
+    }
+    if (mon.status === 'freeze') {
+      if (Math.random() >= 0.2) return `${monName(mon)} is frozen solid.`;
+      mon.status = null;
+    }
+    if (mon.status === 'paralysis' && Math.random() < 0.25) return `${monName(mon)} is paralyzed and cannot move.`;
+    const key = player ? 'playerConfusion' : 'wildConfusion';
+    if (this.battle![key] > 0) {
+      this.battle![key]--;
+      if (Math.random() < 1 / 3) {
+        mon.hp = Math.max(0, mon.hp - Math.max(1, Math.floor(maxHp(mon) / 12)));
+        return `${monName(mon)} hurt itself in confusion.`;
+      }
+    }
+    return null;
+  }
+
+  private inflictAilment(defender: Pokemon, ailment: string, defenderIsPlayer: boolean): string {
+    if (ailment === 'confusion') {
+      const key = defenderIsPlayer ? 'playerConfusion' : 'wildConfusion';
+      if (this.battle![key]) return '';
+      this.battle![key] = 2 + Math.floor(Math.random() * 3);
+      return `${monName(defender)} became confused.`;
+    }
+    if (!['burn', 'poison', 'paralysis', 'sleep', 'freeze'].includes(ailment) || defender.status) return '';
+    const types = species(defender.speciesId).types;
+    if ((ailment === 'burn' && types.includes('fire')) || (ailment === 'poison' && (types.includes('poison') || types.includes('steel'))) || (ailment === 'freeze' && types.includes('ice')) || (ailment === 'paralysis' && types.includes('electric'))) return '';
+    defender.status = ailment as Pokemon['status'];
+    if (ailment === 'sleep') defender.statusTurns = 1 + Math.floor(Math.random() * 3);
+    return `${monName(defender)} was ${ailment === 'sleep' ? 'put to sleep' : ailment === 'freeze' ? 'frozen' : ailment === 'paralysis' ? 'paralyzed' : ailment === 'poison' ? 'poisoned' : 'burned'}.`;
+  }
+
+  private useMove(attacker: Pokemon, defender: Pokemon, chosen: Move, player: boolean): string {
+    const blocked = this.canAct(attacker, player);
+    if (blocked) return blocked;
+    if (chosen.id !== 0) attacker.pp![chosen.id]--;
+    const name = `${monName(attacker)} used ${displayName(chosen.name)}`;
+    const accuracyStage = (this.stages(player)[7] ?? 0) - (this.stages(!player)[8] ?? 0);
+    const accuracyFactor = accuracyStage >= 0 ? (3 + accuracyStage) / 3 : 3 / (3 - accuracyStage);
+    if (chosen.accuracy !== null && Math.random() * 100 >= chosen.accuracy * accuracyFactor) return `${name}, but missed.`;
+    if ((player ? this.battle!.wildProtected : this.battle!.playerProtected) && chosen.target !== 7 && chosen.target !== 8) return `${name}, but ${monName(defender)} protected itself.`;
+    if (chosen.name === 'thunder-wave' && species(defender.speciesId).types.includes('ground')) return `${name}, but it had no effect.`;
+    if (chosen.id !== 0 && chosen.damageClass !== 'status' && typeEffectiveness(chosen.type, species(defender.speciesId).types) === 0) return `${name}, but it had no effect.`;
+    const selfKey = player ? 'player' : 'wild';
+    if (chosen.name === 'rest') {
+      if (attacker.hp === maxHp(attacker) && !attacker.status) return `${name}, but it failed.`;
+      attacker.hp = maxHp(attacker);
+      attacker.status = 'sleep';
+      attacker.statusTurns = 2;
+      return `${name}. ${monName(attacker)} slept and restored its HP.`;
+    }
+    if (chosen.name === 'focus-energy') { this.battle![`${selfKey}CritBoost`] = true; return `${name}. Critical hits became more likely.`; }
+    if (chosen.name === 'protect' || chosen.name === 'detect') { this.battle![`${selfKey}Protected`] = true; return `${name}. ${monName(attacker)} protected itself.`; }
+    if (chosen.name === 'aqua-ring') { this.battle![`${selfKey}AquaRing`] = true; return `${name}. A veil of water surrounded ${monName(attacker)}.`; }
+    if (chosen.name === 'wish') { this.battle![`${selfKey}Wish`] = 2; return `${name}. A wish was made.`; }
+    if (chosen.name === 'belly-drum') {
+      const cost = Math.floor(maxHp(attacker) / 2);
+      if (attacker.hp <= cost) return `${name}, but it failed.`;
+      attacker.hp -= cost;
+      this.stages(player)[2] = 6;
+      return `${name}. Attack was maximized at the cost of ${cost} HP.`;
+    }
+    if (chosen.name === 'pain-split') {
+      const average = Math.floor((attacker.hp + defender.hp) / 2);
+      attacker.hp = Math.min(maxHp(attacker), average);
+      defender.hp = Math.min(maxHp(defender), average);
+      return `${name}. Both Pokémon shared their pain.`;
+    }
+    let damage = 0;
+    const power = this.variablePower(attacker, defender, chosen, player);
+    if (chosen.category === 'ohko') damage = defender.level > attacker.level ? 0 : defender.hp;
+    else if (power > 0 && chosen.damageClass !== 'status') {
+      const hits = chosen.minHits + Math.floor(Math.random() * (chosen.maxHits - chosen.minHits + 1));
+      for (let i = 0; i < hits && defender.hp > 0; i++) {
+        const hit = this.attackDamage(attacker, defender, chosen, player, power);
+        const guarded = !player && this.battle!.guarded ? 0.5 : 1;
+        const dealt = Math.min(defender.hp, Math.max(1, Math.floor(hit * guarded)));
+        defender.hp -= dealt;
+        damage += dealt;
+      }
+      this.battle!.guarded = false;
+    } else if (chosen.damageClass !== 'status') {
+      const fixed = ['sonic-boom', 'dragon-rage'].includes(chosen.name) ? (chosen.name === 'sonic-boom' ? 20 : 40)
+        : ['night-shade', 'seismic-toss'].includes(chosen.name) ? attacker.level
+          : ['super-fang', 'natures-madness'].includes(chosen.name) ? Math.max(1, Math.floor(defender.hp / 2))
+            : chosen.name === 'endeavor' ? Math.max(0, defender.hp - attacker.hp)
+              : chosen.name === 'final-gambit' ? attacker.hp
+                : ['counter', 'mirror-coat', 'metal-burst'].includes(chosen.name) ? (() => {
+                  const received = player ? this.battle!.lastPlayerDamage : this.battle!.lastWildDamage;
+                  const receivedClass = player ? this.battle!.lastPlayerDamageClass : this.battle!.lastWildDamageClass;
+                  return chosen.name === 'metal-burst' || receivedClass === (chosen.name === 'counter' ? 'physical' : 'special') ? Math.floor(received * (chosen.name === 'metal-burst' ? 1.5 : 2)) : 0;
+                })() : 0;
+      damage = Math.min(defender.hp, fixed);
+    }
+    defender.hp = Math.max(0, defender.hp - damage);
+    if (chosen.name === 'final-gambit' && damage > 0) attacker.hp = 0;
+    if (damage > 0) {
+      if (player) { this.battle!.lastWildDamage = damage; this.battle!.lastWildDamageClass = chosen.damageClass; }
+      else { this.battle!.lastPlayerDamage = damage; this.battle!.lastPlayerDamageClass = chosen.damageClass; }
+    }
+    const messages: string[] = [];
+    if (damage > 0) messages.push(`${damage} damage.`);
+    if (chosen.healing > 0) {
+      const healed = Math.min(maxHp(attacker) - attacker.hp, Math.max(1, Math.floor(maxHp(attacker) * chosen.healing / 100)));
+      if (healed > 0) { attacker.hp += healed; messages.push(`Restored ${healed} HP.`); }
+    }
+    if (chosen.drain > 0 && damage > 0) {
+      const healed = Math.min(maxHp(attacker) - attacker.hp, Math.max(1, Math.floor(damage * chosen.drain / 100)));
+      attacker.hp += healed;
+      if (healed) messages.push(`Recovered ${healed} HP.`);
+    }
+    if (chosen.drain < 0 && damage > 0) {
+      const recoil = chosen.id === 0 ? Math.max(1, Math.floor(maxHp(attacker) / 4)) : Math.max(1, Math.floor(damage * -chosen.drain / 100));
+      attacker.hp = Math.max(0, attacker.hp - recoil);
+      messages.push(`Took ${recoil} recoil damage.`);
+    }
+    const effectTargetIsPlayer = chosen.target === 7 || chosen.target === 8 || chosen.category === 'damage-raise' ? player : !player;
+    const effectTarget = effectTargetIsPlayer === player ? attacker : defender;
+    const effectChance = chosen.damageClass === 'status' || chosen.category === 'damage-raise' ? 100 : chosen.statChance || chosen.effectChance;
+    if (chosen.statChanges.length && (chosen.damageClass === 'status' || Math.random() * 100 < effectChance)) {
+      for (const [id, amount] of chosen.statChanges) {
+        const stages = this.stages(effectTargetIsPlayer);
+        const old = stages[id] ?? 0;
+        stages[id] = Math.max(-6, Math.min(6, old + amount));
+        if (stages[id] !== old) messages.push(`${monName(effectTarget)}'s ${['', 'HP', 'Attack', 'Defense', 'Sp. Atk', 'Sp. Def', 'Speed', 'accuracy', 'evasion'][id] ?? 'stat'} ${amount > 0 ? 'rose' : 'fell'}.`);
+      }
+    }
+    const ailmentChance = chosen.damageClass === 'status' ? 100 : chosen.ailmentChance || chosen.effectChance;
+    if (chosen.ailment !== 'none' && (chosen.damageClass === 'status' || damage > 0) && Math.random() * 100 < ailmentChance) {
+      let message = '';
+      if (chosen.ailment === 'leech-seed') {
+        const key = effectTargetIsPlayer ? 'playerSeeded' : 'wildSeeded';
+        if (!species(effectTarget.speciesId).types.includes('grass') && !this.battle![key]) {
+          this.battle![key] = true;
+          message = `${monName(effectTarget)} was seeded.`;
+        }
+      } else message = this.inflictAilment(effectTarget, chosen.ailment, effectTargetIsPlayer);
+      if (message) messages.push(message);
+    }
+    if (!messages.length) messages.push(chosen.category === 'force-switch' ? 'The wild Pokémon stayed to fight.' : 'It had no effect.');
+    return `${name}. ${messages.join(' ')}`;
+  }
+
+  private enemyTurn(chosenMove?: Move): string {
+    if (!this.battle) return '';
     const defender = this.lead;
     const attacker = this.battle.wild;
-    const enemyMoves = this.movesFor(attacker);
-    const chosenMove = enemyMoves[Math.floor(Math.random() * enemyMoves.length)];
-    if (Math.random() * 100 >= chosenMove.accuracy) return `${monName(attacker)} used ${displayName(chosenMove.name)}, but missed.`;
-    const rawDamage = this.attackDamage(attacker, defender, chosenMove.type, Math.min(32, chosenMove.power), chosenMove.damageClass);
-    const damage = rawDamage === 0 ? 0 : Math.max(1, Math.floor(rawDamage * (this.battle.guarded ? 0.5 : 1)));
-    this.battle.guarded = false;
-    defender.hp = Math.max(0, defender.hp - damage);
-    if (defender.hp === 0) {
-      if (this.data.party.some((mon) => mon.hp > 0)) return `${monName(attacker)} used ${displayName(chosenMove.name)} for ${damage}. ${monName(defender)} fainted! ${monName(this.lead)} stepped in.`;
-      this.data.x = 1.5;
-      this.data.z = 1.5;
-      this.heal();
-      this.battle = null;
-      return `Your party fainted. You recovered at Firstfield.`;
+    const available = this.movesFor(attacker).filter((entry) => this.ppFor(attacker, entry) > 0);
+    const chosen = chosenMove ?? (available.length ? available[Math.floor(Math.random() * available.length)] : move(0));
+    const log = this.useMove(attacker, defender, chosen, false);
+    if (attacker.hp === 0) return this.wildFaint(defender, attacker, log);
+    if (defender.hp === 0) return this.playerFaint(defender, log);
+    return log;
+  }
+
+  private playerFaint(defender: Pokemon, log: string): string {
+    if (!this.battle) return log;
+    this.battle.playerStages = {};
+    this.battle.playerConfusion = 0;
+    this.battle.playerSeeded = false;
+    if (this.data.party.some((mon) => mon.hp > 0)) return `${log} ${monName(defender)} fainted! ${monName(this.lead)} stepped in.`;
+    this.data.x = 1.5;
+    this.data.z = 1.5;
+    this.heal();
+    this.battle = null;
+    return `${log} Your party fainted. You recovered at Firstfield.`;
+  }
+
+  private wildFaint(attacker: Pokemon, defender: Pokemon, log: string): string {
+    const xpGain = defender.level * 12;
+    const moneyGain = 30 + defender.level * 5;
+    attacker.xp += xpGain;
+    this.data.money += moneyGain;
+    const oldLevel = attacker.level;
+    while (attacker.xp >= (attacker.level + 1) ** 3) attacker.level++;
+    if (attacker.level > oldLevel) attacker.hp += maxHp(attacker) - (Math.floor((2 * species(attacker.speciesId).stats[0] * oldLevel) / 100) + oldLevel + 10);
+    this.battle = null;
+    const readyToEvolve = attacker.level > oldLevel && this.evolutionOptions(attacker).some((entry) => entry.evolution?.trigger !== 'use-item' && entry.evolution?.trigger !== 'trade');
+    return `${log} Wild ${monName(defender)} fainted. Gained ${xpGain} XP and ₽${moneyGain}${attacker.level > oldLevel ? `, and reached level ${attacker.level}` : ''}${readyToEvolve ? '. Ready to evolve in Party' : ''}.`;
+  }
+
+  private endTurn(log: string): string {
+    if (!this.battle) return log;
+    const wild = this.battle.wild;
+    const lead = this.lead;
+    for (const mon of [lead, wild]) {
+      if (mon.hp <= 0 || (mon.status !== 'burn' && mon.status !== 'poison')) continue;
+      const damage = Math.min(mon.hp, Math.max(1, Math.floor(maxHp(mon) / 8)));
+      mon.hp -= damage;
+      log += ` ${monName(mon)} took ${damage} ${mon.status} damage.`;
+      if (wild.hp === 0) return this.wildFaint(lead, wild, log);
+      if (lead.hp === 0) return this.playerFaint(lead, log);
     }
-    return `${monName(attacker)} used ${displayName(chosenMove.name)} for ${damage}.`;
+    for (const [mon, receiver, seeded] of [[lead, wild, this.battle.playerSeeded], [wild, lead, this.battle.wildSeeded]] as const) {
+      if (!seeded || mon.hp <= 0) continue;
+      const damage = Math.min(mon.hp, Math.max(1, Math.floor(maxHp(mon) / 8)));
+      mon.hp -= damage;
+      receiver.hp = Math.min(maxHp(receiver), receiver.hp + damage);
+      log += ` Leech Seed drained ${damage} HP from ${monName(mon)}.`;
+      if (wild.hp === 0) return this.wildFaint(lead, wild, log);
+      if (lead.hp === 0) return this.playerFaint(lead, log);
+    }
+    for (const [mon, side] of [[lead, 'player'], [wild, 'wild']] as const) {
+      if (mon.hp <= 0) continue;
+      if (this.battle[`${side}AquaRing`]) {
+        const healed = Math.min(maxHp(mon) - mon.hp, Math.max(1, Math.floor(maxHp(mon) / 16)));
+        mon.hp += healed;
+        if (healed) log += ` ${monName(mon)} recovered ${healed} HP from Aqua Ring.`;
+      }
+      if (this.battle[`${side}Wish`] > 0 && --this.battle[`${side}Wish`] === 0) {
+        const healed = Math.min(maxHp(mon) - mon.hp, Math.max(1, Math.floor(maxHp(mon) / 2)));
+        mon.hp += healed;
+        if (healed) log += ` ${monName(mon)}'s wish restored ${healed} HP.`;
+      }
+    }
+    this.battle.playerProtected = false;
+    this.battle.wildProtected = false;
+    this.battle.lastPlayerDamage = 0;
+    this.battle.lastWildDamage = 0;
+    this.battle.lastPlayerDamageClass = null;
+    this.battle.lastWildDamageClass = null;
+    return log;
   }
 
   beginEncounter(rx: number, rz: number, habitat: 'grass' | 'water', biome: Biome = 'grassland'): boolean {
@@ -182,7 +444,7 @@ export class Game {
     const highestWildLevel = highestLevel + 2;
     const wild = makePokemon(chosen.id, lowestWildLevel + Math.floor(Math.random() * (highestWildLevel - lowestWildLevel + 1)));
     if (!this.data.seen.includes(chosen.id)) this.data.seen.push(chosen.id);
-    this.battle = { wild, log: `A wild ${monName(wild)} appeared!`, dazedTurns: 0, guarded: false };
+    this.battle = { wild, log: `A wild ${monName(wild)} appeared!`, dazedTurns: 0, guarded: false, playerStages: {}, wildStages: {}, playerConfusion: 0, wildConfusion: 0, playerSeeded: false, wildSeeded: false, playerProtected: false, wildProtected: false, playerCritBoost: false, wildCritBoost: false, playerAquaRing: false, wildAquaRing: false, playerWish: 0, wildWish: 0, lastPlayerDamage: 0, lastWildDamage: 0, lastPlayerDamageClass: null, lastWildDamageClass: null };
     if (this.data.tracker && this.data.trackedSpeciesId === chosen.id) {
       const previous = this.data.trackedLocationIndex;
       const next = Math.floor(Math.random() * (TRACKER_REGION_OFFSETS.length - 1));
@@ -206,27 +468,20 @@ export class Game {
     const defender = this.battle.wild;
     const chosenMove = this.movesFor(attacker).find((entry) => entry.id === moveId);
     if (!chosenMove) return 'That move is unavailable.';
-    if (Math.random() * 100 >= chosenMove.accuracy) {
-      const log = `${monName(attacker)} used ${displayName(chosenMove.name)}, but missed. ${this.enemyTurn()}`;
-      if (this.battle) this.battle.log = log;
-      return log;
+    if (this.ppFor(attacker, chosenMove) <= 0) return `${displayName(chosenMove.name)} has no PP left.`;
+    const enemyMoves = this.movesFor(defender).filter((entry) => this.ppFor(defender, entry) > 0);
+    const enemyMove = enemyMoves.length ? enemyMoves[Math.floor(Math.random() * enemyMoves.length)] : move(0);
+    const enemyFirst = enemyMove.priority > chosenMove.priority || (enemyMove.priority === chosenMove.priority && this.battleStat(defender, 5, false) > this.battleStat(attacker, 5, true));
+    let log = '';
+    if (enemyFirst) {
+      log = this.enemyTurn(enemyMove);
+      if (!this.battle || attacker.hp === 0) { if (this.battle) this.battle.log = log; return log; }
     }
-    const damage = this.attackDamage(attacker, defender, chosenMove.type, chosenMove.power, chosenMove.damageClass);
-    defender.hp = Math.max(0, defender.hp - damage);
-    let log = `${monName(attacker)} used ${displayName(chosenMove.name)} for ${damage} damage.`;
-    if (defender.hp === 0) {
-      const xpGain = defender.level * 12;
-      const moneyGain = 30 + defender.level * 5;
-      attacker.xp += xpGain;
-      this.data.money += moneyGain;
-      const oldLevel = attacker.level;
-      while (attacker.xp >= (attacker.level + 1) ** 3) attacker.level++;
-      if (attacker.level > oldLevel) attacker.hp += maxHp(attacker) - (Math.floor((2 * species(attacker.speciesId).stats[0] * oldLevel) / 100) + oldLevel + 10);
-      this.battle = null;
-      const readyToEvolve = attacker.level > oldLevel && this.evolutionOptions(attacker).some((entry) => entry.evolution?.trigger !== 'use-item' && entry.evolution?.trigger !== 'trade');
-      return `${log} Wild ${monName(defender)} fainted. Gained ${xpGain} XP and ₽${moneyGain}${attacker.level > oldLevel ? `, and reached level ${attacker.level}` : ''}${readyToEvolve ? '. Ready to evolve in Party' : ''}.`;
-    }
-    log += ` ${this.enemyTurn()}`;
+    log += `${log ? ' ' : ''}${this.useMove(attacker, defender, chosenMove, true)}`;
+    if (defender.hp === 0) return this.wildFaint(attacker, defender, log);
+    if (attacker.hp === 0) { log = this.playerFaint(attacker, log); if (this.battle) this.battle.log = log; return log; }
+    if (!enemyFirst) log += ` ${this.enemyTurn(enemyMove)}`;
+    log = this.endTurn(log);
     if (this.battle) this.battle.log = log;
     return log;
   }
@@ -237,7 +492,8 @@ export class Game {
     this.data.balls--;
     const wild = this.battle.wild;
     const rate = species(wild.speciesId).captureRate;
-    const chance = Math.min(0.96, Math.max(0.03, ((3 * maxHp(wild) - 2 * wild.hp) * rate) / (3 * maxHp(wild) * 255)) * (this.battle.dazedTurns > 0 ? 1.4 : 1));
+    const statusBonus = wild.status === 'sleep' || wild.status === 'freeze' ? 2.5 : wild.status ? 1.5 : this.battle.dazedTurns > 0 ? 1.4 : 1;
+    const chance = Math.min(0.96, Math.max(0.03, ((3 * maxHp(wild) - 2 * wild.hp) * rate) / (3 * maxHp(wild) * 255)) * statusBonus);
     if (Math.random() < chance) {
       if (this.data.party.length < 6) this.data.party.push(wild);
       else this.data.storage.push(wild);
@@ -250,7 +506,7 @@ export class Game {
       this.battle = null;
       return `Caught ${monName(wild)}! ${this.data.party.includes(wild) ? 'Added to your party.' : 'Sent to storage.'}`;
     }
-    const log = `${monName(wild)} broke free! ${this.enemyTurn()}`;
+    const log = this.endTurn(`${monName(wild)} broke free! ${this.enemyTurn()}`);
     if (this.battle) this.battle.log = log;
     return log;
   }
@@ -261,7 +517,7 @@ export class Game {
     if (!this.data.potions || lead.hp === maxHp(lead)) return 'No potion needed or available.';
     this.data.potions--;
     lead.hp = Math.min(maxHp(lead), lead.hp + 20);
-    const log = `${monName(lead)} recovered HP. ${this.enemyTurn()}`;
+    const log = this.endTurn(`${monName(lead)} recovered HP. ${this.enemyTurn()}`);
     if (this.battle) this.battle.log = log;
     return log;
   }
@@ -269,7 +525,7 @@ export class Game {
   guard(): string {
     if (!this.battle) return '';
     this.battle.guarded = true;
-    const log = `${monName(this.lead)} braced for the next hit. ${this.enemyTurn()}`;
+    const log = this.endTurn(`${monName(this.lead)} braced for the next hit. ${this.enemyTurn()}`);
     if (this.battle) this.battle.log = log;
     return log;
   }
@@ -278,7 +534,7 @@ export class Game {
     if (!this.battle) return '';
     const success = Math.random() < 0.65;
     if (success) this.battle.dazedTurns = 2;
-    const log = `${monName(this.lead)} used Daze. ${success ? this.enemyTurn() : `It failed. ${this.enemyTurn()}`}`;
+    const log = this.endTurn(`${monName(this.lead)} used Daze. ${success ? this.enemyTurn() : `It failed. ${this.enemyTurn()}`}`);
     if (this.battle) this.battle.log = log;
     return log;
   }
@@ -286,7 +542,7 @@ export class Game {
   run(): string {
     if (!this.battle) return '';
     if (Math.random() < 0.9) { this.battle = null; return 'Got away safely.'; }
-    const log = `Could not escape. ${this.enemyTurn()}`;
+    const log = this.endTurn(`Could not escape. ${this.enemyTurn()}`);
     if (this.battle) this.battle.log = log;
     return log;
   }
@@ -296,12 +552,17 @@ export class Game {
     const mon = this.data.party[index];
     if (!mon || mon.hp <= 0 || mon === this.lead) return 'Choose another healthy Pokémon.';
     [this.data.party[0], this.data.party[index]] = [this.data.party[index], this.data.party[0]];
-    const log = `Go, ${monName(mon)}! ${this.enemyTurn()}`;
+    this.battle.playerStages = {};
+    this.battle.playerConfusion = 0;
+    this.battle.playerSeeded = false;
+    this.battle.playerAquaRing = false;
+    this.battle.playerCritBoost = false;
+    const log = this.endTurn(`Go, ${monName(mon)}! ${this.enemyTurn()}`);
     if (this.battle) this.battle.log = log;
     return log;
   }
 
-  heal(): void { for (const mon of this.data.party) mon.hp = maxHp(mon); }
+  heal(): void { for (const mon of this.data.party) { mon.hp = maxHp(mon); mon.status = null; mon.statusTurns = 0; for (const chosen of availableMoves(mon.speciesId, mon.level)) { mon.pp ??= {}; mon.pp[chosen.id] = chosen.pp; } } }
 
   buyRaft(): string {
     if (this.data.surf) return 'You already own a raft.';

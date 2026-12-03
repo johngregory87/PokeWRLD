@@ -5,6 +5,7 @@ export interface Species {
   name: string;
   types: string[];
   stats: number[];
+  weight: number;
   captureRate: number;
   evolvesFrom: number | null;
   legendary: boolean;
@@ -27,8 +28,24 @@ export interface Move {
   name: string;
   type: string;
   power: number;
-  accuracy: number;
-  damageClass: 'physical' | 'special';
+  pp: number;
+  accuracy: number | null;
+  priority: number;
+  target: number;
+  effectId: number;
+  effectChance: number;
+  damageClass: 'physical' | 'special' | 'status';
+  category: string;
+  ailment: string;
+  ailmentChance: number;
+  flinchChance: number;
+  statChance: number;
+  minHits: number;
+  maxHits: number;
+  drain: number;
+  healing: number;
+  critRate: number;
+  statChanges: Array<[number, number]>;
 }
 
 export const ROSTER_VERSION = manifest.version;
@@ -57,11 +74,16 @@ export function randomStarter(excludeId?: number): number {
   const choices = STARTER_IDS.filter((id) => id !== excludeId);
   return choices[Math.floor(Math.random() * choices.length)];
 }
-const MOVES = manifest.moves as Record<string, Move>;
-const FALLBACK_MOVE: Move = { id: 0, name: 'quick-strike', type: 'normal', power: 40, accuracy: 100, damageClass: 'physical' };
+const MOVES = manifest.moves as unknown as Record<string, Move>;
+export const TYPE_CHART = manifest.typeChart as Record<string, number>;
+const FALLBACK_MOVE: Move = { id: 0, name: 'struggle', type: 'normal', power: 50, pp: 1, accuracy: null, priority: 0, target: 10, effectId: 0, effectChance: 0, damageClass: 'physical', category: 'damage', ailment: 'none', ailmentChance: 0, flinchChance: 0, statChance: 0, minHits: 1, maxHits: 1, drain: -25, healing: 0, critRate: 0, statChanges: [] };
 
 export function move(id: number): Move {
   return MOVES[id] ?? FALLBACK_MOVE;
+}
+
+export function typeEffectiveness(attackType: string, defenseTypes: string[]): number {
+  return defenseTypes.reduce((factor, type) => factor * (TYPE_CHART[`${attackType}:${type}`] ?? 1), 1);
 }
 
 export function availableMoves(speciesId: number, level: number): Move[] {
