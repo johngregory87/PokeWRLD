@@ -3,7 +3,7 @@ import { build } from 'esbuild';
 
 const result = await build({ entryPoints: ['src/game.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
 const encoded = Buffer.from(result.outputFiles[0].contents).toString('base64');
-const { Game, makePokemon, maxHp, xpProgress } = await import(`data:text/javascript;base64,${encoded}`);
+const { Game, makePokemon, maxHp, RAFT_PRICE, xpProgress } = await import(`data:text/javascript;base64,${encoded}`);
 const speciesBuild = await build({ entryPoints: ['src/species.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
 const speciesEncoded = Buffer.from(speciesBuild.outputFiles[0].contents).toString('base64');
 const { STARTER_IDS, randomStarter, rarityOf, RARITY_WEIGHT, species, SPECIES, minimumWildLevel, homeRegion, habitat } = await import(`data:text/javascript;base64,${speciesEncoded}`);
@@ -17,6 +17,18 @@ try {
   assert.equal(randomStarter(), STARTER_IDS[0]);
   assert.equal(randomStarter(STARTER_IDS[0]), STARTER_IDS[1], 'Reroll repeated the same starter');
   assert.equal(Game.fresh('starter-check', 906).data.party[0].speciesId, 906);
+  const sailor = Game.fresh('raft-check', 7);
+  assert.equal(RAFT_PRICE, 1000);
+  assert.equal(sailor.data.surf, false);
+  assert.match(sailor.buyRaft(), /costs ₽1000/);
+  assert.equal(sailor.data.money, 500);
+  assert.equal(sailor.data.surf, false);
+  sailor.data.money = 1200;
+  assert.match(sailor.buyRaft(), /Raft purchased/);
+  assert.equal(sailor.data.money, 200);
+  assert.equal(sailor.data.surf, true);
+  assert.match(sailor.buyRaft(), /already own/);
+  assert.equal(sailor.data.money, 200);
   assert.equal(rarityOf(species(10)), 'common');
   assert.equal(rarityOf(species(1)), 'rare');
   assert.equal(rarityOf(species(150)), 'legendary');
@@ -161,7 +173,7 @@ try {
   assert.equal(game.data.x, 1.5);
   assert.equal(game.data.z, 1.5);
   assert.equal(game.data.party[0].hp, maxHp(game.data.party[0]));
-  console.log('Checked XP gain, level-up and evolution, starter pool, rarity weights, wild evolution thresholds, capture, tracking, battle tactics, and faint recovery.');
+  console.log('Checked raft purchase, XP and evolution, starter pool, rarity weights, wild evolution thresholds, capture, tracking, battle tactics, and faint recovery.');
 } finally {
   Math.random = originalRandom;
 }

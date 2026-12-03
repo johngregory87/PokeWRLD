@@ -37,6 +37,8 @@ export interface Battle {
   guarded: boolean;
 }
 
+export const RAFT_PRICE = 1000;
+
 const strong: Record<string, string[]> = {
   normal: [], fire: ['grass', 'ice', 'bug', 'steel'], water: ['fire', 'ground', 'rock'], electric: ['water', 'flying'],
   grass: ['water', 'ground', 'rock'], ice: ['grass', 'ground', 'flying', 'dragon'], fighting: ['normal', 'ice', 'rock', 'dark', 'steel'],
@@ -267,6 +269,14 @@ export class Game {
   }
 
   heal(): void { for (const mon of this.data.party) mon.hp = maxHp(mon); }
+
+  buyRaft(): string {
+    if (this.data.surf) return 'You already own a raft.';
+    if (this.data.money < RAFT_PRICE) return `A raft costs ₽${RAFT_PRICE}.`;
+    this.data.money -= RAFT_PRICE;
+    this.data.surf = true;
+    return 'Raft purchased! You can now travel across water.';
+  }
 
   evolutionCandidates(mon: Pokemon): Species[] {
     return SPECIES.filter((entry) => entry.evolvesFrom === mon.speciesId);

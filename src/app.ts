@@ -1,5 +1,5 @@
 import './style.css';
-import { Game, makePokemon, maxHp, monName, xpProgress, type Pokemon, type SaveData } from './game';
+import { Game, makePokemon, maxHp, monName, RAFT_PRICE, xpProgress, type Pokemon, type SaveData } from './game';
 import { dexNumber, displayName, encounterPool, minimumWildLevel, randomStarter, rarityOf, ROSTER_VERSION, SPECIES, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { World, type Building } from './world';
 import { WorldView } from './view';
@@ -229,7 +229,7 @@ function renderPanel(): void {
     const pageCount = Math.max(1, Math.ceil(game.data.storage.length / 30));
     storagePage = Math.min(storagePage, pageCount - 1);
     dialogElement.innerHTML = `<h2>Pokémon Centre</h2><p>Heal your party, arrange six Pokémon, or sell one for money.</p>
-      <div class="actions"><button data-action="heal">Heal party</button>${game.data.surf ? '' : '<button data-action="surf">Get water travel board</button>'}${game.data.balls === 0 ? '<button data-action="emergency-balls">Collect 3 basic balls</button>' : ''}</div>
+      <div class="actions"><button data-action="heal">Heal party</button>${game.data.balls === 0 ? '<button data-action="emergency-balls">Collect 3 basic balls</button>' : ''}</div>
       <h3>Party (${game.data.party.length}/6)</h3>
       ${game.data.party.map((mon) => `<div class="row"><div class="party-status">${monName(mon)} · Lv ${mon.level}<br><small>HP ${mon.hp}/${maxHp(mon)}</small>${experience(mon)}</div><div class="actions">${evolutionButtons(mon)}<button data-action="store" data-uid="${mon.uid}">Store</button><button data-action="sell" data-uid="${mon.uid}">Sell</button></div></div>`).join('')}
       <h3>Storage (${game.data.storage.length})</h3>
@@ -240,7 +240,8 @@ function renderPanel(): void {
       <div class="row"><span>Poké Ball · ₽200</span><button data-action="buy-ball">Buy one</button></div>
       <div class="row"><span>Potion · ₽300</span><button data-action="buy-potion">Buy one</button></div>
       <div class="row"><span>Evolution Item · ₽500</span><button data-action="buy-stone">Buy one</button></div>
-      <div class="row"><span>Link Cable · ₽500</span><button data-action="buy-cable">Buy one</button></div>${close}`;
+      <div class="row"><span>Link Cable · ₽500</span><button data-action="buy-cable">Buy one</button></div>
+      <div class="row"><span>Raft · ₽${RAFT_PRICE}<br><small>Travel across rivers and oceans</small></span>${game.data.surf ? '<strong>Owned</strong>' : '<button data-action="buy-raft">Buy raft</button>'}</div>${close}`;
   } else if (panel === 'settings') {
     dialogElement.innerHTML = `<h2>Settings</h2><p>Adjust the view and interface.</p>
       <div class="row"><span>Large text</span><button data-action="large-text">${settings.largeText ? 'On' : 'Off'}</button></div>
@@ -366,7 +367,7 @@ dialogElement.addEventListener('click', (event) => {
   if (action === 'emergency-balls' && game.data.balls === 0) { game.data.balls = 3; showMessage('The Centre supplied 3 Poké Balls.'); }
   if (action === 'storage-prev') storagePage = Math.max(0, storagePage - 1);
   if (action === 'storage-next') storagePage++;
-  if (action === 'surf') { game.data.surf = true; showMessage('Water travel unlocked. Walk onto water to surf.'); }
+  if (action === 'buy-raft') showMessage(game.buyRaft());
   if (action === 'buy-ball' || action === 'buy-potion' || action === 'buy-stone' || action === 'buy-cable') {
     const cost = action === 'buy-ball' ? 200 : action === 'buy-potion' ? 300 : 500;
     if (game.data.money < cost) showMessage('Not enough money.');
@@ -522,7 +523,7 @@ function frame(now: number): void {
     }
   } else if (tile.kind !== 'grass' && tile.kind !== 'water') encounterDistance = 0;
   view.update(game.data.x, game.data.z, dt);
-  placeElement.textContent = tile.settlement ? `${tile.settlement.name} · ${tile.settlement.kind}` : tile.kind === 'grass' ? `Tall grass · ${tile.biome}` : tile.kind === 'water' ? 'Surfing · water' : tile.biome[0].toUpperCase() + tile.biome.slice(1);
+  placeElement.textContent = tile.settlement ? `${tile.settlement.name} · ${tile.settlement.kind}` : tile.kind === 'grass' ? `Tall grass · ${tile.biome}` : tile.kind === 'water' ? `Rafting · ${tile.biome}` : tile.biome[0].toUpperCase() + tile.biome.slice(1);
   positionElement.textContent = `X ${Math.floor(game.data.x)} · Z ${Math.floor(game.data.z)} · Seed ${game.data.seed}`;
   progressElement.textContent = `Pokédex ${game.data.caught.length}/${SPECIES_COUNT} · ₽${game.data.money} · ${game.data.balls} balls`;
   if (game.data.trackedSpeciesId) {

@@ -14,7 +14,7 @@ export class WorldView {
   readonly camera = new THREE.OrthographicCamera();
   readonly renderer: THREE.WebGLRenderer;
   readonly player = new THREE.Group();
-  private readonly surfBoard = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.12, 0.75), new THREE.MeshLambertMaterial({ color: 0xd1a96d }));
+  private readonly raft = new THREE.Group();
   private readonly chunks = new Map<string, ChunkView>();
   private readonly queued = new Set<string>();
   private readonly queue: Array<[number, number]> = [];
@@ -109,9 +109,20 @@ export class WorldView {
     backpack.position.set(0, 0.76, -0.37);
     const legs = [-0.22, 0.22].map((x) => { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.38, 0.3), new THREE.MeshLambertMaterial({ color: 0x314575 })); leg.position.set(x, 0.24, 0); return leg; });
     this.player.add(shadow, ...legs, clothes, backpack, head, cap, brim);
-    this.surfBoard.position.y = 0.08;
-    this.surfBoard.visible = false;
-    this.player.add(this.surfBoard);
+    const logMaterials = [0xb98555, 0xc89762, 0xa97748].map((color) => new THREE.MeshLambertMaterial({ color, flatShading: true }));
+    for (let i = 0; i < 5; i++) {
+      const log = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.16, 1.25), logMaterials[i % logMaterials.length]);
+      log.position.set((i - 2) * 0.28, 0.05, 0);
+      this.raft.add(log);
+    }
+    const bindingMaterial = new THREE.MeshLambertMaterial({ color: 0x684a34 });
+    for (const z of [-0.42, 0.42]) {
+      const binding = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.06, 0.075), bindingMaterial);
+      binding.position.set(0, 0.15, z);
+      this.raft.add(binding);
+    }
+    this.raft.visible = false;
+    this.player.add(this.raft);
     this.scene.add(this.player);
   }
 
@@ -274,8 +285,8 @@ export class WorldView {
 
   update(x: number, z: number, dt: number): void {
     if (!this.reducedMotion) this.waveMaterial.uniforms.time.value += dt;
-    this.surfBoard.visible = this.world.tile(Math.floor(x), Math.floor(z)).kind === 'water';
-    this.player.position.set(x, this.surfBoard.visible ? 0.18 : 0, z);
+    this.raft.visible = this.world.tile(Math.floor(x), Math.floor(z)).kind === 'water';
+    this.player.position.set(x, this.raft.visible ? 0.18 : 0, z);
     const target = new THREE.Vector3(x, 0, z);
     const cameraTarget = new THREE.Vector3(x, 29, z + 18);
     this.camera.position.lerp(cameraTarget, this.reducedMotion ? 1 : Math.min(1, dt * 7));
