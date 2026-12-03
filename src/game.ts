@@ -542,10 +542,8 @@ export class Game {
 
   run(): string {
     if (!this.battle) return '';
-    if (Math.random() < 0.9) { this.battle = null; return 'Got away safely.'; }
-    const log = this.endTurn(`Could not escape. ${this.enemyTurn()}`);
-    if (this.battle) this.battle.log = log;
-    return log;
+    this.battle = null;
+    return 'Got away safely.';
   }
 
   switchTo(index: number): string {

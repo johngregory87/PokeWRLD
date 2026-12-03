@@ -71,6 +71,11 @@ try {
   assert.ok(FISHING_SPECIES_IDS.includes(fisher.battle.wild.speciesId));
   assert.ok(fisher.battle.wild.level >= 3 && fisher.battle.wild.level <= 7);
   assert.ok(fisher.data.seen.includes(fisher.battle.wild.speciesId));
+  const hpBeforeRun = fisher.data.party[0].hp;
+  Math.random = () => 0.999999;
+  assert.equal(fisher.run(), 'Got away safely.');
+  assert.equal(fisher.battle, null, 'Run did not end the wild encounter');
+  assert.equal(fisher.data.party[0].hp, hpBeforeRun, 'Wild Pokémon attacked after running');
   Math.random = () => 0;
   assert.equal(rarityOf(species(10)), 'common');
   assert.equal(rarityOf(species(1)), 'rare');
