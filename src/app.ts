@@ -1,6 +1,6 @@
 import './style.css';
 import { Game, makePokemon, maxHp, monName, type Pokemon, type SaveData } from './game';
-import { dexNumber, displayName, encounterPool, randomStarter, rarityOf, ROSTER_VERSION, SPECIES, SPECIES_COUNT, species, STARTER_IDS } from './species';
+import { dexNumber, displayName, encounterPool, minimumWildLevel, randomStarter, rarityOf, ROSTER_VERSION, SPECIES, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { World, type Building } from './world';
 import { WorldView } from './view';
 import { hasSpriteCode, loadSpriteCode, portrait } from './portrait';
@@ -175,7 +175,7 @@ function renderDexList(): void {
   const portraitIds = [selected.id, ...visible.map((entry) => entry.id)];
   if (portraitIds.some((id) => !hasSpriteCode(id))) void loadSpriteCode(portraitIds).then(() => { if (panel === 'dex') renderDexList(); });
   const preview = dialogElement.querySelector<HTMLDivElement>('#dex-preview');
-  if (preview) preview.innerHTML = `<div class="dex-feature-art">${portrait(selected.id)}</div><div><strong>${dexNumber(selected)} ${displayName(selected.name)}</strong>${selected.provisional ? ' · Preview species' : ''}<br><small>${selected.types.map(displayName).join(' / ')} · ${displayName(rarityOf(selected))} · ${game.data.caught.includes(selected.id) ? 'Caught' : game.data.seen.includes(selected.id) ? 'Seen' : 'Not caught'}</small><br><small>${game.locationHint(selected.id)}</small></div>`;
+  if (preview) preview.innerHTML = `<div class="dex-feature-art">${portrait(selected.id)}</div><div><strong>${dexNumber(selected)} ${displayName(selected.name)}</strong>${selected.provisional ? ' · Preview species' : ''}<br><small>${selected.types.map(displayName).join(' / ')} · ${displayName(rarityOf(selected))} · ${game.data.caught.includes(selected.id) ? 'Caught' : game.data.seen.includes(selected.id) ? 'Seen' : 'Not caught'}</small><br><small>${game.locationHint(selected.id)}</small>${minimumWildLevel(selected) > 1 ? `<br><small>Wild Lv ${minimumWildLevel(selected)}+ · appears from party Lv ${Math.max(1, minimumWildLevel(selected) - 2)}</small>` : ''}</div>`;
   list.innerHTML = visible.map((entry) => {
     const caught = game.data.caught.includes(entry.id);
     const seen = game.data.seen.includes(entry.id);
@@ -526,7 +526,10 @@ function frame(now: number): void {
     const dz = target.z - game.data.z;
     const directions = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
     const heading = directions[(Math.round(Math.atan2(dx, -dz) / (Math.PI / 4)) + 8) % 8];
-    trackingElement.textContent = `Tracking ${dexNumber(species(game.data.trackedSpeciesId))} · ${Math.round(Math.hypot(dx, dz))}m ${heading} · ${target.habitat}`;
+    const trackedEntry = species(game.data.trackedSpeciesId);
+    const unlockLevel = Math.max(1, minimumWildLevel(trackedEntry) - 2);
+    const highestLevel = Math.max(...game.data.party.map((mon) => mon.level));
+    trackingElement.textContent = `Tracking ${dexNumber(trackedEntry)} · ${Math.round(Math.hypot(dx, dz))}m ${heading} · ${target.habitat}${highestLevel < unlockLevel ? ` · Needs party Lv ${unlockLevel}` : ''}`;
   } else trackingElement.textContent = '';
   if (messageTimer > 0) { messageTimer -= dt; if (messageTimer <= 0) messageElement.textContent = ''; }
   autosaveTimer += dt;

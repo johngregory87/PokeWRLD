@@ -6,7 +6,7 @@ const encoded = Buffer.from(result.outputFiles[0].contents).toString('base64');
 const { Game, makePokemon, maxHp } = await import(`data:text/javascript;base64,${encoded}`);
 const speciesBuild = await build({ entryPoints: ['src/species.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
 const speciesEncoded = Buffer.from(speciesBuild.outputFiles[0].contents).toString('base64');
-const { STARTER_IDS, randomStarter, rarityOf, RARITY_WEIGHT, species } = await import(`data:text/javascript;base64,${speciesEncoded}`);
+const { STARTER_IDS, randomStarter, rarityOf, RARITY_WEIGHT, species, SPECIES, minimumWildLevel, homeRegion, habitat } = await import(`data:text/javascript;base64,${speciesEncoded}`);
 
 const originalRandom = Math.random;
 Math.random = () => 0;
@@ -21,6 +21,23 @@ try {
   assert.equal(rarityOf(species(1)), 'rare');
   assert.equal(rarityOf(species(150)), 'legendary');
   assert.equal(rarityOf(species(151)), 'mythical');
+  assert.equal(minimumWildLevel(species(2)), 16);
+  assert.equal(minimumWildLevel(species(3)), 32);
+  assert.equal(minimumWildLevel(species(20)), 20);
+  assert.equal(minimumWildLevel(species(65)), 16, 'Trade evolution lost its parent level requirement');
+  assert.ok(SPECIES.every((entry) => minimumWildLevel(entry) >= 1));
+  for (const entry of SPECIES) {
+    const minimum = minimumWildLevel(entry);
+    const partyLevel = Math.max(1, minimum - 2);
+    const [rx, rz] = homeRegion(entry.id);
+    const route = Game.fresh('species-unlock-check', 1);
+    route.data.party[0].level = partyLevel;
+    route.data.trackedSpeciesId = entry.id;
+    route.data.trackedMisses = 12;
+    assert.ok(route.beginEncounter(rx, rz, habitat(entry.id)), `${entry.name} has no reachable home encounter`);
+    assert.equal(route.battle.wild.speciesId, entry.id, `${entry.name} failed to appear at its unlock level`);
+    assert.ok(route.battle.wild.level >= minimum && route.battle.wild.level <= partyLevel + 2, `${entry.name} appeared at an invalid level`);
+  }
   assert.ok(RARITY_WEIGHT.common > RARITY_WEIGHT.uncommon && RARITY_WEIGHT.uncommon > RARITY_WEIGHT.rare && RARITY_WEIGHT.rare > RARITY_WEIGHT['very rare'] && RARITY_WEIGHT['very rare'] > RARITY_WEIGHT.legendary && RARITY_WEIGHT.legendary > RARITY_WEIGHT.mythical);
   const leveled = Game.fresh('level-check', 4);
   leveled.data.party.push(makePokemon(7, 30));
@@ -31,6 +48,31 @@ try {
   assert.ok(leveled.beginEncounter(0, 0, 'grass'));
   assert.equal(leveled.battle.wild.level, 32);
   Math.random = () => 0;
+  const evolutionGate = Game.fresh('evolution-gate', 1);
+  evolutionGate.data.trackedSpeciesId = 3;
+  evolutionGate.data.trackedMisses = 12;
+  evolutionGate.data.party[0].level = 29;
+  assert.ok(evolutionGate.beginEncounter(0, 0, 'grass'));
+  assert.notEqual(evolutionGate.battle.wild.speciesId, 3, 'Venusaur appeared before level 32 was reachable');
+  assert.equal(evolutionGate.data.trackedMisses, 12, 'Ineligible tracking advanced its guarantee');
+  evolutionGate.run();
+  evolutionGate.data.party[0].level = 30;
+  assert.ok(evolutionGate.beginEncounter(0, 0, 'grass'));
+  assert.equal(evolutionGate.battle.wild.speciesId, 3);
+  assert.equal(evolutionGate.battle.wild.level, 32, 'Venusaur appeared below its evolution level');
+  evolutionGate.run();
+  const raticateGate = Game.fresh('raticate-gate', 1);
+  raticateGate.data.trackedSpeciesId = 20;
+  raticateGate.data.trackedMisses = 12;
+  raticateGate.data.party[0].level = 17;
+  assert.ok(raticateGate.beginEncounter(1, 0, 'grass'));
+  assert.notEqual(raticateGate.battle.wild.speciesId, 20);
+  raticateGate.run();
+  raticateGate.data.party[0].level = 18;
+  assert.ok(raticateGate.beginEncounter(1, 0, 'grass'));
+  assert.equal(raticateGate.battle.wild.speciesId, 20);
+  assert.equal(raticateGate.battle.wild.level, 20);
+  raticateGate.run();
   const game = Game.fresh('capture-check');
   assert.equal(game.data.party.length, 1);
   assert.ok(game.beginEncounter(1, 0, 'grass'));
@@ -72,6 +114,7 @@ try {
   assert.equal(game.data.linkCables, 0);
 
   const hunter = Game.fresh('tracking-check');
+  hunter.data.party[0].level = 18;
   hunter.data.trackedSpeciesId = 20;
   let attempts = 0;
   while (attempts < 13) {
@@ -104,7 +147,7 @@ try {
   assert.equal(game.data.x, 1.5);
   assert.equal(game.data.z, 1.5);
   assert.equal(game.data.party[0].hp, maxHp(game.data.party[0]));
-  console.log('Checked starter pool and reroll, rarity weights, wild level scaling, capture, party overflow, tracking guarantee, habitat hints, evolution, battle tactics, and faint recovery.');
+  console.log('Checked starter pool, rarity weights, wild evolution thresholds and levels, capture, tracking, evolution, battle tactics, and faint recovery.');
 } finally {
   Math.random = originalRandom;
 }

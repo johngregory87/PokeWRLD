@@ -1,4 +1,4 @@
-import { availableMoves, displayName, encounterPool, homeRegion, randomStarter, RARITY_WEIGHT, rarityOf, ROSTER_VERSION, SPECIES, species, STARTER_IDS, type Move, type Species } from './species';
+import { availableMoves, displayName, encounterPool, habitat as speciesHabitat, homeRegion, minimumWildLevel, randomStarter, RARITY_WEIGHT, rarityOf, ROSTER_VERSION, SPECIES, species, STARTER_IDS, type Move, type Species } from './species';
 import type { Biome } from './world';
 
 export interface Pokemon {
@@ -123,8 +123,22 @@ export class Game {
   }
 
   beginEncounter(rx: number, rz: number, habitat: 'grass' | 'water', biome: Biome = 'grassland'): boolean {
-    const pool = encounterPool(rx, rz, habitat);
-    if (!pool.length || this.battle) return false;
+    if (this.battle) return false;
+    const highestLevel = Math.max(...this.data.party.map((mon) => mon.level));
+    const highestWildLevel = highestLevel + 2;
+    const regionalPool = encounterPool(rx, rz, habitat);
+    let pool = regionalPool.filter((entry) => minimumWildLevel(entry) <= highestWildLevel);
+    if (!pool.length) {
+      // Some regional groups contain only evolutions. Keep the habitat active
+      // with an unevolved relative until those species can appear naturally.
+      const roots = regionalPool.map((entry) => {
+        let root = entry;
+        while (root.evolvesFrom) root = species(root.evolvesFrom);
+        return root;
+      });
+      pool = [...new Map(roots.filter((entry) => speciesHabitat(entry.id) === habitat).map((entry) => [entry.id, entry])).values()];
+      if (!pool.length) pool = [species(habitat === 'water' ? 7 : 10)];
+    }
     const tracked = this.data.trackedSpeciesId;
     const trackedHome = tracked ? homeRegion(tracked) : null;
     const trackingHere = tracked !== null && trackedHome?.[0] === rx && trackedHome?.[1] === rz && pool.some((entry) => entry.id === tracked);
@@ -141,8 +155,8 @@ export class Game {
     }
     if (trackingHere && this.data.trackedMisses >= 12) chosen = species(tracked!);
     if (trackingHere) this.data.trackedMisses = chosen.id === tracked ? 0 : this.data.trackedMisses + 1;
-    const highestLevel = Math.max(...this.data.party.map((mon) => mon.level));
-    const wild = makePokemon(chosen.id, Math.max(1, highestLevel - 2 + Math.floor(Math.random() * 5)));
+    const lowestWildLevel = Math.max(1, highestLevel - 2, minimumWildLevel(chosen));
+    const wild = makePokemon(chosen.id, lowestWildLevel + Math.floor(Math.random() * (highestWildLevel - lowestWildLevel + 1)));
     if (!this.data.seen.includes(chosen.id)) this.data.seen.push(chosen.id);
     this.battle = { wild, log: `A wild ${monName(wild)} appeared!`, dazedTurns: 0, guarded: false };
     return true;

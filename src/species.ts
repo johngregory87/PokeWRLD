@@ -82,6 +82,24 @@ export function species(id: number): Species {
   return entry;
 }
 
+// A wild evolution must have reached its own evolution level and any earlier
+// level-gated stage. Item and trade evolutions inherit their parent's minimum.
+const minimumWildLevels = new Map<number, number>();
+export function minimumWildLevel(entry: Species): number {
+  const cached = minimumWildLevels.get(entry.id);
+  if (cached !== undefined) return cached;
+  if (!entry.evolvesFrom) return 1;
+  const parent = species(entry.evolvesFrom);
+  const parentMinimum = minimumWildLevel(parent);
+  const trigger = entry.evolution?.trigger;
+  const level = trigger === 'use-item' || trigger === 'trade'
+    ? parentMinimum
+    : entry.evolution?.level ?? (parent.evolvesFrom ? 32 : 20);
+  const minimum = Math.max(parentMinimum, level);
+  minimumWildLevels.set(entry.id, minimum);
+  return minimum;
+}
+
 export function displayName(name: string): string {
   return name.split('-').map((part) => part[0]?.toUpperCase() + part.slice(1)).join(' ');
 }
