@@ -1,5 +1,5 @@
 import './style.css';
-import { Game, makePokemon, maxHp, monName, RAFT_PRICE, xpProgress, type Pokemon, type SaveData } from './game';
+import { Game, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, xpProgress, type Pokemon, type SaveData } from './game';
 import { dexNumber, displayName, encounterPool, minimumWildLevel, randomStarter, rarityOf, ROSTER_VERSION, SPECIES, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { World, type Building } from './world';
 import { WorldView } from './view';
@@ -56,7 +56,8 @@ function parseSave(raw: string): SaveData | null {
   if (data.version !== 2 || typeof data.seed !== 'string' || data.seed.length > 80 || !Number.isFinite(data.x) || !Number.isFinite(data.z) || !Number.isFinite(data.money) || !Number.isFinite(data.balls) || !Number.isFinite(data.potions) || typeof data.surf !== 'boolean' || !Array.isArray(data.party) || !data.party.length || data.party.length > 6 || !Array.isArray(data.storage) || !Array.isArray(data.seen) || !Array.isArray(data.caught)) return null;
   data.stones ??= 0;
   data.linkCables ??= 0;
-  if (!Number.isFinite(data.stones) || !Number.isFinite(data.linkCables)) return null;
+  data.rod ??= false;
+  if (!Number.isFinite(data.stones) || !Number.isFinite(data.linkCables) || typeof data.rod !== 'boolean') return null;
   for (const mon of [...data.party, ...data.storage]) {
     if (!mon || typeof mon.uid !== 'string' || !/^[a-f0-9-]{36}$/i.test(mon.uid) || !Number.isInteger(mon.speciesId) || mon.speciesId < 1 || mon.speciesId > SPECIES_COUNT || !Number.isInteger(mon.level) || mon.level < 1 || !Number.isFinite(mon.hp) || !Number.isFinite(mon.xp)) return null;
   }
@@ -215,7 +216,7 @@ function renderPanel(): void {
       <p>${starterOffer.rerollsLeft ? 'You can ask for one different starter. The next offer is final.' : 'This is your final offer.'}</p>
       <div class="actions"><button data-action="accept-starter">Choose ${displayName(offered.name)}</button>${starterOffer.rerollsLeft ? '<button data-action="reroll-starter">Reroll once</button>' : ''}${starterOffer.replaceGame ? '<button data-action="cancel-starter">Keep current game</button>' : ''}</div>`;
   } else if (panel === 'party') {
-    dialogElement.innerHTML = `<h2>Your party</h2><p>Money: ₽${game.data.money} · Balls: ${game.data.balls} · Potions: ${game.data.potions} · Evolution Items: ${game.data.stones} · Link Cables: ${game.data.linkCables}</p>
+    dialogElement.innerHTML = `<h2>Your party</h2><p>Money: ₽${game.data.money} · Balls: ${game.data.balls} · Potions: ${game.data.potions} · Evolution Items: ${game.data.stones} · Link Cables: ${game.data.linkCables} · ${game.data.rod ? 'Fishing rod owned' : 'No fishing rod'}</p>
       ${game.data.party.map((mon) => `<div class="row"><div class="party-status"><strong>${monName(mon)} · Lv ${mon.level}</strong><br><small>HP ${mon.hp}/${maxHp(mon)} · ${species(mon.speciesId).types.join(' / ')}</small>${health(mon)}${experience(mon)}</div><div class="actions">${evolutionButtons(mon, true)}</div></div>`).join('')}
       <p class="muted">Defeat wild Pokémon for XP. Evolve eligible Pokémon here; visit a Centre to change your party. Storage: ${game.data.storage.length} Pokémon.</p>${close}`;
   } else if (panel === 'dex') {
@@ -241,6 +242,7 @@ function renderPanel(): void {
       <div class="row"><span>Potion · ₽300</span><button data-action="buy-potion">Buy one</button></div>
       <div class="row"><span>Evolution Item · ₽500</span><button data-action="buy-stone">Buy one</button></div>
       <div class="row"><span>Link Cable · ₽500</span><button data-action="buy-cable">Buy one</button></div>
+      <div class="row"><span>Fishing Rod · ₽${ROD_PRICE}<br><small>Fish from shore for common water Pokémon</small></span>${game.data.rod ? '<strong>Owned</strong>' : '<button data-action="buy-rod">Buy rod</button>'}</div>
       <div class="row"><span>Raft · ₽${RAFT_PRICE}<br><small>Travel across rivers and oceans</small></span>${game.data.surf ? '<strong>Owned</strong>' : '<button data-action="buy-raft">Buy raft</button>'}</div>${close}`;
   } else if (panel === 'settings') {
     dialogElement.innerHTML = `<h2>Settings</h2><p>Adjust the view and interface.</p>
@@ -279,6 +281,15 @@ function interact(): void {
     panel = building.kind === 'centre' ? 'centre' : building.kind === 'shop' ? 'shop' : 'house';
     renderPanel();
   } else showMessage('There is no one to talk to here.');
+}
+
+function fish(): void {
+  if (game.battle || panel) return;
+  if (!game.data.rod) { showMessage('Buy a fishing rod from a Poké Mart first.'); return; }
+  if (!world.isWaterEdge(game.data.x, game.data.z)) { showMessage('Stand on land beside water to fish.'); return; }
+  const result = game.castRod();
+  if (result === 'encounter') { renderBattle(); save(); }
+  else showMessage('Nothing bit the line. Try again.');
 }
 
 function canMoveTo(nx: number, nz: number): boolean {
@@ -368,6 +379,7 @@ dialogElement.addEventListener('click', (event) => {
   if (action === 'storage-prev') storagePage = Math.max(0, storagePage - 1);
   if (action === 'storage-next') storagePage++;
   if (action === 'buy-raft') showMessage(game.buyRaft());
+  if (action === 'buy-rod') showMessage(game.buyRod());
   if (action === 'buy-ball' || action === 'buy-potion' || action === 'buy-stone' || action === 'buy-cable') {
     const cost = action === 'buy-ball' ? 200 : action === 'buy-potion' ? 300 : 500;
     if (game.data.money < cost) showMessage('Not enough money.');
@@ -425,6 +437,7 @@ dialogElement.addEventListener('input', (event) => {
 document.querySelector<HTMLButtonElement>('#party-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { panel = 'party'; renderPanel(); } });
 document.querySelector<HTMLButtonElement>('#dex-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { panel = 'dex'; renderPanel(); } });
 document.querySelector<HTMLButtonElement>('#settings-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { panel = 'settings'; renderPanel(); } });
+document.querySelector<HTMLButtonElement>('#fish-button')!.addEventListener('click', fish);
 document.querySelector<HTMLButtonElement>('#save')!.addEventListener('click', () => save(true));
 document.querySelector<HTMLButtonElement>('#export-save')!.addEventListener('click', () => {
   save();
@@ -472,9 +485,10 @@ window.addEventListener('beforeunload', () => save());
 window.addEventListener('keydown', (event) => {
   if (document.activeElement === seedElement || document.activeElement?.id === 'dex-search') return;
   const key = event.key.toLowerCase();
-  if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift', 'e', 'escape'].includes(key)) event.preventDefault();
+  if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift', 'e', 'f', 'escape'].includes(key)) event.preventDefault();
   keys.add(key);
   if (key === 'e' && !event.repeat) interact();
+  if (key === 'f' && !event.repeat) fish();
   if (key === 'escape' && !game.battle) closePanel();
 });
 window.addEventListener('keyup', (event) => keys.delete(event.key.toLowerCase()));

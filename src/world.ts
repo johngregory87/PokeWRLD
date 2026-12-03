@@ -166,6 +166,12 @@ export class World {
     return this.buildings(settlement).find((b) => Math.abs(x - b.x) < b.width / 2 && Math.abs(z - b.z) < b.depth / 2) ?? null;
   }
 
+  isWaterEdge(x: number, z: number): boolean {
+    const tx = Math.floor(x), tz = Math.floor(z);
+    if (this.tile(tx, tz).kind === 'water') return false;
+    return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => this.tile(tx + dx, tz + dz).kind === 'water');
+  }
+
   tile(x: number, z: number): Tile {
     const settlement = this.settlementNear(x, z);
     const building = settlement ? this.buildingAt(x, z) : null;

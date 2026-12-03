@@ -21,6 +21,7 @@ export interface SaveData {
   stones: number;
   linkCables: number;
   surf: boolean;
+  rod: boolean;
   party: Pokemon[];
   storage: Pokemon[];
   seen: number[];
@@ -38,6 +39,8 @@ export interface Battle {
 }
 
 export const RAFT_PRICE = 1000;
+export const ROD_PRICE = 300;
+export const FISHING_SPECIES_IDS = [129, 60, 118, 72, 194, 270] as const;
 
 const strong: Record<string, string[]> = {
   normal: [], fire: ['grass', 'ice', 'bug', 'steel'], water: ['fire', 'ground', 'rock'], electric: ['water', 'flying'],
@@ -86,7 +89,7 @@ export class Game {
 
   static fresh(seed: string, starterId = randomStarter()): Game {
     if (!(STARTER_IDS as readonly number[]).includes(starterId)) throw new Error(`Invalid starter ${starterId}`);
-    return new Game({ version: 2, rosterVersion: ROSTER_VERSION, seed, x: 1.5, z: 1.5, money: 500, balls: 8, potions: 3, stones: 0, linkCables: 0, surf: false, party: [makePokemon(starterId, 5)], storage: [], seen: [starterId], caught: [starterId], trades: [], trackedSpeciesId: null, trackedMisses: 0 });
+    return new Game({ version: 2, rosterVersion: ROSTER_VERSION, seed, x: 1.5, z: 1.5, money: 500, balls: 8, potions: 3, stones: 0, linkCables: 0, surf: false, rod: false, party: [makePokemon(starterId, 5)], storage: [], seen: [starterId], caught: [starterId], trades: [], trackedSpeciesId: null, trackedMisses: 0 });
   }
 
   get lead(): Pokemon { return this.data.party.find((mon) => mon.hp > 0) ?? this.data.party[0]; }
@@ -164,11 +167,25 @@ export class Game {
     }
     if (trackingHere && this.data.trackedMisses >= 12) chosen = species(tracked!);
     if (trackingHere) this.data.trackedMisses = chosen.id === tracked ? 0 : this.data.trackedMisses + 1;
+    this.startWildBattle(chosen);
+    return true;
+  }
+
+  private startWildBattle(chosen: Species): void {
+    const highestLevel = Math.max(...this.data.party.map((mon) => mon.level));
     const lowestWildLevel = Math.max(1, highestLevel - 2, minimumWildLevel(chosen));
+    const highestWildLevel = highestLevel + 2;
     const wild = makePokemon(chosen.id, lowestWildLevel + Math.floor(Math.random() * (highestWildLevel - lowestWildLevel + 1)));
     if (!this.data.seen.includes(chosen.id)) this.data.seen.push(chosen.id);
     this.battle = { wild, log: `A wild ${monName(wild)} appeared!`, dazedTurns: 0, guarded: false };
-    return true;
+  }
+
+  castRod(): 'no-rod' | 'no-bite' | 'encounter' {
+    if (!this.data.rod) return 'no-rod';
+    if (this.battle || Math.random() >= 0.7) return 'no-bite';
+    const chosen = species(FISHING_SPECIES_IDS[Math.floor(Math.random() * FISHING_SPECIES_IDS.length)]);
+    this.startWildBattle(chosen);
+    return 'encounter';
   }
 
   attack(moveId: number): string {
@@ -276,6 +293,14 @@ export class Game {
     this.data.money -= RAFT_PRICE;
     this.data.surf = true;
     return 'Raft purchased! You can now travel across water.';
+  }
+
+  buyRod(): string {
+    if (this.data.rod) return 'You already own a fishing rod.';
+    if (this.data.money < ROD_PRICE) return `A fishing rod costs ₽${ROD_PRICE}.`;
+    this.data.money -= ROD_PRICE;
+    this.data.rod = true;
+    return 'Fishing rod purchased! Stand beside water and press F or tap Fish.';
   }
 
   evolutionCandidates(mon: Pokemon): Species[] {

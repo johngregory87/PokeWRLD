@@ -75,6 +75,11 @@ for (let z = -200; z <= 200; z += 2) {
 }
 assert.ok(bridges > 0, 'No road bridges generated');
 assert.ok(ocean > 0, 'No ocean generated');
+assert.equal(world.isWaterEdge(33, 13), false, 'Fishing allowed from inside the lake');
+assert.equal(world.isWaterEdge(1.5, 1.5), false, 'Fishing allowed away from water');
+let fishableShore = 0;
+for (let z = 2; z <= 24; z++) for (let x = 22; x <= 44; x++) if (world.isWaterEdge(x, z)) fishableShore++;
+assert.ok(fishableShore > 0, 'The starter region has no fishable shoreline');
 const originalHome = world.tile(0, 0);
 for (let step = 0; step < 5000; step++) world.tile(step * 24, (step % 17) * 96);
 assert.ok(world.settlementCache.size <= 512, 'Settlement cache grew without bound');

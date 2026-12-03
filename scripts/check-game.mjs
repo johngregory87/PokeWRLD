@@ -3,7 +3,7 @@ import { build } from 'esbuild';
 
 const result = await build({ entryPoints: ['src/game.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
 const encoded = Buffer.from(result.outputFiles[0].contents).toString('base64');
-const { Game, makePokemon, maxHp, RAFT_PRICE, xpProgress } = await import(`data:text/javascript;base64,${encoded}`);
+const { Game, makePokemon, maxHp, RAFT_PRICE, ROD_PRICE, FISHING_SPECIES_IDS, xpProgress } = await import(`data:text/javascript;base64,${encoded}`);
 const speciesBuild = await build({ entryPoints: ['src/species.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
 const speciesEncoded = Buffer.from(speciesBuild.outputFiles[0].contents).toString('base64');
 const { STARTER_IDS, randomStarter, rarityOf, RARITY_WEIGHT, species, SPECIES, minimumWildLevel, homeRegion, habitat } = await import(`data:text/javascript;base64,${speciesEncoded}`);
@@ -29,6 +29,29 @@ try {
   assert.equal(sailor.data.surf, true);
   assert.match(sailor.buyRaft(), /already own/);
   assert.equal(sailor.data.money, 200);
+  const fisher = Game.fresh('fishing-check', 7);
+  assert.equal(ROD_PRICE, 300);
+  assert.equal(fisher.castRod(), 'no-rod');
+  assert.equal(FISHING_SPECIES_IDS.length, 6);
+  assert.ok(FISHING_SPECIES_IDS.every((id) => rarityOf(species(id)) === 'common' && habitat(id) === 'water' && species(id).evolvesFrom === null));
+  fisher.data.money = 299;
+  assert.match(fisher.buyRod(), /costs ₽300/);
+  assert.equal(fisher.data.rod, false);
+  fisher.data.money = 500;
+  assert.match(fisher.buyRod(), /purchased/);
+  assert.equal(fisher.data.money, 200);
+  assert.equal(fisher.data.rod, true);
+  assert.match(fisher.buyRod(), /already own/);
+  assert.equal(fisher.data.money, 200);
+  Math.random = () => 0.7;
+  assert.equal(fisher.castRod(), 'no-bite', 'Fishing bite chance exceeded 70%');
+  assert.equal(fisher.battle, null);
+  Math.random = () => 0.699999;
+  assert.equal(fisher.castRod(), 'encounter');
+  assert.ok(FISHING_SPECIES_IDS.includes(fisher.battle.wild.speciesId));
+  assert.ok(fisher.battle.wild.level >= 3 && fisher.battle.wild.level <= 7);
+  assert.ok(fisher.data.seen.includes(fisher.battle.wild.speciesId));
+  Math.random = () => 0;
   assert.equal(rarityOf(species(10)), 'common');
   assert.equal(rarityOf(species(1)), 'rare');
   assert.equal(rarityOf(species(150)), 'legendary');
@@ -173,7 +196,7 @@ try {
   assert.equal(game.data.x, 1.5);
   assert.equal(game.data.z, 1.5);
   assert.equal(game.data.party[0].hp, maxHp(game.data.party[0]));
-  console.log('Checked raft purchase, XP and evolution, starter pool, rarity weights, wild evolution thresholds, capture, tracking, battle tactics, and faint recovery.');
+  console.log('Checked fishing rod purchase and 70% bite, raft, XP and evolution, rarity, capture, tracking, battles, and faint recovery.');
 } finally {
   Math.random = originalRandom;
 }
