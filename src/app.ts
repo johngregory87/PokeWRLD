@@ -1,5 +1,5 @@
 import './style.css';
-import { Game, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, xpProgress, type Pokemon, type SaveData } from './game';
+import { Game, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, TRACKER_PRICE, xpProgress, type Pokemon, type SaveData } from './game';
 import { dexNumber, displayName, encounterPool, minimumWildLevel, randomStarter, rarityOf, ROSTER_VERSION, SPECIES, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { World, type Building } from './world';
 import { WorldView } from './view';
@@ -58,15 +58,19 @@ function parseSave(raw: string): SaveData | null {
   data.stones ??= 0;
   data.linkCables ??= 0;
   data.rod ??= false;
-  if (!Number.isFinite(data.stones) || !Number.isFinite(data.linkCables) || typeof data.rod !== 'boolean') return null;
+  data.tracker ??= false;
+  if (!Number.isFinite(data.stones) || !Number.isFinite(data.linkCables) || typeof data.rod !== 'boolean' || typeof data.tracker !== 'boolean') return null;
   for (const mon of [...data.party, ...data.storage]) {
     if (!mon || typeof mon.uid !== 'string' || !/^[a-f0-9-]{36}$/i.test(mon.uid) || !Number.isInteger(mon.speciesId) || mon.speciesId < 1 || mon.speciesId > SPECIES_COUNT || !Number.isInteger(mon.level) || mon.level < 1 || !Number.isFinite(mon.hp) || !Number.isFinite(mon.xp)) return null;
   }
   if (!Array.isArray(data.trades)) data.trades = [];
   data.trackedSpeciesId ??= null;
   data.trackedMisses ??= 0;
+  data.trackedLocationIndex ??= 0;
   if (data.trackedSpeciesId !== null && (!Number.isInteger(data.trackedSpeciesId) || data.trackedSpeciesId < 1 || data.trackedSpeciesId > SPECIES_COUNT)) data.trackedSpeciesId = null;
+  if (!data.tracker) data.trackedSpeciesId = null;
   if (!Number.isInteger(data.trackedMisses) || data.trackedMisses < 0) data.trackedMisses = 0;
+  if (!Number.isInteger(data.trackedLocationIndex) || data.trackedLocationIndex < 0 || data.trackedLocationIndex > 8) data.trackedLocationIndex = 0;
   data.rosterVersion = ROSTER_VERSION;
   return data as SaveData;
 }
@@ -182,11 +186,11 @@ function renderDexList(): void {
   const portraitIds = [selected.id, ...visible.map((entry) => entry.id)];
   if (portraitIds.some((id) => !hasSpriteCode(id))) void loadSpriteCode(portraitIds).then(() => { if (panel === 'dex') renderDexList(); });
   const preview = dialogElement.querySelector<HTMLDivElement>('#dex-preview');
-  if (preview) preview.innerHTML = `<div class="dex-feature-art">${portrait(selected.id)}</div><div><strong>${dexNumber(selected)} ${displayName(selected.name)}</strong>${selected.provisional ? ' · Preview species' : ''}<br><small>${selected.types.map(displayName).join(' / ')} · ${displayName(rarityOf(selected))} · ${game.data.caught.includes(selected.id) ? 'Caught' : game.data.seen.includes(selected.id) ? 'Seen' : 'Not caught'}</small><br><small>${game.locationHint(selected.id)}</small>${minimumWildLevel(selected) > 1 ? `<br><small>Wild Lv ${minimumWildLevel(selected)}+ · appears from party Lv ${Math.max(1, minimumWildLevel(selected) - 2)}</small>` : ''}</div>`;
+  if (preview) preview.innerHTML = `<div class="dex-feature-art">${portrait(selected.id)}</div><div><strong>${dexNumber(selected)} ${displayName(selected.name)}</strong>${selected.provisional ? ' · Preview species' : ''}<br><small>${selected.types.map(displayName).join(' / ')} · ${displayName(rarityOf(selected))} · ${game.data.caught.includes(selected.id) ? 'Caught' : game.data.seen.includes(selected.id) ? 'Seen' : 'Not caught'}</small><br><small>${game.data.trackedSpeciesId === selected.id ? game.locationHint(selected.id) : game.data.tracker ? 'Track this Pokémon to find its location' : 'Buy a tracker at a Poké Mart to find its location'}</small>${minimumWildLevel(selected) > 1 ? `<br><small>Wild Lv ${minimumWildLevel(selected)}+ · appears from party Lv ${Math.max(1, minimumWildLevel(selected) - 2)}</small>` : ''}</div>`;
   list.innerHTML = visible.map((entry) => {
     const caught = game.data.caught.includes(entry.id);
     const seen = game.data.seen.includes(entry.id);
-    return `<div class="dex-card">${portrait(entry.id, 'dex-thumb')}<strong>${dexNumber(entry)} ${displayName(entry.name)}</strong><small>${displayName(rarityOf(entry))} · ${caught ? 'Caught' : seen ? 'Seen' : 'Not caught'}${entry.provisional ? ' · Preview' : ''}</small><div class="dex-card-actions"><button data-action="dex-view" data-species="${entry.id}">View</button><button data-action="track" data-species="${entry.id}">${game.data.trackedSpeciesId === entry.id ? 'Untrack' : 'Track'}</button></div></div>`;
+    return `<div class="dex-card">${portrait(entry.id, 'dex-thumb')}<strong>${dexNumber(entry)} ${displayName(entry.name)}</strong><small>${displayName(rarityOf(entry))} · ${caught ? 'Caught' : seen ? 'Seen' : 'Not caught'}${entry.provisional ? ' · Preview' : ''}</small><div class="dex-card-actions"><button data-action="dex-view" data-species="${entry.id}">View</button><button data-action="track" data-species="${entry.id}" ${game.data.tracker ? '' : 'disabled title="Buy a tracker at a Poké Mart"'}>${game.data.trackedSpeciesId === entry.id ? 'Untrack' : 'Track'}</button></div></div>`;
   }).join('') || '<p>No species found.</p>';
   const paging = dialogElement.querySelector<HTMLDivElement>('#dex-paging');
   if (paging) paging.innerHTML = `<button data-action="dex-prev" ${dexPage === 0 ? 'disabled' : ''}>Previous</button><span>Page ${dexPage + 1}/${pageCount} · ${matches.length} species</span><button data-action="dex-next" ${dexPage + 1 >= pageCount ? 'disabled' : ''}>Next</button>`;
@@ -221,7 +225,7 @@ function renderPanel(): void {
       ${game.data.party.map((mon) => `<div class="row"><div class="party-status"><strong>${monName(mon)} · Lv ${mon.level}</strong><br><small>HP ${mon.hp}/${maxHp(mon)} · ${species(mon.speciesId).types.join(' / ')}</small>${health(mon)}${experience(mon)}</div><div class="actions">${evolutionButtons(mon, true)}</div></div>`).join('')}
       <p class="muted">Defeat wild Pokémon for XP. Evolve eligible Pokémon here; visit a Centre to change your party. Storage: ${game.data.storage.length} Pokémon.</p>${close}`;
   } else if (panel === 'dex') {
-    dialogElement.innerHTML = `<h2>Pokédex</h2><p>${game.data.caught.length}/${SPECIES_COUNT} caught · ${game.data.seen.length} seen · Roster ${ROSTER_VERSION}</p>
+    dialogElement.innerHTML = `<h2>Pokédex</h2><p>${game.data.caught.length}/${SPECIES_COUNT} caught · ${game.data.seen.length} seen · Roster ${ROSTER_VERSION}${game.data.tracker ? '' : ' · Buy a tracker at a Poké Mart to track Pokémon'}</p>
       ${game.data.caught.length === SPECIES_COUNT ? '<p class="victory">Pokédex complete! You caught every species in this roster.</p>' : ''}
       <input id="dex-search" aria-label="Search Pokédex" placeholder="Search name or number" style="width:100%;margin:0 0 12px" />
       <div id="dex-preview" class="dex-preview"></div><div id="dex-list" class="dex-list"></div><div id="dex-paging" class="dex-paging"></div>${close}`;
@@ -244,6 +248,7 @@ function renderPanel(): void {
       <div class="row"><span>Evolution Item · ₽500</span><button data-action="buy-stone">Buy one</button></div>
       <div class="row"><span>Link Cable · ₽500</span><button data-action="buy-cable">Buy one</button></div>
       <div class="row"><span>Fishing Rod · ₽${ROD_PRICE}<br><small>Fish from shore for common water Pokémon</small></span>${game.data.rod ? '<strong>Owned</strong>' : '<button data-action="buy-rod">Buy rod</button>'}</div>
+      <div class="row"><span>Pokémon Tracker · ₽${TRACKER_PRICE}<br><small>Locate a species from the Pokédex; finds a new location after it appears</small></span>${game.data.tracker ? '<strong>Owned</strong>' : '<button data-action="buy-tracker">Buy tracker</button>'}</div>
       <div class="row"><span>Raft · ₽${RAFT_PRICE}<br><small>Travel across rivers and oceans</small></span>${game.data.surf ? '<strong>Owned</strong>' : '<button data-action="buy-raft">Buy raft</button>'}</div>${close}`;
   } else if (panel === 'settings') {
     dialogElement.innerHTML = `<h2>Settings</h2><p>Adjust the view and interface.</p>
@@ -370,8 +375,7 @@ dialogElement.addEventListener('click', (event) => {
   if (action === 'zoom-out') { settings.zoom = Math.min(35, settings.zoom + 2); applySettings(); }
   if (action === 'zoom-in') { settings.zoom = Math.max(16, settings.zoom - 2); applySettings(); }
   if (action === 'track') {
-    game.data.trackedSpeciesId = game.data.trackedSpeciesId === Number(target.dataset.species) ? null : Number(target.dataset.species);
-    game.data.trackedMisses = 0;
+    showMessage(game.trackSpecies(Number(target.dataset.species)));
   }
   if (action === 'dex-view') dexSelected = Number(target.dataset.species);
   if (action === 'dex-prev') dexPage = Math.max(0, dexPage - 1);
@@ -382,6 +386,7 @@ dialogElement.addEventListener('click', (event) => {
   if (action === 'storage-next') storagePage++;
   if (action === 'buy-raft') showMessage(game.buyRaft());
   if (action === 'buy-rod') showMessage(game.buyRod());
+  if (action === 'buy-tracker') showMessage(game.buyTracker());
   if (action === 'buy-ball' || action === 'buy-potion' || action === 'buy-stone' || action === 'buy-cable') {
     const cost = action === 'buy-ball' ? 200 : action === 'buy-potion' ? 300 : 500;
     if (game.data.money < cost) showMessage('Not enough money.');
@@ -552,7 +557,7 @@ function frame(now: number): void {
   placeElement.textContent = tile.settlement ? `${tile.settlement.name} · ${tile.settlement.kind}` : tile.kind === 'grass' ? `Tall grass · ${tile.biome}` : tile.kind === 'water' ? `Rafting · ${tile.biome}` : tile.biome[0].toUpperCase() + tile.biome.slice(1);
   positionElement.textContent = `X ${Math.floor(game.data.x)} · Z ${Math.floor(game.data.z)} · Seed ${game.data.seed}`;
   progressElement.textContent = `Pokédex ${game.data.caught.length}/${SPECIES_COUNT} · ₽${game.data.money} · ${game.data.balls} balls`;
-  if (game.data.trackedSpeciesId) {
+  if (game.data.tracker && game.data.trackedSpeciesId) {
     const target = game.locationCoordinates(game.data.trackedSpeciesId);
     const dx = target.x - game.data.x;
     const dz = target.z - game.data.z;

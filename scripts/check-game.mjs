@@ -3,7 +3,7 @@ import { build } from 'esbuild';
 
 const result = await build({ entryPoints: ['src/game.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
 const encoded = Buffer.from(result.outputFiles[0].contents).toString('base64');
-const { Game, makePokemon, maxHp, RAFT_PRICE, ROD_PRICE, FISHING_SPECIES_IDS, xpProgress } = await import(`data:text/javascript;base64,${encoded}`);
+const { Game, makePokemon, maxHp, RAFT_PRICE, ROD_PRICE, TRACKER_PRICE, FISHING_SPECIES_IDS, xpProgress } = await import(`data:text/javascript;base64,${encoded}`);
 const speciesBuild = await build({ entryPoints: ['src/species.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
 const speciesEncoded = Buffer.from(speciesBuild.outputFiles[0].contents).toString('base64');
 const { STARTER_IDS, randomStarter, rarityOf, RARITY_WEIGHT, species, SPECIES, minimumWildLevel, homeRegion, habitat } = await import(`data:text/javascript;base64,${speciesEncoded}`);
@@ -40,6 +40,17 @@ try {
   fisher.data.money = 500;
   assert.match(fisher.buyRod(), /purchased/);
   assert.equal(fisher.data.money, 200);
+  const buyer = Game.fresh('tracker-purchase-check', 7);
+  assert.equal(TRACKER_PRICE, 750);
+  assert.match(buyer.trackSpecies(20), /Buy a tracker/);
+  assert.equal(buyer.data.trackedSpeciesId, null);
+  assert.match(buyer.buyTracker(), /costs ₽750/);
+  buyer.data.money = 1000;
+  assert.match(buyer.buyTracker(), /purchased/);
+  assert.equal(buyer.data.money, 250);
+  assert.match(buyer.buyTracker(), /already own/);
+  assert.match(buyer.trackSpecies(20), /Tracking Raticate/);
+  assert.equal(buyer.data.trackedSpeciesId, 20);
   assert.equal(fisher.data.rod, true);
   assert.match(fisher.buyRod(), /already own/);
   assert.equal(fisher.data.money, 200);
@@ -66,6 +77,7 @@ try {
     const partyLevel = Math.max(1, minimum - 2);
     const [rx, rz] = homeRegion(entry.id);
     const route = Game.fresh('species-unlock-check', 1);
+    route.data.tracker = true;
     route.data.party[0].level = partyLevel;
     route.data.trackedSpeciesId = entry.id;
     route.data.trackedMisses = 12;
@@ -98,6 +110,7 @@ try {
   assert.equal(leveled.battle.wild.level, 32);
   Math.random = () => 0;
   const evolutionGate = Game.fresh('evolution-gate', 1);
+  evolutionGate.data.tracker = true;
   evolutionGate.data.trackedSpeciesId = 3;
   evolutionGate.data.trackedMisses = 12;
   evolutionGate.data.party[0].level = 29;
@@ -111,6 +124,7 @@ try {
   assert.equal(evolutionGate.battle.wild.level, 32, 'Venusaur appeared below its evolution level');
   evolutionGate.run();
   const raticateGate = Game.fresh('raticate-gate', 1);
+  raticateGate.data.tracker = true;
   raticateGate.data.trackedSpeciesId = 20;
   raticateGate.data.trackedMisses = 12;
   raticateGate.data.party[0].level = 17;
@@ -163,6 +177,7 @@ try {
   assert.equal(game.data.linkCables, 0);
 
   const hunter = Game.fresh('tracking-check');
+  hunter.data.tracker = true;
   hunter.data.party[0].level = 18;
   hunter.data.trackedSpeciesId = 20;
   let attempts = 0;
@@ -173,8 +188,20 @@ try {
     hunter.run();
   }
   assert.equal(hunter.battle.wild.speciesId, 20, 'Tracked species did not appear by the thirteenth encounter');
+  const firstLocation = hunter.locationCoordinates(20);
+  assert.notEqual(hunter.data.trackedLocationIndex, 0, 'Tracker did not reset after the species appeared');
+  assert.equal(hunter.data.trackedMisses, 0);
+  hunter.run();
+  assert.equal(hunter.data.trackedSpeciesId, 20, 'Running should preserve tracking');
+  hunter.data.trackedMisses = 12;
+  const [nextRx, nextRz] = [Math.round(firstLocation.x / 96), Math.round(firstLocation.z / 96)];
+  assert.ok(hunter.beginEncounter(nextRx, nextRz, 'grass'));
+  assert.equal(hunter.battle.wild.speciesId, 20, 'Tracked species was unavailable in the new location');
+  assert.notDeepEqual(hunter.locationCoordinates(20), firstLocation, 'Tracker did not find another location on the next appearance');
+  assert.equal(hunter.data.trackedMisses, 0);
   assert.match(hunter.throwBall(), /Caught/);
-  assert.equal(hunter.data.trackedSpeciesId, null);
+  assert.equal(hunter.data.trackedSpeciesId, null, 'Catching should turn tracking off');
+  assert.equal(hunter.data.tracker, true, 'Catching should not remove the purchased tracker');
 
   const tactical = Game.fresh('battle-check');
   assert.ok(tactical.beginEncounter(0, 0, 'grass'));

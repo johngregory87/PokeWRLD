@@ -22,6 +22,7 @@ export interface SaveData {
   linkCables: number;
   surf: boolean;
   rod: boolean;
+  tracker: boolean;
   party: Pokemon[];
   storage: Pokemon[];
   seen: number[];
@@ -29,6 +30,7 @@ export interface SaveData {
   trades: string[];
   trackedSpeciesId: number | null;
   trackedMisses: number;
+  trackedLocationIndex: number;
 }
 
 export interface Battle {
@@ -40,7 +42,9 @@ export interface Battle {
 
 export const RAFT_PRICE = 1000;
 export const ROD_PRICE = 300;
+export const TRACKER_PRICE = 750;
 export const FISHING_SPECIES_IDS = [129, 60, 118, 72, 194, 270] as const;
+const TRACKER_REGION_OFFSETS: ReadonlyArray<readonly [number, number]> = [[0, 0], [2, 0], [0, 2], [-2, 0], [0, -2], [2, 2], [-2, 2], [-2, -2], [2, -2]];
 
 const strong: Record<string, string[]> = {
   normal: [], fire: ['grass', 'ice', 'bug', 'steel'], water: ['fire', 'ground', 'rock'], electric: ['water', 'flying'],
@@ -89,7 +93,7 @@ export class Game {
 
   static fresh(seed: string, starterId = randomStarter()): Game {
     if (!(STARTER_IDS as readonly number[]).includes(starterId)) throw new Error(`Invalid starter ${starterId}`);
-    return new Game({ version: 2, rosterVersion: ROSTER_VERSION, seed, x: 1.5, z: 1.5, money: 500, balls: 8, potions: 3, stones: 0, linkCables: 0, surf: false, rod: false, party: [makePokemon(starterId, 5)], storage: [], seen: [starterId], caught: [starterId], trades: [], trackedSpeciesId: null, trackedMisses: 0 });
+    return new Game({ version: 2, rosterVersion: ROSTER_VERSION, seed, x: 1.5, z: 1.5, money: 500, balls: 8, potions: 3, stones: 0, linkCables: 0, surf: false, rod: false, tracker: false, party: [makePokemon(starterId, 5)], storage: [], seen: [starterId], caught: [starterId], trades: [], trackedSpeciesId: null, trackedMisses: 0, trackedLocationIndex: 0 });
   }
 
   get lead(): Pokemon { return this.data.party.find((mon) => mon.hp > 0) ?? this.data.party[0]; }
@@ -151,9 +155,10 @@ export class Game {
       pool = [...new Map(roots.filter((entry) => speciesHabitat(entry.id) === habitat).map((entry) => [entry.id, entry])).values()];
       if (!pool.length) pool = [species(habitat === 'water' ? 7 : 10)];
     }
-    const tracked = this.data.trackedSpeciesId;
-    const trackedHome = tracked ? homeRegion(tracked) : null;
-    const trackingHere = tracked !== null && trackedHome?.[0] === rx && trackedHome?.[1] === rz && pool.some((entry) => entry.id === tracked);
+    const tracked = this.data.tracker ? this.data.trackedSpeciesId : null;
+    const trackedHome = tracked ? this.trackedRegion(tracked) : null;
+    const trackingHere = tracked !== null && trackedHome?.[0] === rx && trackedHome?.[1] === rz && speciesHabitat(tracked) === habitat && minimumWildLevel(species(tracked)) <= highestWildLevel;
+    if (trackingHere && !pool.some((entry) => entry.id === tracked)) pool.push(species(tracked));
     const weights = pool.map((entry) => {
       const base = RARITY_WEIGHT[rarityOf(entry)] * (favouredBiomes[entry.types[0]]?.includes(biome) ? 1.5 : 0.8);
       return base * (trackingHere && entry.id === tracked ? 8 : 1);
@@ -166,7 +171,7 @@ export class Game {
       if (roll <= 0) { chosen = pool[i]; break; }
     }
     if (trackingHere && this.data.trackedMisses >= 12) chosen = species(tracked!);
-    if (trackingHere) this.data.trackedMisses = chosen.id === tracked ? 0 : this.data.trackedMisses + 1;
+    if (trackingHere && chosen.id !== tracked) this.data.trackedMisses++;
     this.startWildBattle(chosen);
     return true;
   }
@@ -178,6 +183,13 @@ export class Game {
     const wild = makePokemon(chosen.id, lowestWildLevel + Math.floor(Math.random() * (highestWildLevel - lowestWildLevel + 1)));
     if (!this.data.seen.includes(chosen.id)) this.data.seen.push(chosen.id);
     this.battle = { wild, log: `A wild ${monName(wild)} appeared!`, dazedTurns: 0, guarded: false };
+    if (this.data.tracker && this.data.trackedSpeciesId === chosen.id) {
+      const previous = this.data.trackedLocationIndex;
+      const next = Math.floor(Math.random() * (TRACKER_REGION_OFFSETS.length - 1));
+      this.data.trackedLocationIndex = next >= previous ? next + 1 : next;
+      this.data.trackedMisses = 0;
+      this.battle.log += ' Tracker found a new location.';
+    }
   }
 
   castRod(): 'no-rod' | 'no-bite' | 'encounter' {
@@ -230,7 +242,11 @@ export class Game {
       if (this.data.party.length < 6) this.data.party.push(wild);
       else this.data.storage.push(wild);
       if (!this.data.caught.includes(wild.speciesId)) this.data.caught.push(wild.speciesId);
-      if (this.data.trackedSpeciesId === wild.speciesId) { this.data.trackedSpeciesId = null; this.data.trackedMisses = 0; }
+      if (this.data.trackedSpeciesId === wild.speciesId) {
+        this.data.trackedSpeciesId = null;
+        this.data.trackedLocationIndex = 0;
+        this.data.trackedMisses = 0;
+      }
       this.battle = null;
       return `Caught ${monName(wild)}! ${this.data.party.includes(wild) ? 'Added to your party.' : 'Sent to storage.'}`;
     }
@@ -303,6 +319,23 @@ export class Game {
     return 'Fishing rod purchased! Stand beside water and press F or tap Fish.';
   }
 
+  buyTracker(): string {
+    if (this.data.tracker) return 'You already own a tracker.';
+    if (this.data.money < TRACKER_PRICE) return `A tracker costs ₽${TRACKER_PRICE}.`;
+    this.data.money -= TRACKER_PRICE;
+    this.data.tracker = true;
+    return 'Tracker purchased! Choose a Pokémon in the Pokédex to track.';
+  }
+
+  trackSpecies(id: number): string {
+    if (!this.data.tracker) return 'Buy a tracker from a Poké Mart first.';
+    if (!Number.isInteger(id) || id < 1 || id > SPECIES.length) return 'Unknown Pokémon.';
+    this.data.trackedSpeciesId = this.data.trackedSpeciesId === id ? null : id;
+    this.data.trackedLocationIndex = 0;
+    this.data.trackedMisses = 0;
+    return this.data.trackedSpeciesId ? `Tracking ${displayName(species(id).name)}.` : 'Tracking stopped.';
+  }
+
   evolutionCandidates(mon: Pokemon): Species[] {
     return SPECIES.filter((entry) => entry.evolvesFrom === mon.speciesId);
   }
@@ -341,11 +374,17 @@ export class Game {
   }
 
   locationCoordinates(id: number): { x: number; z: number; habitat: 'Water' | 'Tall grass' } {
-    const [rx, rz] = homeRegion(id);
+    const [rx, rz] = this.trackedRegion(id);
     const water = habitatLabel(id) === 'Water';
     const x = rx * 96 + (water ? 33 : -23);
     const z = rz * 96 + (water ? 13 : -17);
     return { x, z, habitat: water ? 'Water' : 'Tall grass' };
+  }
+
+  private trackedRegion(id: number): [number, number] {
+    const [rx, rz] = homeRegion(id);
+    const [dx, dz] = this.data.tracker && this.data.trackedSpeciesId === id ? TRACKER_REGION_OFFSETS[this.data.trackedLocationIndex] ?? TRACKER_REGION_OFFSETS[0] : TRACKER_REGION_OFFSETS[0];
+    return [rx + dx, rz + dz];
   }
 
   locationHint(id: number): string {
