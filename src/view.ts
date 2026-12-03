@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import { CHUNK_SIZE, type Building, type Tile, World } from './world';
 import { roofTexture, signTexture, terrainAtlas, terrainUvs, wallTexture } from './procedural-textures';
+import { CharacterFactory, type CharacterRig } from './characters';
+
+interface NpcActor { rig: CharacterRig; x: number; z: number; phase: number }
 
 interface ChunkView {
   group: THREE.Group;
   terrain: THREE.BufferGeometry;
   water?: THREE.BufferGeometry;
   instances: THREE.InstancedMesh[];
+  npcs: NpcActor[];
 }
 
 export class WorldView {
@@ -14,6 +18,12 @@ export class WorldView {
   readonly camera = new THREE.OrthographicCamera();
   readonly renderer: THREE.WebGLRenderer;
   readonly player = new THREE.Group();
+  private readonly characters = new CharacterFactory();
+  private playerRig!: CharacterRig;
+  private lastPlayerX: number | null = null;
+  private lastPlayerZ: number | null = null;
+  private playerWalkPhase = 0;
+  private npcTime = 0;
   private readonly raft = new THREE.Group();
   private readonly chunks = new Map<string, ChunkView>();
   private readonly queued = new Set<string>();
@@ -66,10 +76,6 @@ export class WorldView {
     centre: new THREE.MeshBasicMaterial({ map: this.signTextures.centre, side: THREE.DoubleSide }),
     shop: new THREE.MeshBasicMaterial({ map: this.signTextures.shop, side: THREE.DoubleSide }),
   };
-  private readonly npcBodyGeometry = new THREE.CylinderGeometry(0.26, 0.3, 0.65, 7);
-  private readonly npcHeadGeometry = new THREE.SphereGeometry(0.24, 8, 6);
-  private readonly npcSkinMaterial = new THREE.MeshLambertMaterial({ color: 0xe1b894 });
-  private readonly npcOutfits = [0x8e5caa, 0x4f9b8d, 0xc27957, 0x5671a6].map((color) => new THREE.MeshLambertMaterial({ color }));
   private readonly world: World;
   private viewHeight = 23;
   private reducedMotion = false;
@@ -94,21 +100,9 @@ export class WorldView {
   }
 
   private createPlayer(): void {
-    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.52, 16), new THREE.MeshBasicMaterial({ color: 0x203829, transparent: true, opacity: 0.28, depthWrite: false }));
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.position.y = 0.035;
-    const clothes = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.42, 0.8, 8), new THREE.MeshLambertMaterial({ color: 0x394cbb }));
-    clothes.position.y = 0.7;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 7), new THREE.MeshLambertMaterial({ color: 0xf0c69d }));
-    head.position.y = 1.28;
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0xd84045 }));
-    cap.position.y = 1.37;
-    const brim = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.07, 0.32), new THREE.MeshLambertMaterial({ color: 0xc72e3c }));
-    brim.position.set(0, 1.43, 0.24);
-    const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.62, 0.24), new THREE.MeshLambertMaterial({ color: 0x947353 }));
-    backpack.position.set(0, 0.76, -0.37);
-    const legs = [-0.22, 0.22].map((x) => { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.38, 0.3), new THREE.MeshLambertMaterial({ color: 0x314575 })); leg.position.set(x, 0.24, 0); return leg; });
-    this.player.add(shadow, ...legs, clothes, backpack, head, cap, brim);
+    this.playerRig = this.characters.create(0, true);
+    this.playerRig.root.scale.setScalar(1.08);
+    this.player.add(this.playerRig.root);
     const logMaterials = [0xb98555, 0xc89762, 0xa97748].map((color) => new THREE.MeshLambertMaterial({ color, flatShading: true }));
     for (let i = 0; i < 5; i++) {
       const log = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.16, 1.25), logMaterials[i % logMaterials.length]);
@@ -147,7 +141,7 @@ export class WorldView {
 
   setReducedMotion(enabled: boolean): void { this.reducedMotion = enabled; }
 
-  private makeBuilding(building: Building, group: THREE.Group): void {
+  private makeBuilding(building: Building, group: THREE.Group, npcs: NpcActor[]): void {
     const height = building.kind === 'house' ? 2.15 + Math.abs(building.x * 11 + building.z * 7) % 3 * 0.17 : 2.3;
     const foundation = new THREE.Mesh(this.foundationGeometry, this.foundationMaterial);
     foundation.position.set(building.x + 0.5, 0.07, building.z + 0.5);
@@ -172,12 +166,15 @@ export class WorldView {
       group.add(sign);
     }
     if (building.kind === 'house') {
-      const outfit = this.npcOutfits[Math.abs(building.x * 7 + building.z * 13) % this.npcOutfits.length];
-      const body = new THREE.Mesh(this.npcBodyGeometry, outfit);
-      body.position.set(building.x + 0.5, 0.4, building.z + 2.8);
-      const head = new THREE.Mesh(this.npcHeadGeometry, this.npcSkinMaterial);
-      head.position.set(building.x + 0.5, 0.93, building.z + 2.8);
-      group.add(body, head);
+      const hash = Math.abs(Math.imul(building.x, 73856093) ^ Math.imul(building.z, 19349663));
+      const rig = this.characters.create(1 + hash % 5);
+      const x = building.x + 0.5;
+      const z = building.z + 2.8;
+      rig.root.position.set(x, 0, z);
+      rig.root.scale.setScalar(1.04);
+      rig.root.rotation.y = ((hash >>> 5) % 5 - 2) * 0.16;
+      group.add(rig.root);
+      npcs.push({ rig, x, z, phase: hash % 100 / 10 });
     }
   }
 
@@ -196,6 +193,7 @@ export class WorldView {
     const roundTrees: Array<[number, number]> = [];
     const rocks: Array<[number, number]> = [];
     const cacti: Array<[number, number]> = [];
+    const npcs: NpcActor[] = [];
     const visitedBuildings = new Set<string>();
     const color = new THREE.Color();
     for (let lz = 0; lz < CHUNK_SIZE; lz++) {
@@ -232,7 +230,7 @@ export class WorldView {
         if (tile.building) {
           const key = `${tile.building.x},${tile.building.z}`;
           if (!visitedBuildings.has(key) && x === tile.building.x && z === tile.building.z) {
-            this.makeBuilding(tile.building, group);
+            this.makeBuilding(tile.building, group, npcs);
             visitedBuildings.add(key);
           }
         }
@@ -280,13 +278,34 @@ export class WorldView {
     addInstances(rocks, this.rockGeometry, this.rockMaterial, 0.43);
     addInstances(cacti, this.cactusGeometry, this.cactusMaterial, 0.75);
     this.scene.add(group);
-    this.chunks.set(`${cx},${cz}`, { group, terrain, water, instances });
+    this.chunks.set(`${cx},${cz}`, { group, terrain, water, instances, npcs });
   }
 
   update(x: number, z: number, dt: number): void {
     if (!this.reducedMotion) this.waveMaterial.uniforms.time.value += dt;
     this.raft.visible = this.world.tile(Math.floor(x), Math.floor(z)).kind === 'water';
     this.player.position.set(x, this.raft.visible ? 0.18 : 0, z);
+    const dx = this.lastPlayerX === null ? 0 : x - this.lastPlayerX;
+    const dz = this.lastPlayerZ === null ? 0 : z - this.lastPlayerZ;
+    const distance = Math.hypot(dx, dz);
+    const walking = distance > 0.001 && distance <= dt * 10 + 0.05;
+    if (walking) {
+      this.playerRig.root.rotation.y = Math.atan2(dx, dz);
+      this.playerWalkPhase += distance * 11;
+    }
+    this.characters.pose(this.playerRig, this.playerWalkPhase, walking && !this.raft.visible && !this.reducedMotion ? 1 : 0);
+    this.lastPlayerX = x;
+    this.lastPlayerZ = z;
+    if (!this.reducedMotion) this.npcTime += dt;
+    for (const chunk of this.chunks.values()) for (const npc of chunk.npcs) {
+      npc.rig.root.visible = Math.abs(npc.x - x) < 27 && Math.abs(npc.z - z) < 27;
+      if (!npc.rig.root.visible) continue;
+      const phase = this.npcTime * 1.8 + npc.phase;
+      const pace = this.reducedMotion ? 0 : Math.sin(phase) * 0.14;
+      npc.rig.root.position.set(npc.x + pace, 0, npc.z);
+      npc.rig.root.rotation.y = pace >= 0 ? 0.22 : -0.22;
+      this.characters.pose(npc.rig, phase * 2, this.reducedMotion ? 0 : 0.35);
+    }
     const target = new THREE.Vector3(x, 0, z);
     const cameraTarget = new THREE.Vector3(x, 29, z + 18);
     this.camera.position.lerp(cameraTarget, this.reducedMotion ? 1 : Math.min(1, dt * 7));
@@ -342,6 +361,7 @@ export class WorldView {
     Object.values(this.wallTextures).forEach((texture) => texture.dispose());
     Object.values(this.signTextures).forEach((texture) => texture.dispose());
     this.waveMaterial.dispose();
+    this.characters.dispose();
     this.renderer.domElement.remove();
   }
 }
