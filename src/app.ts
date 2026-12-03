@@ -1,5 +1,5 @@
 import './style.css';
-import { Game, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, TRACKER_PRICE, xpProgress, type Pokemon, type SaveData } from './game';
+import { Game, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, TRACKER_PRICE, xpProgress, type Battle, type Pokemon, type SaveData } from './game';
 import { dexNumber, displayName, encounterPool, minimumWildLevel, randomStarter, rarityOf, ROSTER_VERSION, SPECIES, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { World, type Building } from './world';
 import { WorldView } from './view';
@@ -33,6 +33,7 @@ let messageTimer = 0;
 let autosaveTimer = 0;
 let encounterDistance = 0;
 let lastEnteredDoor: Building | null = null;
+let battleIntro: { battle: Battle; phase: 'spiral' | 'silhouette' | 'reveal' | 'ready' } | null = null;
 let lastTime = performance.now();
 
 function randomSeed(): string { return Math.random().toString(36).slice(2, 10).toUpperCase(); }
@@ -150,12 +151,59 @@ function closePanel(): void {
   overlayElement.hidden = true;
 }
 
+function spiralPaths(): string {
+  return Array.from({ length: 4 }, (_, arm) => {
+    const points = Array.from({ length: 65 }, (_, step) => {
+      const angle = step * 0.22 + arm * Math.PI / 2;
+      const radius = 7 + step * 3.7;
+      return `${step ? 'L' : 'M'}${(200 + Math.cos(angle) * radius).toFixed(1)} ${(200 + Math.sin(angle) * radius).toFixed(1)}`;
+    }).join(' ');
+    return `<path d="${points}"/>`;
+  }).join('');
+}
+const encounterSpiral = spiralPaths();
+
+function delay(ms: number): Promise<void> { return new Promise((resolve) => window.setTimeout(resolve, ms)); }
+
+async function playBattleIntro(intro: NonNullable<typeof battleIntro>, leadId: number, wildId: number): Promise<void> {
+  let spritesLoaded = true;
+  try {
+    await Promise.all([loadSpriteCode([leadId, wildId]), delay(settings.reducedMotion ? 0 : 900)]);
+  } catch { spritesLoaded = false; }
+  if (battleIntro !== intro || game.battle !== intro.battle) return;
+  intro.phase = settings.reducedMotion || !spritesLoaded ? 'ready' : 'silhouette';
+  renderBattle();
+  if (intro.phase === 'ready') return;
+  await delay(700);
+  if (battleIntro !== intro || game.battle !== intro.battle) return;
+  intro.phase = 'reveal';
+  renderBattle();
+  await delay(750);
+  if (battleIntro !== intro || game.battle !== intro.battle) return;
+  intro.phase = 'ready';
+  renderBattle();
+}
+
 function renderBattle(): void {
   const battle = game.battle;
-  if (!battle) { overlayElement.hidden = true; return; }
+  if (!battle) { battleIntro = null; overlayElement.classList.remove('encounter-spiral-active'); overlayElement.hidden = true; return; }
   overlayElement.hidden = false;
   const lead = game.lead;
   const wild = battle.wild;
+  if (battleIntro?.battle !== battle) {
+    battleIntro = { battle, phase: 'spiral' };
+    void playBattleIntro(battleIntro, lead.speciesId, wild.speciesId);
+  }
+  overlayElement.classList.toggle('encounter-spiral-active', battleIntro.phase === 'spiral');
+  if (battleIntro.phase === 'spiral') {
+    dialogElement.innerHTML = `<div class="encounter-spiral" role="status" aria-label="A wild Pokémon is appearing"><svg viewBox="0 0 400 400" aria-hidden="true">${encounterSpiral}</svg><span>Something is stirring nearby...</span></div>`;
+    return;
+  }
+  if (battleIntro.phase === 'silhouette' || battleIntro.phase === 'reveal') {
+    const phase = battleIntro.phase;
+    dialogElement.innerHTML = `<div class="encounter-stage" role="status" aria-live="polite"><p>${phase === 'silhouette' ? 'A shape emerges...' : `A wild ${monName(wild)} appeared!`}</p><div class="encounter-portrait ${phase}" ${phase === 'silhouette' ? 'aria-hidden="true"' : ''}>${portrait(wild.speciesId)}</div></div>`;
+    return;
+  }
   const portraitIds = [lead.speciesId, wild.speciesId];
   if (portraitIds.some((id) => !hasSpriteCode(id))) void loadSpriteCode(portraitIds).then(() => { if (game.battle === battle) renderBattle(); });
   dialogElement.innerHTML = `<div class="arena"><div>${portrait(lead.speciesId)}<small>Your ${monName(lead)}</small></div><div>${portrait(wild.speciesId)}<small>Wild ${monName(wild)}</small></div></div><h2>Wild ${monName(wild)} · Lv ${wild.level}</h2>
@@ -212,6 +260,7 @@ function tradeOffer(building: Building): { request: number; offer: number; key: 
 
 function renderPanel(): void {
   if (game.battle) { renderBattle(); return; }
+  overlayElement.classList.remove('encounter-spiral-active');
   if (!panel) { overlayElement.hidden = true; return; }
   overlayElement.hidden = false;
   const close = '<button data-action="close">Close (Esc)</button>';
@@ -358,6 +407,7 @@ dialogElement.addEventListener('click', (event) => {
   }
   if (action === 'close') { closePanel(); return; }
   if (game.battle) {
+    if (battleIntro?.phase !== 'ready') return;
     let result = '';
     if (action === 'attack') result = game.attack(Number(target.dataset.move));
     if (action === 'daze') result = game.daze();
@@ -366,7 +416,7 @@ dialogElement.addEventListener('click', (event) => {
     if (action === 'potion') result = game.potion();
     if (action === 'run') result = game.run();
     if (action === 'switch') result = game.switchTo(Number(target.dataset.index));
-    if (!game.battle) { overlayElement.hidden = true; showMessage(result); }
+    if (!game.battle) { overlayElement.classList.remove('encounter-spiral-active'); overlayElement.hidden = true; showMessage(result); }
     else { game.battle.log = result; renderBattle(); }
     save();
     return;
