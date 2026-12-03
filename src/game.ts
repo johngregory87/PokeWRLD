@@ -69,6 +69,13 @@ export function makePokemon(speciesId: number, level: number): Pokemon {
 
 export function monName(mon: Pokemon): string { return displayName(species(mon.speciesId).name); }
 
+export function xpProgress(mon: Pokemon): { earned: number; needed: number; percent: number } {
+  const base = mon.level ** 3;
+  const needed = (mon.level + 1) ** 3 - base;
+  const earned = Math.max(0, Math.min(needed, mon.xp - base));
+  return { earned, needed, percent: earned / needed * 100 };
+}
+
 export class Game {
   data: SaveData;
   battle: Battle | null = null;
@@ -185,7 +192,8 @@ export class Game {
       while (attacker.xp >= (attacker.level + 1) ** 3) attacker.level++;
       if (attacker.level > oldLevel) attacker.hp += maxHp(attacker) - (Math.floor((2 * species(attacker.speciesId).stats[0] * oldLevel) / 100) + oldLevel + 10);
       this.battle = null;
-      return `${log} Wild ${monName(defender)} fainted. Gained ${xpGain} XP and ₽${moneyGain}${attacker.level > oldLevel ? `, and reached level ${attacker.level}` : ''}.`;
+      const readyToEvolve = attacker.level > oldLevel && this.evolutionOptions(attacker).some((entry) => entry.evolution?.trigger !== 'use-item' && entry.evolution?.trigger !== 'trade');
+      return `${log} Wild ${monName(defender)} fainted. Gained ${xpGain} XP and ₽${moneyGain}${attacker.level > oldLevel ? `, and reached level ${attacker.level}` : ''}${readyToEvolve ? '. Ready to evolve in Party' : ''}.`;
     }
     log += ` ${this.enemyTurn()}`;
     if (this.battle) this.battle.log = log;

@@ -26,12 +26,15 @@ body.large-text #position, body.large-text #tracking, body.large-text .hint, bod
 #dialog h2 { margin: 0 0 6px; color: #f9dfa1; }
 #dialog h3 { margin: 18px 0 8px; }
 #dialog p { margin: 6px 0 12px; }
-.row { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid #ffffff22; padding: 9px 0; }
+.row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid #ffffff22; padding: 9px 0; }
+.party-status { flex: 1 1 180px; }
 .row:last-child { border: 0; }
 .row small { opacity: .7; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
 .meter { height: 10px; border-radius: 20px; background: #0d1d16; overflow: hidden; margin: 4px 0 10px; }
 .meter span { display: block; height: 100%; background: #78d47e; }
+.xp-meter { height: 7px; margin: 3px 0 0; }
+.xp-meter span { background: #f3c768; }
 .log { min-height: 2.7em; padding: 11px; border-radius: 8px; background: #0d211a; }
 .arena { display: flex; justify-content: space-around; gap: 12px; border-radius: 12px; background: linear-gradient(#365e53, #6a996b); margin-bottom: 15px; }
 .arena > div { width: 42%; max-width: 180px; text-align: center; }

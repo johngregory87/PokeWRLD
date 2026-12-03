@@ -3,7 +3,7 @@ import { build } from 'esbuild';
 
 const result = await build({ entryPoints: ['src/game.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
 const encoded = Buffer.from(result.outputFiles[0].contents).toString('base64');
-const { Game, makePokemon, maxHp } = await import(`data:text/javascript;base64,${encoded}`);
+const { Game, makePokemon, maxHp, xpProgress } = await import(`data:text/javascript;base64,${encoded}`);
 const speciesBuild = await build({ entryPoints: ['src/species.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
 const speciesEncoded = Buffer.from(speciesBuild.outputFiles[0].contents).toString('base64');
 const { STARTER_IDS, randomStarter, rarityOf, RARITY_WEIGHT, species, SPECIES, minimumWildLevel, homeRegion, habitat } = await import(`data:text/javascript;base64,${speciesEncoded}`);
@@ -39,6 +39,20 @@ try {
     assert.ok(route.battle.wild.level >= minimum && route.battle.wild.level <= partyLevel + 2, `${entry.name} appeared at an invalid level`);
   }
   assert.ok(RARITY_WEIGHT.common > RARITY_WEIGHT.uncommon && RARITY_WEIGHT.uncommon > RARITY_WEIGHT.rare && RARITY_WEIGHT.rare > RARITY_WEIGHT['very rare'] && RARITY_WEIGHT['very rare'] > RARITY_WEIGHT.legendary && RARITY_WEIGHT.legendary > RARITY_WEIGHT.mythical);
+  const trainee = Game.fresh('xp-check', 1);
+  trainee.data.party[0] = makePokemon(1, 15);
+  trainee.lead.xp = 16 ** 3 - 1;
+  assert.deepEqual(xpProgress(trainee.lead), { earned: 720, needed: 721, percent: 720 / 721 * 100 });
+  assert.ok(trainee.beginEncounter(0, 0, 'grass'));
+  trainee.battle.wild.hp = 1;
+  const winLog = trainee.attack(trainee.movesFor(trainee.lead)[0].id);
+  assert.match(winLog, /Gained \d+ XP/);
+  assert.match(winLog, /reached level 16/);
+  assert.match(winLog, /Ready to evolve in Party/);
+  assert.equal(trainee.lead.level, 16);
+  assert.ok(trainee.lead.xp > 16 ** 3 - 1);
+  assert.ok(trainee.evolutionOptions(trainee.lead).some((entry) => entry.id === 2));
+  assert.match(trainee.evolve(trainee.lead.uid, 2), /evolved into Ivysaur/);
   const leveled = Game.fresh('level-check', 4);
   leveled.data.party.push(makePokemon(7, 30));
   assert.ok(leveled.beginEncounter(0, 0, 'grass'));
@@ -147,7 +161,7 @@ try {
   assert.equal(game.data.x, 1.5);
   assert.equal(game.data.z, 1.5);
   assert.equal(game.data.party[0].hp, maxHp(game.data.party[0]));
-  console.log('Checked starter pool, rarity weights, wild evolution thresholds and levels, capture, tracking, evolution, battle tactics, and faint recovery.');
+  console.log('Checked XP gain, level-up and evolution, starter pool, rarity weights, wild evolution thresholds, capture, tracking, battle tactics, and faint recovery.');
 } finally {
   Math.random = originalRandom;
 }

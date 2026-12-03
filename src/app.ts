@@ -1,5 +1,5 @@
 import './style.css';
-import { Game, makePokemon, maxHp, monName, type Pokemon, type SaveData } from './game';
+import { Game, makePokemon, maxHp, monName, xpProgress, type Pokemon, type SaveData } from './game';
 import { dexNumber, displayName, encounterPool, minimumWildLevel, randomStarter, rarityOf, ROSTER_VERSION, SPECIES, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { World, type Building } from './world';
 import { WorldView } from './view';
@@ -127,6 +127,11 @@ function health(mon: Pokemon): string {
   return `<div class="meter"><span style="width:${Math.max(0, Math.min(100, mon.hp / maxHp(mon) * 100))}%"></span></div>`;
 }
 
+function experience(mon: Pokemon): string {
+  const xp = xpProgress(mon);
+  return `<small>XP ${xp.earned}/${xp.needed} to Lv ${mon.level + 1}</small><div class="meter xp-meter"><span style="width:${xp.percent}%"></span></div>`;
+}
+
 function closePanel(): void {
   if (game.battle) return;
   if (panel === 'starter' && starterOffer && !starterOffer.replaceGame) return;
@@ -158,9 +163,9 @@ function renderBattle(): void {
     </div><h3>Switch Pokémon</h3><div class="actions">${game.data.party.map((mon, i) => `<button data-action="switch" data-index="${i}" ${mon.hp <= 0 || mon === lead ? 'disabled' : ''}>${monName(mon)} ${mon.hp}/${maxHp(mon)}</button>`).join('')}</div>`;
 }
 
-function evolutionButtons(mon: Pokemon): string {
+function evolutionButtons(mon: Pokemon, availableOnly = false): string {
   const available = new Set(game.evolutionOptions(mon).map((entry) => entry.id));
-  return game.evolutionCandidates(mon).map((entry) => `<button data-action="evolve" data-uid="${mon.uid}" data-target="${entry.id}" ${available.has(entry.id) ? '' : 'disabled'}>Evolve to ${displayName(entry.name)} · ${game.evolutionRequirement(mon, entry)}</button>`).join('');
+  return game.evolutionCandidates(mon).filter((entry) => !availableOnly || available.has(entry.id)).map((entry) => `<button data-action="evolve" data-uid="${mon.uid}" data-target="${entry.id}" ${available.has(entry.id) ? '' : 'disabled'}>Evolve to ${displayName(entry.name)} · ${game.evolutionRequirement(mon, entry)}</button>`).join('');
 }
 
 function renderDexList(): void {
@@ -211,8 +216,8 @@ function renderPanel(): void {
       <div class="actions"><button data-action="accept-starter">Choose ${displayName(offered.name)}</button>${starterOffer.rerollsLeft ? '<button data-action="reroll-starter">Reroll once</button>' : ''}${starterOffer.replaceGame ? '<button data-action="cancel-starter">Keep current game</button>' : ''}</div>`;
   } else if (panel === 'party') {
     dialogElement.innerHTML = `<h2>Your party</h2><p>Money: ₽${game.data.money} · Balls: ${game.data.balls} · Potions: ${game.data.potions} · Evolution Items: ${game.data.stones} · Link Cables: ${game.data.linkCables}</p>
-      ${game.data.party.map((mon) => `<div class="row"><div><strong>${monName(mon)} · Lv ${mon.level}</strong><br><small>HP ${mon.hp}/${maxHp(mon)} · ${species(mon.speciesId).types.join(' / ')}</small>${health(mon)}</div></div>`).join('')}
-      <p class="muted">Storage: ${game.data.storage.length} Pokémon. Visit a Centre to change your party.</p>${close}`;
+      ${game.data.party.map((mon) => `<div class="row"><div class="party-status"><strong>${monName(mon)} · Lv ${mon.level}</strong><br><small>HP ${mon.hp}/${maxHp(mon)} · ${species(mon.speciesId).types.join(' / ')}</small>${health(mon)}${experience(mon)}</div><div class="actions">${evolutionButtons(mon, true)}</div></div>`).join('')}
+      <p class="muted">Defeat wild Pokémon for XP. Evolve eligible Pokémon here; visit a Centre to change your party. Storage: ${game.data.storage.length} Pokémon.</p>${close}`;
   } else if (panel === 'dex') {
     dialogElement.innerHTML = `<h2>Pokédex</h2><p>${game.data.caught.length}/${SPECIES_COUNT} caught · ${game.data.seen.length} seen · Roster ${ROSTER_VERSION}</p>
       ${game.data.caught.length === SPECIES_COUNT ? '<p class="victory">Pokédex complete! You caught every species in this roster.</p>' : ''}
@@ -226,7 +231,7 @@ function renderPanel(): void {
     dialogElement.innerHTML = `<h2>Pokémon Centre</h2><p>Heal your party, arrange six Pokémon, or sell one for money.</p>
       <div class="actions"><button data-action="heal">Heal party</button>${game.data.surf ? '' : '<button data-action="surf">Get water travel board</button>'}${game.data.balls === 0 ? '<button data-action="emergency-balls">Collect 3 basic balls</button>' : ''}</div>
       <h3>Party (${game.data.party.length}/6)</h3>
-      ${game.data.party.map((mon) => `<div class="row"><div>${monName(mon)} · Lv ${mon.level}<br><small>HP ${mon.hp}/${maxHp(mon)}</small></div><div class="actions">${evolutionButtons(mon)}<button data-action="store" data-uid="${mon.uid}">Store</button><button data-action="sell" data-uid="${mon.uid}">Sell</button></div></div>`).join('')}
+      ${game.data.party.map((mon) => `<div class="row"><div class="party-status">${monName(mon)} · Lv ${mon.level}<br><small>HP ${mon.hp}/${maxHp(mon)}</small>${experience(mon)}</div><div class="actions">${evolutionButtons(mon)}<button data-action="store" data-uid="${mon.uid}">Store</button><button data-action="sell" data-uid="${mon.uid}">Sell</button></div></div>`).join('')}
       <h3>Storage (${game.data.storage.length})</h3>
       ${game.data.storage.slice(storagePage * 30, storagePage * 30 + 30).map((mon) => `<div class="row"><div>${monName(mon)} · Lv ${mon.level}</div><div class="actions">${evolutionButtons(mon)}<button data-action="withdraw" data-uid="${mon.uid}">Add to party</button><button data-action="sell" data-uid="${mon.uid}">Sell</button></div></div>`).join('') || '<p class="muted">No stored Pokémon.</p>'}
       <div class="actions"><button data-action="storage-prev" ${storagePage === 0 ? 'disabled' : ''}>Previous</button><span>Page ${storagePage + 1}/${pageCount}</span><button data-action="storage-next" ${storagePage + 1 >= pageCount ? 'disabled' : ''}>Next</button></div>${close}`;
