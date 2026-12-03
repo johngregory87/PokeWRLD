@@ -77,6 +77,17 @@ body.large-text #position, body.large-text #tracking, body.large-text .hint, bod
 .starter-actions { position: sticky; bottom: -22px; display: flex; gap: 8px; flex-wrap: wrap; padding: 12px 0; background: #1b3027; }
 .starter-actions button:first-child { background: #f6d68a; }
 .starter-actions button:disabled { opacity: .55; cursor: default; }
+.trade-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
+.trade-card { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 13px; border: 1px solid #ffffff40; border-radius: 12px; background: #294a3d; text-align: center; }
+.trade-role { color: #ffe3a2; font-weight: 800; }
+.trade-art { display: grid; place-items: center; width: min(100%, 160px); height: 145px; margin: 6px 0; }
+.trade-art .portrait { width: 100%; max-height: 100%; }
+.trade-card strong { font-size: 20px; overflow-wrap: anywhere; }
+.trade-card .trade-count { margin: 7px 0 3px !important; font-weight: 800; }
+.trade-owned { color: #a9efa7; }
+.trade-missing { color: #f4c29b; }
+.trade-card small { opacity: .8; }
+.trade-note { margin: 6px 0 12px !important; }
 .portrait { width: 100%; height: auto; }
 .sprite-loading { display: block; aspect-ratio: 200 / 170; background: radial-gradient(circle at center, #d8e6d433 0 19%, #d8e6d411 20% 34%, transparent 35%); }
 .dex-preview { display: flex; align-items: center; gap: 14px; padding: 8px 12px; margin-bottom: 10px; background: #294a3d; border-radius: 10px; }
@@ -127,5 +138,10 @@ button:hover { background: #fff3bf; }
   .starter-option strong { font-size: 12px; }
   .starter-option small { font-size: 11px; }
   .starter-actions { bottom: -13px; }
+  .trade-grid { gap: 7px; }
+  .trade-card { padding: 8px 5px; }
+  .trade-art { height: 105px; }
+  .trade-card strong { font-size: 15px; }
+  .trade-card small { font-size: 11px; }
 }
 @media (prefers-reduced-motion: reduce) { .encounter-spiral svg, .encounter-portrait.reveal .portrait, .shiny-reveal .encounter-portrait::before, .shiny-reveal .encounter-portrait::after { animation: none; } }

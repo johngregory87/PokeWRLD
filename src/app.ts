@@ -276,6 +276,18 @@ function tradeOffer(building: Building): { request: number; offer: number; key: 
   return { request, offer, key: `${building.x},${building.z}` };
 }
 
+function ownedPokemon(speciesId: number): { party: number; storage: number; shiny: number; total: number } {
+  const party = game.data.party.filter((mon) => mon.speciesId === speciesId);
+  const storage = game.data.storage.filter((mon) => mon.speciesId === speciesId);
+  return { party: party.length, storage: storage.length, shiny: [...party, ...storage].filter((mon) => mon.shiny).length, total: party.length + storage.length };
+}
+
+function tradeCard(speciesId: number, heading: string): string {
+  const entry = species(speciesId);
+  const owned = ownedPokemon(speciesId);
+  return `<div class="trade-card"><span class="trade-role">${heading}</span><div class="trade-art">${portrait(speciesId)}</div><strong>${displayName(entry.name)}</strong><p class="trade-count ${owned.total ? 'trade-owned' : 'trade-missing'}">You own ${owned.total}</p><small>${owned.party} in party · ${owned.storage} in storage${owned.shiny ? ` · ✦ ${owned.shiny} shiny` : ''}</small></div>`;
+}
+
 function renderPanel(): void {
   if (game.battle) { renderBattle(); return; }
   overlayElement.classList.remove('encounter-spiral-active');
@@ -337,8 +349,12 @@ function renderPanel(): void {
   } else if (panel === 'house' && activeBuilding) {
     const trade = tradeOffer(activeBuilding);
     const traded = game.data.trades.includes(trade.key);
+    const missing = [trade.request, trade.offer].filter((id) => !hasSpriteCode(id));
+    if (missing.length) void loadSpriteCode(missing).then(() => { if (panel === 'house' && activeBuilding && tradeOffer(activeBuilding).key === trade.key) renderPanel(); });
+    const requested = ownedPokemon(trade.request);
     dialogElement.innerHTML = `<h2>Local trainer</h2><p>${traded ? 'Thanks for the trade!' : `I'll trade my ${displayName(species(trade.offer).name)} for your ${displayName(species(trade.request).name)}.`}</p>
-      ${traded ? '' : `<button data-action="trade">Trade Pokémon</button>`} ${close}`;
+      <div class="trade-grid">${tradeCard(trade.request, 'They want')}${tradeCard(trade.offer, 'They offer')}</div>
+      ${traded ? '<p class="trade-note">You have already made this trade.</p>' : `<p class="trade-note">${requested.total ? 'You have the Pokémon this trainer wants.' : `Catch or trade for ${displayName(species(trade.request).name)} first.`}</p><button data-action="trade" ${requested.total ? '' : 'disabled'}>Trade Pokémon</button>`} ${close}`;
   }
 }
 
