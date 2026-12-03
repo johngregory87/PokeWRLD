@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { CharacterFactory, type CharacterRig } from './characters';
 import type { Building } from './world';
 
+export type InteriorInteraction = 'shop' | 'nurse' | 'pc' | 'house' | null;
+
 /** A compact, deterministic room. Only the active building has a 3D interior. */
 export class InteriorScene {
   readonly group = new THREE.Group();
@@ -61,7 +63,7 @@ export class InteriorScene {
         for (let y = 0.45; y < 1.6; y += 0.43) this.box(x, y, -1.94, 0.52, 0.26, 0.08, y < 1 ? 0x597d70 : 0xb96d57);
       }
     }
-    const outfit = Math.abs((building.x * 17 + building.z * 31) | 0) % 6 + 1;
+    const outfit = kind === 'centre' ? 1 : kind === 'shop' ? 4 : Math.abs((building.x * 17 + building.z * 31) | 0) % 6 + 1;
     this.resident = characters.create(outfit, false);
     this.resident.root.position.set(kind === 'house' ? 1.5 : kind === 'centre' ? 0 : 1.65, 0, kind === 'house' ? -1.5 : -2.75);
     this.resident.root.rotation.y = 0;
@@ -81,9 +83,20 @@ export class InteriorScene {
   canWalk(x: number, z: number): boolean {
     if (Math.abs(x) > 4.45 || z < -3.4 || z > 3.65) return false;
     if (this.building.kind === 'centre' && Math.abs(x) < 2.85 && z > -2.25 && z < -0.92) return false;
+    if (this.building.kind === 'centre' && x > 2.85 && x < 4.25 && z > -3.25 && z < -2.05) return false;
     if (this.building.kind === 'shop' && x > -0.45 && x < 3.65 && z > -2.3 && z < -0.92) return false;
     if (this.building.kind === 'house' && x < -1.3 && z > -2.35 && z < -0.35) return false;
     return true;
+  }
+
+  interactionAt(x: number, z: number): InteriorInteraction {
+    if (this.building.kind === 'centre') {
+      if (x > 2.65 && z < -1.15 && z > -3.2) return 'pc';
+      if (Math.abs(x) < 2.65 && z < -0.1 && z > -1.15) return 'nurse';
+    } else if (this.building.kind === 'shop') {
+      if (x > -0.35 && x < 3.6 && z < -0.1 && z > -1.2) return 'shop';
+    } else if (Math.hypot(x - 1.5, z + 1.5) < 1.45) return 'house';
+    return null;
   }
 
   dispose(): void {

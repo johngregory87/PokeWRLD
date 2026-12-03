@@ -15,6 +15,7 @@ body.high-contrast button { background: #fff; color: #06170e; border-color: #fff
 body.large-text #hud, body.large-text #dialog, body.large-text #toolbar { font-size: 18px; }
 body.large-text #position, body.large-text #tracking, body.large-text .hint, body.large-text #toolbar label, body.large-text .row small { font-size: 15px; }
 #message { color: #ffdb82; min-height: 1em; opacity: 1; }
+#interaction-hint { color: #f6db8e; font-weight: 700; opacity: 1; }
 #toolbar { right: 16px; bottom: 16px; padding: 10px; }
 #toolbar summary { cursor: pointer; font-weight: 700; }
 .toolbar-content { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
@@ -89,7 +90,7 @@ button:hover { background: #fff3bf; }
 }
 @media (max-width: 600px) {
   #hud { top: 8px; left: 8px; max-width: calc(100vw - 16px); padding: 9px 11px; font-size: 13px; }
-  #hud .hint:not(#message), #position { display: none; }
+  #hud .hint:not(#message):not(#interaction-hint), #position { display: none; }
   #menu { top: 112px; left: 8px; right: auto; }
   #menu button { padding: 6px 8px; font-size: 13px; }
   #toolbar { bottom: 135px; }

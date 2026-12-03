@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CHUNK_SIZE, type Building, type Tile, World } from './world';
 import { roofTexture, signTexture, terrainAtlas, terrainUvs, wallTexture } from './procedural-textures';
 import { CharacterFactory, type CharacterRig } from './characters';
-import { InteriorScene } from './interior';
+import { InteriorScene, type InteriorInteraction } from './interior';
 
 interface NpcActor { rig: CharacterRig; x: number; z: number; phase: number }
 
@@ -171,6 +171,7 @@ export class WorldView {
   }
 
   canWalkInside(x: number, z: number): boolean { return this.interior?.canWalk(x, z) ?? false; }
+  interiorInteractionAt(x: number, z: number): InteriorInteraction { return this.interior?.interactionAt(x, z) ?? null; }
 
   updateInterior(x: number, z: number, dt: number): void {
     if (!this.interior) return;

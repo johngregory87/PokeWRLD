@@ -14,11 +14,13 @@ const positionElement = document.querySelector<HTMLDivElement>('#position')!;
 const progressElement = document.querySelector<HTMLDivElement>('#progress')!;
 const trackingElement = document.querySelector<HTMLDivElement>('#tracking')!;
 const messageElement = document.querySelector<HTMLDivElement>('#message')!;
+const interactionHintElement = document.querySelector<HTMLDivElement>('#interaction-hint')!;
+const touchInteractButton = document.querySelector<HTMLButtonElement>('#touch-interact')!;
 const overlayElement = document.querySelector<HTMLDivElement>('#overlay')!;
 const dialogElement = document.querySelector<HTMLDivElement>('#dialog')!;
 const keys = new Set<string>();
 
-type Panel = 'starter' | 'party' | 'dex' | 'centre' | 'shop' | 'house' | 'settings' | null;
+type Panel = 'starter' | 'party' | 'dex' | 'centre' | 'pc' | 'shop' | 'house' | 'settings' | null;
 interface StarterOffer { seed: string; speciesId: number; rerollsLeft: number; replaceGame: boolean }
 interface UiSettings { largeText: boolean; highContrast: boolean; reducedMotion: boolean; zoom: number }
 const SETTINGS_KEY = 'pokewrld.settings.v1';
@@ -293,10 +295,13 @@ function renderPanel(): void {
     dialogElement.querySelector<HTMLInputElement>('#dex-search')!.value = dexQuery;
     renderDexList();
   } else if (panel === 'centre') {
+    dialogElement.innerHTML = `<h2>Pokémon Centre · Nurse</h2><p>Welcome! I can heal your party.</p>
+      <div class="actions"><button data-action="heal">Heal party</button>${game.data.balls === 0 ? '<button data-action="emergency-balls">Collect 3 basic balls</button>' : ''}</div>
+      <p class="muted">Use the PC on the right to arrange your party, access storage, or sell Pokémon.</p>${close}`;
+  } else if (panel === 'pc') {
     const pageCount = Math.max(1, Math.ceil(game.data.storage.length / 30));
     storagePage = Math.min(storagePage, pageCount - 1);
-    dialogElement.innerHTML = `<h2>Pokémon Centre</h2><p>Heal your party, arrange six Pokémon, or sell one for money.</p>
-      <div class="actions"><button data-action="heal">Heal party</button>${game.data.balls === 0 ? '<button data-action="emergency-balls">Collect 3 basic balls</button>' : ''}</div>
+    dialogElement.innerHTML = `<h2>Pokémon Centre · PC</h2><p>Arrange your party, access storage, or sell Pokémon.</p>
       <h3>Party (${game.data.party.length}/6)</h3>
       ${game.data.party.map((mon) => `<div class="row"><div class="party-status">${monName(mon)} · Lv ${mon.level}<br><small>HP ${mon.hp}/${maxHp(mon)}</small>${experience(mon)}</div><div class="actions">${evolutionButtons(mon)}<button data-action="store" data-uid="${mon.uid}">Store</button><button data-action="sell" data-uid="${mon.uid}">Sell</button></div></div>`).join('')}
       <h3>Storage (${game.data.storage.length})</h3>
@@ -317,7 +322,7 @@ function renderPanel(): void {
       <div class="row"><span>High contrast interface</span><button data-action="high-contrast">${settings.highContrast ? 'On' : 'Off'}</button></div>
       <div class="row"><span>Reduced camera motion</span><button data-action="reduced-motion">${settings.reducedMotion ? 'On' : 'Off'}</button></div>
       <div class="row"><span>Camera zoom</span><div class="actions"><button data-action="zoom-out">−</button><strong>${settings.zoom}</strong><button data-action="zoom-in">+</button></div></div>
-      <p class="muted">Move with WASD or arrow keys. Hold Shift to run. Walk into any building door to enter. Press E or tap Talk inside for services or a trade. Walk south through the doorway to leave. Esc closes a panel.</p>${close}`;
+      <p class="muted">Move with WASD or arrow keys. Hold Shift to run. Walk into a building door, then approach the shopkeeper or Centre nurse and press E or tap Talk. Use the Centre PC for storage and sales. Walk south through the doorway to leave. Esc closes a panel.</p>${close}`;
   } else if (panel === 'house' && activeBuilding) {
     const trade = tradeOffer(activeBuilding);
     const traded = game.data.trades.includes(trade.key);
@@ -345,19 +350,20 @@ function interact(): void {
   if (game.data.inside) {
     const inside = game.data.inside;
     const building = world.buildingAt(inside.x, inside.z);
-    if (building) {
+    const interaction = view.interiorInteractionAt(inside.px, inside.pz);
+    if (building && interaction) {
       activeBuilding = building;
-      panel = building.kind;
+      panel = interaction === 'nurse' ? 'centre' : interaction;
       renderPanel();
-    }
+    } else showMessage(building?.kind === 'centre' ? 'Walk up to the nurse or the PC.' : building?.kind === 'shop' ? 'Walk up to the shopkeeper at the counter.' : 'Walk up to the resident to talk.');
     return;
   }
   const building = nearbyBuilding();
-  if (building) {
+  if (building?.kind === 'house') {
     activeBuilding = building;
-    panel = building.kind === 'centre' ? 'centre' : building.kind === 'shop' ? 'shop' : 'house';
+    panel = 'house';
     renderPanel();
-  } else showMessage('There is no one to talk to here.');
+  } else showMessage(building ? 'Go inside and walk up to the counter.' : 'There is no one to talk to here.');
 }
 
 function fish(): void {
@@ -588,7 +594,7 @@ for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>('[d
   button.addEventListener('pointercancel', release);
   button.addEventListener('lostpointercapture', release);
 }
-document.querySelector<HTMLButtonElement>('#touch-interact')!.addEventListener('click', interact);
+touchInteractButton.addEventListener('click', interact);
 
 function frame(now: number): void {
   const dt = Math.min((now - lastTime) / 1000, 0.05);
@@ -626,9 +632,7 @@ function frame(now: number): void {
       if (door) {
         game.data.inside = { x: door.x, z: door.z, px: 0, pz: 2.7 };
         view.enterBuilding(door);
-        activeBuilding = door;
-        panel = door.kind;
-        renderPanel();
+        showMessage(door.kind === 'centre' ? 'Visit the nurse to heal or use the PC on the right.' : door.kind === 'shop' ? 'Walk up to the shopkeeper at the counter.' : 'Walk up to the resident to talk.');
         encounterDistance = 0;
         save();
       } else if (canMoveTo(game.data.x, nz)) game.data.z = nz;
@@ -651,9 +655,15 @@ function frame(now: number): void {
     view.updateInterior(inside.px, inside.pz, dt);
     const kind = world.buildingAt(inside.x, inside.z)?.kind;
     placeElement.textContent = kind === 'centre' ? 'Pokémon Centre · inside' : kind === 'shop' ? 'Poké Mart · inside' : 'House · inside';
+    const interaction = view.interiorInteractionAt(inside.px, inside.pz);
+    const label = interaction === 'nurse' ? 'Nurse' : interaction === 'pc' ? 'PC' : interaction === 'shop' ? 'Shopkeeper' : interaction === 'house' ? 'Resident' : '';
+    interactionHintElement.textContent = label ? `Press E or tap Talk · ${label}` : '';
+    touchInteractButton.textContent = interaction === 'pc' ? 'Use PC' : interaction === 'nurse' ? 'Talk to nurse' : interaction === 'shop' ? 'Shop' : 'Talk';
   } else {
     view.update(game.data.x, game.data.z, dt);
     placeElement.textContent = tile.settlement ? `${tile.settlement.name} · ${tile.settlement.kind}` : tile.kind === 'grass' ? `Tall grass · ${tile.biome}` : tile.kind === 'water' ? `Rafting · ${tile.biome}` : tile.biome[0].toUpperCase() + tile.biome.slice(1);
+    interactionHintElement.textContent = '';
+    touchInteractButton.textContent = 'Talk / Enter';
   }
   positionElement.textContent = `X ${Math.floor(game.data.x)} · Z ${Math.floor(game.data.z)} · Seed ${game.data.seed}`;
   progressElement.textContent = `Pokédex ${game.data.caught.length}/${SPECIES_COUNT} · ₽${game.data.money} · ${game.data.balls} balls`;
