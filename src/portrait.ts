@@ -119,6 +119,7 @@ export function portrait(id: number, className = 'portrait'): string {
     const image = colours.map(([colour, path]) => `<path fill="${colour}" d="${path}"/>`).join('');
     return `<svg class="${className}" viewBox="${x} ${y} ${width} ${height}" role="img" aria-label="Pixel sprite of ${displayName(species(id).name)}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">${image}</svg>`;
   }
+  if (id <= 1025) return `<span class="${className} sprite-loading" role="img" aria-label="Loading sprite of ${displayName(species(id).name)}"></span>`;
   let image = cache.get(id);
   if (!image) { image = draw(id); cache.set(id, image); }
   return `<svg class="${className}" viewBox="0 0 200 170" role="img" aria-label="Code-drawn interpretation of ${displayName(species(id).name)}" xmlns="http://www.w3.org/2000/svg">${image}</svg>`;

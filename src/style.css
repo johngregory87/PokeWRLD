@@ -44,6 +44,7 @@ body.large-text #position, body.large-text #tracking, body.large-text .hint, bod
 .starter-card strong { display: block; color: #ffe3a2; font-size: 22px; }
 .starter-card small { display: block; margin-top: 6px; opacity: .8; }
 .portrait { width: 100%; height: auto; }
+.sprite-loading { display: block; aspect-ratio: 200 / 170; background: radial-gradient(circle at center, #d8e6d433 0 19%, #d8e6d411 20% 34%, transparent 35%); }
 .dex-preview { display: flex; align-items: center; gap: 14px; padding: 8px 12px; margin-bottom: 10px; background: #294a3d; border-radius: 10px; }
 .dex-feature-art { flex: 0 0 118px; }
 .dex-preview strong { color: #ffe3a2; }
