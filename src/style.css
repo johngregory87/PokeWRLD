@@ -65,6 +65,18 @@ body.large-text #position, body.large-text #tracking, body.large-text .hint, bod
 .starter-card .portrait { width: 140px; max-width: 42%; flex: none; }
 .starter-card strong { display: block; color: #ffe3a2; font-size: 22px; }
 .starter-card small { display: block; margin-top: 6px; opacity: .8; }
+.starter-card p { margin: 0; }
+.starter-generation-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 16px 0; }
+.starter-generation-tabs button { padding: 9px 4px; }
+.starter-generation-tabs button[aria-pressed="true"], .starter-option[aria-pressed="true"] { background: #f6d68a; border-color: #ffedaf; box-shadow: 0 0 0 2px #f6d68a55; }
+.starter-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+.starter-option { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 9px 5px; background: #d8e9d1; }
+.starter-option-art { display: block; width: min(100%, 108px); height: 92px; object-fit: contain; }
+.starter-option strong { margin-top: 4px; font-size: 14px; overflow-wrap: anywhere; }
+.starter-option small { font-size: 12px; opacity: .75; }
+.starter-actions { position: sticky; bottom: -22px; display: flex; gap: 8px; flex-wrap: wrap; padding: 12px 0; background: #1b3027; }
+.starter-actions button:first-child { background: #f6d68a; }
+.starter-actions button:disabled { opacity: .55; cursor: default; }
 .portrait { width: 100%; height: auto; }
 .sprite-loading { display: block; aspect-ratio: 200 / 170; background: radial-gradient(circle at center, #d8e6d433 0 19%, #d8e6d411 20% 34%, transparent 35%); }
 .dex-preview { display: flex; align-items: center; gap: 14px; padding: 8px 12px; margin-bottom: 10px; background: #294a3d; border-radius: 10px; }
@@ -108,5 +120,12 @@ button:hover { background: #fff3bf; }
   .dex-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dex-feature-art { flex-basis: 94px; }
   .brand span { display: none; }
+  .starter-generation-tabs { gap: 4px; }
+  .starter-generation-tabs button { font-size: 12px; padding: 7px 2px; }
+  .starter-options { gap: 5px; }
+  .starter-option-art { height: 74px; }
+  .starter-option strong { font-size: 12px; }
+  .starter-option small { font-size: 11px; }
+  .starter-actions { bottom: -13px; }
 }
 @media (prefers-reduced-motion: reduce) { .encounter-spiral svg, .encounter-portrait.reveal .portrait, .shiny-reveal .encounter-portrait::before, .shiny-reveal .encounter-portrait::after { animation: none; } }

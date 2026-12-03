@@ -1,6 +1,6 @@
 import './style.css';
 import { Game, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type Battle, type Pokemon, type SaveData } from './game';
-import { dexNumber, displayName, encounterPool, minimumWildLevel, randomStarter, rarityOf, ROSTER_VERSION, SPECIES, SPECIES_COUNT, species, STARTER_IDS } from './species';
+import { dexNumber, displayName, encounterPool, minimumWildLevel, rarityOf, ROSTER_VERSION, SPECIES, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { World, type Building } from './world';
 import { WorldView } from './view';
 import { hasSpriteCode, loadSpriteCode, portrait } from './portrait';
@@ -21,7 +21,7 @@ const dialogElement = document.querySelector<HTMLDivElement>('#dialog')!;
 const keys = new Set<string>();
 
 type Panel = 'starter' | 'party' | 'dex' | 'centre' | 'pc' | 'shop' | 'house' | 'settings' | null;
-interface StarterOffer { seed: string; speciesId: number; shiny: boolean; rerollsLeft: number; replaceGame: boolean }
+interface StarterOffer { seed: string; speciesId: number | null; generation: number; shiny: boolean; replaceGame: boolean }
 interface UiSettings { largeText: boolean; highContrast: boolean; reducedMotion: boolean; zoom: number }
 const SETTINGS_KEY = 'pokewrld.settings.v1';
 let panel: Panel = null;
@@ -111,7 +111,7 @@ function load(): Game | null {
 const loadedGame = load();
 let game = loadedGame ?? Game.fresh(randomSeed());
 if (!loadedGame) {
-  starterOffer = { seed: game.data.seed, speciesId: game.data.party[0].speciesId, shiny: Math.random() < 1 / SHINY_ODDS, rerollsLeft: 1, replaceGame: false };
+  starterOffer = { seed: game.data.seed, speciesId: null, generation: 1, shiny: Math.random() < 1 / SHINY_ODDS, replaceGame: false };
   panel = 'starter';
 }
 let world = new World(game.data.seed);
@@ -283,13 +283,17 @@ function renderPanel(): void {
   overlayElement.hidden = false;
   const close = '<button data-action="close">Close (Esc)</button>';
   if (panel === 'starter' && starterOffer) {
-    const offered = species(starterOffer.speciesId);
-    const generation = Math.floor(STARTER_IDS.indexOf(starterOffer.speciesId as typeof STARTER_IDS[number]) / 3) + 1;
-    if (!hasSpriteCode(offered.id, starterOffer.shiny)) void loadSpriteCode([offered.id], starterOffer.shiny).then(() => { if (panel === 'starter' && starterOffer?.speciesId === offered.id) renderPanel(); });
-    dialogElement.innerHTML = `<h2>Professor Oak</h2><p>Welcome to your new world! I have a surprise starter Pokémon for you.</p>
-      <div class="starter-card">${portrait(offered.id, 'portrait', starterOffer.shiny)}<div><strong>${starterOffer.shiny ? '✦ Shiny ' : ''}${displayName(offered.name)}</strong><small>Generation ${generation} · ${offered.types.map(displayName).join(' / ')} · Lv 5</small></div></div>
-      <p>${starterOffer.rerollsLeft ? 'You can ask for one different starter. The next offer is final.' : 'This is your final offer.'}</p>
-      <div class="actions"><button data-action="accept-starter">Choose ${starterOffer.shiny ? 'Shiny ' : ''}${displayName(offered.name)}</button>${starterOffer.rerollsLeft ? '<button data-action="reroll-starter">Reroll once</button>' : ''}${starterOffer.replaceGame ? '<button data-action="cancel-starter">Keep current game</button>' : ''}</div>`;
+    const choices = STARTER_IDS.slice((starterOffer.generation - 1) * 3, starterOffer.generation * 3).map(species);
+    const selected = starterOffer.speciesId ? species(starterOffer.speciesId) : null;
+    const missing = choices.filter((entry) => !hasSpriteCode(entry.id)).map((entry) => entry.id);
+    if (missing.length) void loadSpriteCode(missing).then(() => { if (panel === 'starter') renderPanel(); });
+    if (selected && !hasSpriteCode(selected.id, starterOffer.shiny)) void loadSpriteCode([selected.id], starterOffer.shiny).then(() => { if (panel === 'starter' && starterOffer?.speciesId === selected.id) renderPanel(); });
+    dialogElement.innerHTML = `<h2>Professor Oak</h2><p>Choose your first Pokémon. Pick a generation, then choose one of its three starters.</p>
+      <div class="starter-generation-tabs" role="group" aria-label="Choose a Pokémon generation">${Array.from({ length: STARTER_IDS.length / 3 }, (_, i) => `<button data-action="starter-generation" data-generation="${i + 1}" aria-pressed="${starterOffer!.generation === i + 1}">Gen ${i + 1}</button>`).join('')}</div>
+      <h3>Generation ${starterOffer.generation}${starterOffer.generation === 10 ? ' · Preview' : ''}</h3>
+      <div class="starter-options">${choices.map((entry) => `<button class="starter-option" data-action="select-starter" data-species="${entry.id}" aria-pressed="${starterOffer!.speciesId === entry.id}">${portrait(entry.id, 'starter-option-art')}<strong>${displayName(entry.name)}</strong><small>${entry.types.map(displayName).join(' / ')}</small></button>`).join('')}</div>
+      <div class="starter-card">${selected ? `${portrait(selected.id, 'portrait', starterOffer.shiny)}<div><strong>${starterOffer.shiny ? '✦ Shiny ' : ''}${displayName(selected.name)}</strong><small>Generation ${starterOffer.generation} · ${selected.types.map(displayName).join(' / ')} · Lv 5</small></div>` : '<p>Select a starter to see it here.</p>'}</div>
+      <div class="starter-actions"><button data-action="accept-starter" ${selected ? '' : 'disabled'}>${selected ? `Start with ${starterOffer.shiny ? 'Shiny ' : ''}${displayName(selected.name)}` : 'Choose a starter'}</button>${starterOffer.replaceGame ? '<button data-action="cancel-starter">Keep current game</button>' : ''}</div>`;
   } else if (panel === 'party') {
     dialogElement.innerHTML = `<h2>Your party</h2><p>Money: ₽${game.data.money} · Balls: ${game.data.balls} · Potions: ${game.data.potions} · Evolution Items: ${game.data.stones} · Link Cables: ${game.data.linkCables} · ${game.data.rod ? 'Fishing rod owned' : 'No fishing rod'}</p>
       ${game.data.party.map((mon) => `<div class="row"><div class="party-status"><strong>${monName(mon)} · Lv ${mon.level}</strong><br><small>HP ${mon.hp}/${maxHp(mon)} · ${species(mon.speciesId).types.join(' / ')}${mon.status ? ` · ${displayName(mon.status)}` : ''}</small>${health(mon)}${experience(mon)}<small>${game.movesFor(mon).map((entry) => `${displayName(entry.name)} ${game.ppFor(mon, entry)}/${entry.pp}`).join(' · ')}</small></div><div class="actions">${evolutionButtons(mon, true)}</div></div>`).join('')}
@@ -414,13 +418,20 @@ dialogElement.addEventListener('click', (event) => {
   if (!target) return;
   const action = target.dataset.action;
   if (panel === 'starter' && starterOffer) {
-    if (action === 'reroll-starter' && starterOffer.rerollsLeft > 0) {
-      starterOffer.speciesId = randomStarter(starterOffer.speciesId);
-      starterOffer.shiny = Math.random() < 1 / SHINY_ODDS;
-      starterOffer.rerollsLeft--;
+    if (action === 'starter-generation') {
+      const generation = Number(target.dataset.generation);
+      if (!Number.isInteger(generation) || generation < 1 || generation > STARTER_IDS.length / 3) return;
+      starterOffer.generation = generation;
+      starterOffer.speciesId = null;
+      renderPanel();
+    } else if (action === 'select-starter') {
+      const speciesId = Number(target.dataset.species);
+      if (!STARTER_IDS.slice((starterOffer.generation - 1) * 3, starterOffer.generation * 3).includes(speciesId as typeof STARTER_IDS[number])) return;
+      starterOffer.speciesId = speciesId;
       renderPanel();
     } else if (action === 'cancel-starter' && starterOffer.replaceGame) closePanel();
     else if (action === 'accept-starter') {
+      if (!starterOffer.speciesId) return;
       const { seed, speciesId, shiny } = starterOffer;
       const chosenName = `${shiny ? 'Shiny ' : ''}${displayName(species(speciesId).name)}`;
       view.dispose();
@@ -574,7 +585,7 @@ importFile.addEventListener('change', async () => {
 });
 document.querySelector<HTMLButtonElement>('#new-world')!.addEventListener('click', () => {
   const seed = seedElement.value.trim() || randomSeed();
-  starterOffer = { seed, speciesId: randomStarter(), shiny: Math.random() < 1 / SHINY_ODDS, rerollsLeft: 1, replaceGame: true };
+  starterOffer = { seed, speciesId: null, generation: 1, shiny: Math.random() < 1 / SHINY_ODDS, replaceGame: true };
   panel = 'starter';
   renderPanel();
 });

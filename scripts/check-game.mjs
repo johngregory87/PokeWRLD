@@ -14,6 +14,9 @@ try {
   assert.equal(STARTER_IDS.length, 30);
   assert.equal(new Set(STARTER_IDS).size, 30);
   assert.ok(STARTER_IDS.every((id) => species(id).evolvesFrom === null));
+  for (let generation = 0; generation < 10; generation++) {
+    assert.deepEqual(STARTER_IDS.slice(generation * 3, generation * 3 + 3).map((id) => species(id).types[0]), ['grass', 'fire', 'water'], `Generation ${generation + 1} starter group is incomplete`);
+  }
   assert.equal(randomStarter(), STARTER_IDS[0]);
   assert.equal(randomStarter(STARTER_IDS[0]), STARTER_IDS[1], 'Reroll repeated the same starter');
   assert.ok(SPECIES.every((entry) => entry.stats.length === 6 && entry.stats.every((stat) => stat > 0) && entry.weight > 0));
