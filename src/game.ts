@@ -7,6 +7,7 @@ export interface Pokemon {
   level: number;
   xp: number;
   hp: number;
+  shiny: boolean;
   pp?: Record<string, number>;
   status?: 'burn' | 'poison' | 'paralysis' | 'sleep' | 'freeze' | null;
   statusTurns?: number;
@@ -31,6 +32,8 @@ export interface SaveData {
   storage: Pokemon[];
   seen: number[];
   caught: number[];
+  shinySeen: number[];
+  shinyCaught: number[];
   trades: string[];
   trackedSpeciesId: number | null;
   trackedMisses: number;
@@ -63,6 +66,7 @@ export interface Battle {
 }
 
 export const RAFT_PRICE = 1000;
+export const SHINY_ODDS = 4096;
 export const ROD_PRICE = 300;
 export const TRACKER_PRICE = 750;
 export const FISHING_SPECIES_IDS = [129, 60, 118, 72, 194, 270] as const;
@@ -84,13 +88,13 @@ function stat(mon: Pokemon, index: number): number {
   return Math.floor((2 * species(mon.speciesId).stats[index] * mon.level) / 100) + 5;
 }
 
-export function makePokemon(speciesId: number, level: number): Pokemon {
-  const mon: Pokemon = { uid: crypto.randomUUID(), speciesId, level, xp: level ** 3, hp: 0, pp: {}, status: null, statusTurns: 0 };
+export function makePokemon(speciesId: number, level: number, shiny = false): Pokemon {
+  const mon: Pokemon = { uid: crypto.randomUUID(), speciesId, level, xp: level ** 3, hp: 0, shiny, pp: {}, status: null, statusTurns: 0 };
   mon.hp = maxHp(mon);
   return mon;
 }
 
-export function monName(mon: Pokemon): string { return displayName(species(mon.speciesId).name); }
+export function monName(mon: Pokemon): string { return `${mon.shiny ? 'Shiny ' : ''}${displayName(species(mon.speciesId).name)}`; }
 
 export function xpProgress(mon: Pokemon): { earned: number; needed: number; percent: number } {
   const base = mon.level ** 3;
@@ -105,9 +109,9 @@ export class Game {
 
   constructor(data: SaveData) { this.data = data; }
 
-  static fresh(seed: string, starterId = randomStarter()): Game {
+  static fresh(seed: string, starterId = randomStarter(), starterShiny = false): Game {
     if (!(STARTER_IDS as readonly number[]).includes(starterId)) throw new Error(`Invalid starter ${starterId}`);
-    return new Game({ version: 2, rosterVersion: ROSTER_VERSION, seed, x: 1.5, z: 1.5, money: 500, balls: 8, potions: 3, stones: 0, linkCables: 0, surf: false, rod: false, tracker: false, party: [makePokemon(starterId, 5)], storage: [], seen: [starterId], caught: [starterId], trades: [], trackedSpeciesId: null, trackedMisses: 0, trackedLocationIndex: 0 });
+    return new Game({ version: 2, rosterVersion: ROSTER_VERSION, seed, x: 1.5, z: 1.5, money: 500, balls: 8, potions: 3, stones: 0, linkCables: 0, surf: false, rod: false, tracker: false, party: [makePokemon(starterId, 5, starterShiny)], storage: [], seen: [starterId], caught: [starterId], shinySeen: starterShiny ? [starterId] : [], shinyCaught: starterShiny ? [starterId] : [], trades: [], trackedSpeciesId: null, trackedMisses: 0, trackedLocationIndex: 0 });
   }
 
   get lead(): Pokemon { return this.data.party.find((mon) => mon.hp > 0) ?? this.data.party[0]; }
@@ -443,8 +447,9 @@ export class Game {
     const highestLevel = Math.max(...this.data.party.map((mon) => mon.level));
     const lowestWildLevel = Math.max(1, highestLevel - 2, minimumWildLevel(chosen));
     const highestWildLevel = highestLevel + 2;
-    const wild = makePokemon(chosen.id, lowestWildLevel + Math.floor(Math.random() * (highestWildLevel - lowestWildLevel + 1)));
+    const wild = makePokemon(chosen.id, lowestWildLevel + Math.floor(Math.random() * (highestWildLevel - lowestWildLevel + 1)), Math.random() < 1 / SHINY_ODDS);
     if (!this.data.seen.includes(chosen.id)) this.data.seen.push(chosen.id);
+    if (wild.shiny && !this.data.shinySeen.includes(chosen.id)) this.data.shinySeen.push(chosen.id);
     this.battle = { wild, log: `A wild ${monName(wild)} appeared!`, dazedTurns: 0, guarded: false, playerStages: {}, wildStages: {}, playerConfusion: 0, wildConfusion: 0, playerSeeded: false, wildSeeded: false, playerProtected: false, wildProtected: false, playerCritBoost: false, wildCritBoost: false, playerAquaRing: false, wildAquaRing: false, playerWish: 0, wildWish: 0, lastPlayerDamage: 0, lastWildDamage: 0, lastPlayerDamageClass: null, lastWildDamageClass: null };
     if (this.data.tracker && this.data.trackedSpeciesId === chosen.id) {
       const previous = this.data.trackedLocationIndex;
@@ -499,6 +504,7 @@ export class Game {
       if (this.data.party.length < 6) this.data.party.push(wild);
       else this.data.storage.push(wild);
       if (!this.data.caught.includes(wild.speciesId)) this.data.caught.push(wild.speciesId);
+      if (wild.shiny && !this.data.shinyCaught.includes(wild.speciesId)) this.data.shinyCaught.push(wild.speciesId);
       if (this.data.trackedSpeciesId === wild.speciesId) {
         this.data.trackedSpeciesId = null;
         this.data.trackedLocationIndex = 0;
@@ -630,6 +636,10 @@ export class Game {
     mon.hp = oldHp === 0 ? 0 : Math.max(1, Math.round(oldHp / oldMax * maxHp(mon)));
     if (!this.data.caught.includes(targetId)) this.data.caught.push(targetId);
     if (!this.data.seen.includes(targetId)) this.data.seen.push(targetId);
+    if (mon.shiny) {
+      if (!this.data.shinySeen.includes(targetId)) this.data.shinySeen.push(targetId);
+      if (!this.data.shinyCaught.includes(targetId)) this.data.shinyCaught.push(targetId);
+    }
     return `${oldName} evolved into ${monName(mon)}!`;
   }
 

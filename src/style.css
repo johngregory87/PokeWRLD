@@ -33,8 +33,15 @@ body.large-text #position, body.large-text #tracking, body.large-text .hint, bod
 @keyframes encounter-spin { from { transform: rotate(-200deg) scale(.35); opacity: .5; } to { transform: rotate(190deg) scale(2.1); opacity: 1; } }
 .encounter-stage { display: grid; justify-items: center; align-content: center; gap: 8px; min-height: min(440px, 75dvh); padding: 18px; border-radius: 12px; background: radial-gradient(circle at 50% 60%, #779b72 0%, #3a604e 48%, #163329 100%); text-align: center; }
 .encounter-stage p { color: #ffe7aa; font-size: clamp(19px, 4vw, 28px); font-weight: 800; }
-.encounter-portrait { display: grid; place-items: center; width: min(290px, 70vw); height: min(270px, 50dvh); }
+.encounter-portrait { position: relative; display: grid; place-items: center; width: min(290px, 70vw); height: min(270px, 50dvh); }
 .encounter-portrait .portrait { width: 100%; max-height: 100%; }
+.shiny-reveal { background: radial-gradient(circle at 50% 58%, #dfc879 0%, #806c5f 37%, #27473f 76%, #132b28 100%); }
+.shiny-reveal .encounter-portrait::before, .shiny-reveal .encounter-portrait::after { content: '✦'; position: absolute; z-index: 1; color: #fff3a6; font-size: 38px; text-shadow: 0 0 13px #ffdc67; animation: shiny-spark 800ms ease-out both; }
+.shiny-reveal .encounter-portrait::before { top: 12%; left: 7%; }
+.shiny-reveal .encounter-portrait::after { right: 5%; bottom: 16%; animation-delay: 150ms; }
+.shiny-art { filter: drop-shadow(0 0 10px #ffe797); }
+.shiny-preview { filter: hue-rotate(130deg) saturate(1.4); }
+@keyframes shiny-spark { from { transform: scale(.2) rotate(-45deg); opacity: 0; } 45% { opacity: 1; } to { transform: scale(1.4) rotate(40deg); opacity: 0; } }
 .encounter-portrait.silhouette .portrait { filter: brightness(0) drop-shadow(0 0 12px #d7eed2); }
 .encounter-portrait.reveal .portrait { animation: encounter-reveal 750ms ease-out both; }
 @keyframes encounter-reveal { from { filter: brightness(0) drop-shadow(0 0 12px #d7eed2); } to { filter: brightness(1) drop-shadow(0 8px 10px #102b20a0); } }
@@ -102,4 +109,4 @@ button:hover { background: #fff3bf; }
   .dex-feature-art { flex-basis: 94px; }
   .brand span { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { .encounter-spiral svg, .encounter-portrait.reveal .portrait { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .encounter-spiral svg, .encounter-portrait.reveal .portrait, .shiny-reveal .encounter-portrait::before, .shiny-reveal .encounter-portrait::after { animation: none; } }

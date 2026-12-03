@@ -2,18 +2,24 @@ import { displayName, species } from './species';
 
 type SpriteCode = [number, number, Array<[string, string]>, number, number, number, number];
 const spriteLoaders = import.meta.glob<{ default: { start: number; sprites: SpriteCode[] } }>('./data/sprite-code/*.json');
+const shinyLoaders = import.meta.glob<{ default: { start: number; sprites: SpriteCode[] } }>('./data/sprite-code-shiny/*.json');
 const spritePages = new Map<number, Promise<void>>();
+const shinyPages = new Map<number, Promise<void>>();
 const sprites = new Map<number, SpriteCode>();
-export function hasSpriteCode(id: number): boolean { return id > 1025 || sprites.has(id); }
-export async function loadSpriteCode(ids: number[]): Promise<void> {
+const shinySprites = new Map<number, SpriteCode>();
+export function hasSpriteCode(id: number, shiny = false): boolean { return id > 1025 || (shiny ? shinySprites : sprites).has(id); }
+export async function loadSpriteCode(ids: number[], shiny = false): Promise<void> {
+  const pages = shiny ? shinyPages : spritePages;
+  const loaders = shiny ? shinyLoaders : spriteLoaders;
+  const collection = shiny ? shinySprites : sprites;
   await Promise.all([...new Set(ids.filter((id) => id <= 1025).map((id) => Math.floor((id - 1) / 48)))].map((page) => {
-    let task = spritePages.get(page);
+    let task = pages.get(page);
     if (!task) {
-      const filename = `./data/sprite-code/${String(page).padStart(2, '0')}.json`;
-      const loader = spriteLoaders[filename];
+      const filename = `./data/${shiny ? 'sprite-code-shiny' : 'sprite-code'}/${String(page).padStart(2, '0')}.json`;
+      const loader = loaders[filename];
       if (!loader) throw new Error(`Missing sprite code page ${page}`);
-      task = loader().then(({ default: data }) => { data.sprites.forEach((sprite, index) => sprites.set(data.start + index, sprite)); });
-      spritePages.set(page, task);
+      task = loader().then(({ default: data }) => { data.sprites.forEach((sprite, index) => collection.set(data.start + index, sprite)); });
+      pages.set(page, task);
     }
     return task;
   }));
@@ -112,15 +118,15 @@ function draw(id: number): string {
 }
 
 const cache = new Map<number, string>();
-export function portrait(id: number, className = 'portrait'): string {
-  const sprite = sprites.get(id);
+export function portrait(id: number, className = 'portrait', shiny = false): string {
+  const sprite = (shiny ? shinySprites : sprites).get(id);
   if (sprite) {
     const [, , colours, x, y, width, height] = sprite;
     const image = colours.map(([colour, path]) => `<path fill="${colour}" d="${path}"/>`).join('');
-    return `<svg class="${className}" viewBox="${x} ${y} ${width} ${height}" role="img" aria-label="Pixel sprite of ${displayName(species(id).name)}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">${image}</svg>`;
+    return `<svg class="${className}" viewBox="${x} ${y} ${width} ${height}" role="img" aria-label="${shiny ? 'Shiny ' : ''}pixel sprite of ${displayName(species(id).name)}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">${image}</svg>`;
   }
-  if (id <= 1025) return `<span class="${className} sprite-loading" role="img" aria-label="Loading sprite of ${displayName(species(id).name)}"></span>`;
+  if (id <= 1025) return `<span class="${className} sprite-loading" role="img" aria-label="Loading ${shiny ? 'shiny ' : ''}sprite of ${displayName(species(id).name)}"></span>`;
   let image = cache.get(id);
   if (!image) { image = draw(id); cache.set(id, image); }
-  return `<svg class="${className}" viewBox="0 0 200 170" role="img" aria-label="Code-drawn interpretation of ${displayName(species(id).name)}" xmlns="http://www.w3.org/2000/svg">${image}</svg>`;
+  return `<svg class="${className}${shiny ? ' shiny-preview' : ''}" viewBox="0 0 200 170" role="img" aria-label="${shiny ? 'Shiny ' : ''}code-drawn interpretation of ${displayName(species(id).name)}" xmlns="http://www.w3.org/2000/svg">${image}</svg>`;
 }

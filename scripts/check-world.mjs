@@ -18,6 +18,7 @@ assert.equal(SPECIES.at(-1).id, SPECIES_COUNT);
 assert.deepEqual(SPECIES.slice(-3).map((entry) => entry.name), ['browt', 'pombon', 'gecqua']);
 assert.ok(SPECIES.slice(-3).every((entry) => entry.provisional));
 const artPages = new Map();
+const shinyArtPages = new Map();
 
 const world = new World('validation-seed');
 const twin = new World('validation-seed');
@@ -54,6 +55,10 @@ for (const entry of SPECIES) {
     const art = data.sprites[entry.id - data.start];
     assert.ok(art && art[0] > 0 && art[1] > 0 && art[2].length > 0 && art[5] > 0 && art[6] > 0, `Missing converted sprite for ${entry.name}`);
     assert.ok(art[2].every(([colour, path]) => /^#[0-9a-f]{6}([0-9a-f]{2})?$/.test(colour) && /^[-M0-9 hvz]+$/.test(path)), `Invalid sprite code for ${entry.name}`);
+    if (!shinyArtPages.has(page)) shinyArtPages.set(page, JSON.parse(await readFile(`src/data/sprite-code-shiny/${String(page).padStart(2, '0')}.json`, 'utf8')));
+    const shinyArt = shinyArtPages.get(page).sprites[entry.id - data.start];
+    assert.ok(shinyArt && shinyArt[2].length > 0, `Missing shiny sprite for ${entry.name}`);
+    assert.ok(shinyArt[2].every(([colour, path]) => /^#[0-9a-f]{6}([0-9a-f]{2})?$/.test(colour) && /^[-M0-9 hvz]+$/.test(path)), `Invalid shiny sprite code for ${entry.name}`);
   }
   const [rx, rz] = homeRegion(entry.id);
   assert.ok(encounterPool(rx, rz, habitat(entry.id)).some((candidate) => candidate.id === entry.id), `Missing encounter route for ${entry.name}`);
