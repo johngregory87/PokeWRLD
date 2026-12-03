@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { CHUNK_SIZE, type Building, type Tile, World } from './world';
-import { roofTexture, signTexture, terrainAtlas, terrainUvs, wallTexture } from './procedural-textures';
+import { roofTexture, serviceBoardTexture, signTexture, terrainAtlas, terrainUvs, wallTexture } from './procedural-textures';
 import { CharacterFactory, type CharacterRig } from './characters';
 import { InteriorScene, type InteriorInteraction } from './interior';
 
@@ -78,6 +78,16 @@ export class WorldView {
     centre: new THREE.MeshBasicMaterial({ map: this.signTextures.centre, side: THREE.DoubleSide }),
     shop: new THREE.MeshBasicMaterial({ map: this.signTextures.shop, side: THREE.DoubleSide }),
   };
+  private readonly serviceBoardTextures = { centre: serviceBoardTexture('centre'), shop: serviceBoardTexture('shop') };
+  private readonly serviceBoardMaterials = {
+    centre: new THREE.MeshBasicMaterial({ map: this.serviceBoardTextures.centre, side: THREE.DoubleSide }),
+    shop: new THREE.MeshBasicMaterial({ map: this.serviceBoardTextures.shop, side: THREE.DoubleSide }),
+  };
+  private readonly serviceBoardGeometry = new THREE.PlaneGeometry(2.72, 1.05);
+  private readonly serviceBoardFrameGeometry = new THREE.BoxGeometry(2.9, 1.2, 0.12);
+  private readonly serviceBoardPostGeometry = new THREE.CylinderGeometry(0.095, 0.12, 1.4, 7);
+  private readonly serviceBoardFrameMaterial = new THREE.MeshLambertMaterial({ color: 0xead8ab });
+  private readonly serviceBoardPostMaterial = new THREE.MeshLambertMaterial({ color: 0x574b3e });
   private readonly world: World;
   private viewHeight = 23;
   private reducedMotion = false;
@@ -217,6 +227,19 @@ export class WorldView {
       const sign = new THREE.Mesh(this.signGeometry, this.signMaterials[building.kind]);
       sign.position.set(building.x + 0.5, height - 0.32, building.z + 2.09);
       group.add(sign);
+      const boardX = building.x + 0.5 + (building.kind === 'centre' ? 2.2 : -2.2);
+      const boardZ = building.z + 3.35;
+      const post = new THREE.Mesh(this.serviceBoardPostGeometry, this.serviceBoardPostMaterial);
+      post.position.set(boardX, 0.7, boardZ);
+      group.add(post);
+      const board = new THREE.Group();
+      board.position.set(boardX, 1.45, boardZ);
+      board.rotation.x = -0.45;
+      board.add(new THREE.Mesh(this.serviceBoardFrameGeometry, this.serviceBoardFrameMaterial));
+      const label = new THREE.Mesh(this.serviceBoardGeometry, this.serviceBoardMaterials[building.kind]);
+      label.position.z = 0.068;
+      board.add(label);
+      group.add(board);
     }
     if (building.kind === 'house') {
       const hash = Math.abs(Math.imul(building.x, 73856093) ^ Math.imul(building.z, 19349663));
@@ -414,6 +437,13 @@ export class WorldView {
     this.roofMap.dispose();
     Object.values(this.wallTextures).forEach((texture) => texture.dispose());
     Object.values(this.signTextures).forEach((texture) => texture.dispose());
+    Object.values(this.serviceBoardTextures).forEach((texture) => texture.dispose());
+    Object.values(this.serviceBoardMaterials).forEach((material) => material.dispose());
+    this.serviceBoardGeometry.dispose();
+    this.serviceBoardFrameGeometry.dispose();
+    this.serviceBoardPostGeometry.dispose();
+    this.serviceBoardFrameMaterial.dispose();
+    this.serviceBoardPostMaterial.dispose();
     this.waveMaterial.dispose();
     this.characters.dispose();
     this.renderer.domElement.remove();

@@ -78,6 +78,9 @@ for (let rz = -20; rz <= 20; rz++) {
       const buildings = world.buildings(settlement);
       assert.ok(buildings.some((entry) => entry.kind === 'centre'), `No Centre in ${settlement.name}`);
       assert.ok(buildings.some((entry) => entry.kind === 'shop'), `No shop in ${settlement.name}`);
+      for (let i = 0; i < buildings.length; i++) for (let j = i + 1; j < buildings.length; j++) {
+        assert.ok(Math.hypot(buildings[i].x - buildings[j].x, buildings[i].z - buildings[j].z) >= 8, `Buildings crowd each other in ${settlement.name}`);
+      }
       assert.equal(world.tile(settlement.x, settlement.z).kind, 'plaza', `Blocked settlement centre at ${settlement.x},${settlement.z}`);
       for (const building of buildings.filter((entry) => entry.kind !== 'house')) {
         const doorX = building.x + 0.5, doorZ = building.z + 2.3;

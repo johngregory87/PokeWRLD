@@ -123,7 +123,7 @@ export class World {
       const syllables = ['Ash', 'Brook', 'Cedar', 'Dawn', 'Elm', 'Fern', 'Gold', 'Harbor', 'Ivy', 'Juniper', 'Moss', 'Oak', 'Pine', 'River', 'Stone', 'Willow'];
       const a = syllables[Math.floor(this.hash(gx, gz, 83) * syllables.length)];
       const b = ['ford', 'vale', 'haven', 'wick', 'mere', 'field'][Math.floor(this.hash(gx, gz, 84) * 6)];
-      result = { x: gx === 0 ? 0 : gx * REGION_SIZE, z: gz === 0 ? 0 : gz * REGION_SIZE, kind, name: gx === 0 && gz === 0 ? 'Firstfield' : a + b, radius: kind === 'city' ? 20 : 13 };
+      result = { x: gx === 0 ? 0 : gx * REGION_SIZE, z: gz === 0 ? 0 : gz * REGION_SIZE, kind, name: gx === 0 && gz === 0 ? 'Firstfield' : a + b, radius: kind === 'city' ? 25 : 16 };
     }
     this.settlementCache.set(key, result);
     if (this.settlementCache.size > 512) this.settlementCache.delete(this.settlementCache.keys().next().value!);
@@ -142,7 +142,7 @@ export class World {
     const key = `${settlement.x},${settlement.z}`;
     const cached = this.buildingCache.get(key);
     if (cached) return cached;
-    const coordinates = settlement.kind === 'city' ? [-16, -10, -4, 4, 10, 16] : [-10, -5, 5, 10];
+    const coordinates = settlement.kind === 'city' ? [-20, -12, -4, 4, 12, 20] : [-13, -5, 5, 13];
     const serviceOffset = settlement.kind === 'city' ? 4 : 5;
     const buildings: Building[] = [];
     for (const dx of coordinates) {

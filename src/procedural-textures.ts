@@ -177,3 +177,23 @@ export function signTexture(kind: 'centre' | 'shop'): THREE.CanvasTexture {
   texture.colorSpace = THREE.SRGBColorSpace; texture.magFilter = THREE.NearestFilter;
   return texture;
 }
+
+export function serviceBoardTexture(kind: 'centre' | 'shop'): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 224;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = kind === 'centre' ? '#a93449' : '#226b94';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = '#fff1ca'; ctx.lineWidth = 15;
+  ctx.strokeRect(12, 12, 488, 200);
+  ctx.fillStyle = '#fff9e8';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = '900 72px system-ui, sans-serif';
+  ctx.fillText(kind === 'centre' ? 'POKÉMON' : 'POKÉ', 256, 80);
+  ctx.font = '900 86px system-ui, sans-serif';
+  ctx.fillText(kind === 'centre' ? 'CENTRE' : 'MART', 256, 158);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  return texture;
+}
