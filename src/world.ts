@@ -166,6 +166,18 @@ export class World {
     return this.buildings(settlement).find((b) => Math.abs(x - b.x) < b.width / 2 && Math.abs(z - b.z) < b.depth / 2) ?? null;
   }
 
+  serviceDoorAt(x: number, z: number, nextZ: number): Building | null {
+    if (nextZ >= z) return null;
+    const settlement = this.settlementAtGrid(Math.round(x / REGION_SIZE), Math.round(z / REGION_SIZE));
+    if (!settlement) return null;
+    return this.buildings(settlement).find((building) =>
+      building.kind !== 'house' &&
+      Math.abs(x - (building.x + 0.5)) <= 0.7 &&
+      z >= building.z + 2.25 && z <= building.z + 3.1 &&
+      nextZ <= building.z + 2.25
+    ) ?? null;
+  }
+
   isWaterEdge(x: number, z: number): boolean {
     const tx = Math.floor(x), tz = Math.floor(z);
     if (this.tile(tx, tz).kind === 'water') return false;

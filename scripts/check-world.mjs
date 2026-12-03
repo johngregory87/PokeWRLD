@@ -51,6 +51,14 @@ for (let rz = -20; rz <= 20; rz++) {
       assert.ok(buildings.some((entry) => entry.kind === 'centre'), `No Centre in ${settlement.name}`);
       assert.ok(buildings.some((entry) => entry.kind === 'shop'), `No shop in ${settlement.name}`);
       assert.equal(world.tile(settlement.x, settlement.z).kind, 'plaza', `Blocked settlement centre at ${settlement.x},${settlement.z}`);
+      for (const building of buildings.filter((entry) => entry.kind !== 'house')) {
+        const doorX = building.x + 0.5, doorZ = building.z + 2.3;
+        assert.deepEqual(world.serviceDoorAt(doorX, doorZ, doorZ - 0.1), building, `Door did not open ${building.kind} in ${settlement.name}`);
+        assert.equal(world.serviceDoorAt(doorX + 1, doorZ, doorZ - 0.1), null, `Side wall opened ${building.kind}`);
+        assert.equal(world.serviceDoorAt(doorX, doorZ, doorZ + 0.1), null, `Walking away opened ${building.kind}`);
+      }
+      const house = buildings.find((entry) => entry.kind === 'house');
+      if (house) assert.equal(world.serviceDoorAt(house.x + 0.5, house.z + 2.3, house.z + 2.2), null, 'House opened like a service');
       if (settlement.kind === 'city') assert.ok(buildings.length >= 12, `City ${settlement.name} has too few buildings`);
     }
   }

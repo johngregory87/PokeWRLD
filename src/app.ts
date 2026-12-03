@@ -32,6 +32,7 @@ let storagePage = 0;
 let messageTimer = 0;
 let autosaveTimer = 0;
 let encounterDistance = 0;
+let lastEnteredDoor: Building | null = null;
 let lastTime = performance.now();
 
 function randomSeed(): string { return Math.random().toString(36).slice(2, 10).toUpperCase(); }
@@ -250,7 +251,7 @@ function renderPanel(): void {
       <div class="row"><span>High contrast interface</span><button data-action="high-contrast">${settings.highContrast ? 'On' : 'Off'}</button></div>
       <div class="row"><span>Reduced camera motion</span><button data-action="reduced-motion">${settings.reducedMotion ? 'On' : 'Off'}</button></div>
       <div class="row"><span>Camera zoom</span><div class="actions"><button data-action="zoom-out">−</button><strong>${settings.zoom}</strong><button data-action="zoom-in">+</button></div></div>
-      <p class="muted">Move with WASD or arrow keys. Hold Shift to run. Press E near a building to interact. Esc closes a panel.</p>${close}`;
+      <p class="muted">Move with WASD or arrow keys. Hold Shift to run. Walk into shop and Centre doors to enter; press E near a house trainer to talk. Esc closes a panel.</p>${close}`;
   } else if (panel === 'house' && activeBuilding) {
     const trade = tradeOffer(activeBuilding);
     const traded = game.data.trades.includes(trade.key);
@@ -341,6 +342,7 @@ dialogElement.addEventListener('click', (event) => {
       panel = null;
       overlayElement.hidden = true;
       encounterDistance = 0;
+      lastEnteredDoor = null;
       save();
       showMessage(`Professor Oak gave you ${chosenName}!`);
     }
@@ -471,6 +473,7 @@ importFile.addEventListener('change', async () => {
     panel = null;
     overlayElement.hidden = true;
     encounterDistance = 0;
+    lastEnteredDoor = null;
     save();
     showMessage('Save imported.');
   } catch { showMessage('Could not read that save file.'); }
@@ -514,6 +517,7 @@ function frame(now: number): void {
   let mz = Number(keys.has('s') || keys.has('arrowdown')) - Number(keys.has('w') || keys.has('arrowup'));
   const oldX = game.data.x;
   const oldZ = game.data.z;
+  if (lastEnteredDoor && Math.hypot(game.data.x - (lastEnteredDoor.x + 0.5), game.data.z - (lastEnteredDoor.z + 2.25)) > 1.25) lastEnteredDoor = null;
   if (!game.battle && !panel && (mx || mz)) {
     const length = Math.hypot(mx, mz);
     mx /= length;
@@ -522,7 +526,15 @@ function frame(now: number): void {
     const nx = game.data.x + mx * speed * dt;
     const nz = game.data.z + mz * speed * dt;
     if (canMoveTo(nx, game.data.z)) game.data.x = nx;
-    if (canMoveTo(game.data.x, nz)) game.data.z = nz;
+    const door = world.serviceDoorAt(game.data.x, game.data.z, nz);
+    if (door) {
+      if (lastEnteredDoor?.x !== door.x || lastEnteredDoor?.z !== door.z) {
+        lastEnteredDoor = door;
+        activeBuilding = door;
+        panel = door.kind;
+        renderPanel();
+      }
+    } else if (canMoveTo(game.data.x, nz)) game.data.z = nz;
   }
   const tile = world.tile(Math.floor(game.data.x), Math.floor(game.data.z));
   const travelled = Math.hypot(game.data.x - oldX, game.data.z - oldZ);
