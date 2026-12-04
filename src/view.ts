@@ -405,7 +405,7 @@ export class WorldView {
     this.chunks.set(`${cx},${cz}`, { group, terrain, water, instances, npcs, boats });
   }
 
-  update(x: number, z: number, dt: number): void {
+  update(x: number, z: number, dt: number, running = false): void {
     if (!this.reducedMotion) this.waveMaterial.uniforms.time.value += dt;
     this.raft.visible = this.world.tile(Math.floor(x), Math.floor(z)).kind === 'water';
     this.player.position.set(x, this.raft.visible ? 0.18 : 0, z);
@@ -444,7 +444,8 @@ export class WorldView {
       this.characters.pose(npc.rig, phase * 2, this.reducedMotion ? 0 : 0.35);
     }
     const target = new THREE.Vector3(x, 0, z);
-    const cameraTarget = new THREE.Vector3(x - Math.sin(this.cameraYaw) * 18, 29, z - Math.cos(this.cameraYaw) * 18);
+    const cameraHeight = this.reducedMotion || !walking ? 29 : running ? 23 : 26;
+    const cameraTarget = new THREE.Vector3(x - Math.sin(this.cameraYaw) * 18, cameraHeight, z - Math.cos(this.cameraYaw) * 18);
     if (firstFrame || this.reducedMotion) this.camera.position.copy(cameraTarget);
     else this.camera.position.lerp(cameraTarget, 1 - Math.exp(-7 * dt));
     this.camera.lookAt(target);

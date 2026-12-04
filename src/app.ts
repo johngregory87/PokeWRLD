@@ -771,7 +771,7 @@ function frame(now: number): void {
     interactionHintElement.textContent = label ? `Press E or tap Talk · ${label}` : '';
     touchInteractButton.textContent = interaction === 'pc' ? 'Use PC' : interaction === 'nurse' ? 'Talk to nurse' : interaction === 'shop' ? 'Shop' : 'Talk';
   } else {
-    view.update(game.data.x, game.data.z, dt);
+    view.update(game.data.x, game.data.z, dt, keys.has('shift'));
     placeElement.textContent = tile.settlement ? `${tile.settlement.name} · ${tile.settlement.kind}` : tile.kind === 'grass' ? `Tall grass · ${tile.biome}` : tile.kind === 'water' ? `Rafting · ${tile.biome}` : tile.biome[0].toUpperCase() + tile.biome.slice(1);
     interactionHintElement.textContent = '';
     touchInteractButton.textContent = 'Talk / Enter';
