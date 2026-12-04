@@ -13,7 +13,7 @@ Open the local address printed by Vite. Use WASD or arrow keys to walk and hold 
 
 On a new game, Professor Oak lets you choose from the three first partner Pokémon in each of the ten generations in the pinned roster. Pick a generation, preview a Pokémon, then start with it. Starting another world keeps the current game intact until you choose and accept a starter. Existing saves continue normally.
 
-On a phone, use the direction pad, hold Run to move faster, and tap Talk / Enter near a building. The World / Save menu contains the seed and save controls. Browser saves are local to each device; use Export and Import to transfer progress between devices. The hosted preview is redeployed from this workspace as changes are made, rather than updating live on every local edit.
+On a phone, use the direction pad, hold Run to move faster, and tap Talk / Enter near a building. The World / Save menu contains the seed and save controls. Browser saves are local to each device; use Export and Import to transfer progress between devices. The hosted preview is redeployed from this workspace as changes are made, rather than updating live on every local edit. Audio starts after the first tap or key press, as required by mobile browsers. Settings has separate music and effects switches plus a volume control.
 
 ## What is playable
 
@@ -23,6 +23,7 @@ On a phone, use the direction pad, hold Run to move faster, and tap Talk / Enter
 - A pinned 1,028-species collection: 1,025 numbered National Pokédex species plus three officially announced preview species. Every entry has a reachable home habitat and an in-game coordinate hint.
 - Spaced town and city buildings with readable outdoor Centre and Mart signs. Walkable, code-generated shop, Centre, and house interiors; six-member parties, storage, healing, Pokémon sales, and one-off trainer trades. Indoor position persists in saves.
 - Generated low-poly scenery and people, with runtime-coded biome terrain, wall, roof, and sign textures, animated water, varied trees, rocks, cacti, and grass. Normal and shiny versions of 1,025 faithful pixel sprites are converted to SVG drawing paths in code, visible in battles and the paged Pokédex gallery. The three preview species use procedural portraits and generated shiny colours. No image files are shipped or requested at runtime.
+- Web Audio music is synthesized at runtime for each biome, towns, cities, buildings, and battles. Melodies and rhythms are composed afresh every phrase while following each scene's scale and tempo. Footsteps, water movement, encounters, actions, and service sounds are synthesized too; no audio files are shipped.
 
 This is a playable foundation. The pinned move import contains 938 moves, including status moves and their PP, accuracy, priority, ailments, stat changes, and other battle metadata. Some exceptional effects still need dedicated rules, especially moves requiring held items, abilities, weather, terrain, or multiple combatants; these may currently have no effect in the one-on-one battle system. Daze and Guard remain game-specific actions. Evolution uses imported level, item, and trade triggers; the shop sells a general Evolution Item and a Link Cable so no other player is needed. Special evolution conditions remain simplified. Numbered species art comes from a pinned [PokéAPI sprites commit](https://github.com/PokeAPI/sprites/tree/97d1af6e69e0ca7b988526c1722d4e7f63ab5790/sprites/pokemon), including its shiny directory. The import script converts pixels to grouped SVG paths in 48-species code chunks. These are the source sprites' likenesses rather than hand-drawn approximations; their original sprite creators retain their rights. Browt, Pombon, and Gecqua are [officially announced](https://windswaves.pokemon.com/en-us/) but have no published sprites or National Pokédex numbers, so they use generated preview art and temporary game stats. The numbered roster comes from a pinned [PokéAPI data commit](https://github.com/PokeAPI/pokeapi/tree/a0bad27a1c9d97667a3e7f863f55a6cb/data/v2/csv).
 
@@ -31,7 +32,8 @@ This is a playable foundation. The pinned move import contains 938 moves, includ
 ```sh
 npm run check:world
 npm run check:game
+npm run check:audio
 npm run build
 ```
 
-`check:world` verifies deterministic generation, encounter coverage, generated portraits and guaranteed habitats for all 1,028 entries, moves, services in sampled settlements, bridge generation, and bounded caches after long travel. `check:game` verifies capture, storage overflow, habitat hints, level/item/trade evolution, battle actions, and faint recovery. The full roadmap is in [GAME_PLAN.md](GAME_PLAN.md).
+`check:world` verifies deterministic generation, encounter coverage, generated portraits and guaranteed habitats for all 1,028 entries, moves, services in sampled settlements, bridge generation, and bounded caches after long travel. `check:game` verifies capture, storage overflow, habitat hints, level/item/trade evolution, battle actions, and faint recovery. `check:audio` verifies distinct scene profiles and varied, in-scale melodies. The full roadmap is in [GAME_PLAN.md](GAME_PLAN.md).

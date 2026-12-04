@@ -4,6 +4,7 @@ import { dexNumber, displayName, encounterPool, minimumWildLevel, rarityOf, ROST
 import { World, type Building } from './world';
 import { WorldView } from './view';
 import { hasSpriteCode, loadSpriteCode, portrait } from './portrait';
+import { GameAudio, type MusicScene } from './audio';
 
 const SAVE_KEY = 'pokewrld.game.v2';
 const OLD_SAVE_KEY = 'pokewrld.exploration.v1';
@@ -22,7 +23,7 @@ const keys = new Set<string>();
 
 type Panel = 'starter' | 'party' | 'dex' | 'centre' | 'pc' | 'shop' | 'house' | 'settings' | null;
 interface StarterOffer { seed: string; speciesId: number | null; generation: number; shiny: boolean; replaceGame: boolean }
-interface UiSettings { largeText: boolean; highContrast: boolean; reducedMotion: boolean; zoom: number }
+interface UiSettings { largeText: boolean; highContrast: boolean; reducedMotion: boolean; zoom: number; music: boolean; effects: boolean; volume: number }
 const SETTINGS_KEY = 'pokewrld.settings.v1';
 let panel: Panel = null;
 let starterOffer: StarterOffer | null = null;
@@ -41,7 +42,7 @@ let lastTime = performance.now();
 function randomSeed(): string { return Math.random().toString(36).slice(2, 10).toUpperCase(); }
 
 function loadSettings(): UiSettings {
-  const defaults = { largeText: false, highContrast: false, reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches, zoom: 23 };
+  const defaults = { largeText: false, highContrast: false, reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches, zoom: 23, music: true, effects: true, volume: 0.55 };
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return defaults;
@@ -51,6 +52,9 @@ function loadSettings(): UiSettings {
       highContrast: typeof value.highContrast === 'boolean' ? value.highContrast : defaults.highContrast,
       reducedMotion: typeof value.reducedMotion === 'boolean' ? value.reducedMotion : defaults.reducedMotion,
       zoom: Number.isFinite(value.zoom) ? Math.max(16, Math.min(35, value.zoom!)) : defaults.zoom,
+      music: typeof value.music === 'boolean' ? value.music : defaults.music,
+      effects: typeof value.effects === 'boolean' ? value.effects : defaults.effects,
+      volume: Number.isFinite(value.volume) ? Math.max(0, Math.min(1, value.volume!)) : defaults.volume,
     };
   } catch { return defaults; }
 }
@@ -125,6 +129,7 @@ function restoreInterior(): void {
 }
 restoreInterior();
 const settings = loadSettings();
+const audio = new GameAudio();
 seedElement.value = game.data.seed;
 
 function applySettings(): void {
@@ -132,6 +137,7 @@ function applySettings(): void {
   document.body.classList.toggle('high-contrast', settings.highContrast);
   view.setReducedMotion(settings.reducedMotion);
   view.setZoom(settings.zoom);
+  audio.setOptions(settings.music, settings.effects, settings.volume);
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* storage unavailable */ }
 }
 applySettings();
@@ -193,6 +199,7 @@ async function playBattleIntro(intro: NonNullable<typeof battleIntro>, lead: Pok
   await delay(700);
   if (battleIntro !== intro || game.battle !== intro.battle) return;
   intro.phase = 'reveal';
+  audio.play(intro.battle.wild.shiny ? 'shiny' : 'reveal');
   renderBattle();
   await delay(750);
   if (battleIntro !== intro || game.battle !== intro.battle) return;
@@ -208,6 +215,7 @@ function renderBattle(): void {
   const wild = battle.wild;
   if (battleIntro?.battle !== battle) {
     battleIntro = { battle, phase: 'spiral' };
+    audio.play('encounter');
     void playBattleIntro(battleIntro, lead, wild);
   }
   overlayElement.classList.toggle('encounter-spiral-active', battleIntro.phase === 'spiral');
@@ -344,7 +352,11 @@ function renderPanel(): void {
       <div class="row"><span>Large text</span><button data-action="large-text">${settings.largeText ? 'On' : 'Off'}</button></div>
       <div class="row"><span>High contrast interface</span><button data-action="high-contrast">${settings.highContrast ? 'On' : 'Off'}</button></div>
       <div class="row"><span>Reduced camera motion</span><button data-action="reduced-motion">${settings.reducedMotion ? 'On' : 'Off'}</button></div>
+      <div class="row"><span>Biome music</span><button data-action="toggle-music">${settings.music ? 'On' : 'Off'}</button></div>
+      <div class="row"><span>Sound effects</span><button data-action="toggle-effects">${settings.effects ? 'On' : 'Off'}</button></div>
+      <div class="row"><span>Audio volume</span><div class="actions"><button data-action="volume-down" aria-label="Lower audio volume">−</button><strong>${Math.round(settings.volume * 100)}%</strong><button data-action="volume-up" aria-label="Raise audio volume">+</button></div></div>
       <div class="row"><span>Camera zoom</span><div class="actions"><button data-action="zoom-out">−</button><strong>${settings.zoom}</strong><button data-action="zoom-in">+</button></div></div>
+      <p class="muted">Audio begins after your first tap or key press. Each biome creates a fresh melody as you explore.</p>
       <p class="muted">Move with WASD or arrow keys. Hold Shift to run. Walk into a building door, then approach the shopkeeper or Centre nurse and press E or tap Talk. Use the Centre PC for storage and sales. Walk south through the doorway to leave. Esc closes a panel.</p>${close}`;
   } else if (panel === 'house' && activeBuilding) {
     const trade = tradeOffer(activeBuilding);
@@ -381,6 +393,7 @@ function interact(): void {
     if (building && interaction) {
       activeBuilding = building;
       panel = interaction === 'nurse' ? 'centre' : interaction;
+      audio.play('menu');
       renderPanel();
     } else showMessage(building?.kind === 'centre' ? 'Walk up to the nurse or the PC.' : building?.kind === 'shop' ? 'Walk up to the shopkeeper at the counter.' : 'Walk up to the resident to talk.');
     return;
@@ -389,6 +402,7 @@ function interact(): void {
   if (building?.kind === 'house') {
     activeBuilding = building;
     panel = 'house';
+    audio.play('menu');
     renderPanel();
   } else showMessage(building ? 'Go inside and walk up to the counter.' : 'There is no one to talk to here.');
 }
@@ -398,6 +412,7 @@ function fish(): void {
   if (game.data.inside) { showMessage('Go outside to fish.'); return; }
   if (!game.data.rod) { showMessage('Buy a fishing rod from a Poké Mart first.'); return; }
   if (!world.isWaterEdge(game.data.x, game.data.z)) { showMessage('Stand on land beside water to fish.'); return; }
+  audio.play('fish');
   const result = game.castRod();
   if (result === 'encounter') { renderBattle(); save(); }
   else showMessage('Nothing bit the line. Try again.');
@@ -439,11 +454,13 @@ dialogElement.addEventListener('click', (event) => {
       if (!Number.isInteger(generation) || generation < 1 || generation > STARTER_IDS.length / 3) return;
       starterOffer.generation = generation;
       starterOffer.speciesId = null;
+      audio.play('menu');
       renderPanel();
     } else if (action === 'select-starter') {
       const speciesId = Number(target.dataset.species);
       if (!STARTER_IDS.slice((starterOffer.generation - 1) * 3, starterOffer.generation * 3).includes(speciesId as typeof STARTER_IDS[number])) return;
       starterOffer.speciesId = speciesId;
+      audio.play('menu');
       renderPanel();
     } else if (action === 'cancel-starter' && starterOffer.replaceGame) closePanel();
     else if (action === 'accept-starter') {
@@ -463,6 +480,7 @@ dialogElement.addEventListener('click', (event) => {
       encounterDistance = 0;
       lastEnteredDoor = null;
       save();
+      audio.play('catch');
       showMessage(`Professor Oak gave you ${chosenName}!`);
     }
     return;
@@ -478,15 +496,24 @@ dialogElement.addEventListener('click', (event) => {
     if (action === 'potion') result = game.potion();
     if (action === 'run') result = game.run();
     if (action === 'switch') result = game.switchTo(Number(target.dataset.index));
+    if (action === 'attack' || action === 'daze' || action === 'guard') audio.play('attack');
+    if (action === 'ball') audio.play(result.startsWith('Caught ') ? 'catch' : 'ball');
+    if (action === 'run') audio.play('run');
+    if (action === 'potion') audio.play('heal');
+    if (action === 'switch') audio.play('menu');
     if (!game.battle) { overlayElement.classList.remove('encounter-spiral-active'); overlayElement.hidden = true; showMessage(result); }
     else { game.battle.log = result; renderBattle(); }
     save();
     return;
   }
-  if (action === 'heal') { game.heal(); showMessage('Your party is fully healed.'); }
+  if (action === 'heal') { game.heal(); audio.play('heal'); showMessage('Your party is fully healed.'); }
   if (action === 'large-text') { settings.largeText = !settings.largeText; applySettings(); }
   if (action === 'high-contrast') { settings.highContrast = !settings.highContrast; applySettings(); }
   if (action === 'reduced-motion') { settings.reducedMotion = !settings.reducedMotion; applySettings(); }
+  if (action === 'toggle-music') { settings.music = !settings.music; applySettings(); void audio.unlock(); }
+  if (action === 'toggle-effects') { settings.effects = !settings.effects; applySettings(); void audio.unlock(); audio.play('menu'); }
+  if (action === 'volume-down') { settings.volume = Math.max(0, Math.round(settings.volume * 10 - 1) / 10); applySettings(); audio.play('menu'); }
+  if (action === 'volume-up') { settings.volume = Math.min(1, Math.round(settings.volume * 10 + 1) / 10); applySettings(); void audio.unlock(); audio.play('menu'); }
   if (action === 'zoom-out') { settings.zoom = Math.min(35, settings.zoom + 2); applySettings(); }
   if (action === 'zoom-in') { settings.zoom = Math.max(16, settings.zoom - 2); applySettings(); }
   if (action === 'track') {
@@ -495,13 +522,13 @@ dialogElement.addEventListener('click', (event) => {
   if (action === 'dex-view') dexSelected = Number(target.dataset.species);
   if (action === 'dex-prev') dexPage = Math.max(0, dexPage - 1);
   if (action === 'dex-next') dexPage++;
-  if (action === 'evolve') showMessage(game.evolve(target.dataset.uid!, Number(target.dataset.target)));
+  if (action === 'evolve') { const result = game.evolve(target.dataset.uid!, Number(target.dataset.target)); if (result.includes(' evolved into ')) audio.play('evolve'); showMessage(result); }
   if (action === 'emergency-balls' && game.data.balls === 0) { game.data.balls = 3; showMessage('The Centre supplied 3 Poké Balls.'); }
   if (action === 'storage-prev') storagePage = Math.max(0, storagePage - 1);
   if (action === 'storage-next') storagePage++;
-  if (action === 'buy-raft') showMessage(game.buyRaft());
-  if (action === 'buy-rod') showMessage(game.buyRod());
-  if (action === 'buy-tracker') showMessage(game.buyTracker());
+  if (action === 'buy-raft') { const result = game.buyRaft(); if (result.includes('purchased')) audio.play('buy'); showMessage(result); }
+  if (action === 'buy-rod') { const result = game.buyRod(); if (result.includes('purchased')) audio.play('buy'); showMessage(result); }
+  if (action === 'buy-tracker') { const result = game.buyTracker(); if (result.includes('purchased')) audio.play('buy'); showMessage(result); }
   if (action === 'buy-ball' || action === 'buy-potion' || action === 'buy-stone' || action === 'buy-cable') {
     const cost = action === 'buy-ball' ? 200 : action === 'buy-potion' ? 300 : 500;
     if (game.data.money < cost) showMessage('Not enough money.');
@@ -511,6 +538,7 @@ dialogElement.addEventListener('click', (event) => {
       if (action === 'buy-potion') game.data.potions++;
       if (action === 'buy-stone') game.data.stones++;
       if (action === 'buy-cable') game.data.linkCables++;
+      audio.play('buy');
       showMessage('Purchase complete.');
     }
   }
@@ -544,6 +572,7 @@ dialogElement.addEventListener('click', (event) => {
       if (!game.data.caught.includes(trade.offer)) game.data.caught.push(trade.offer);
       if (!game.data.seen.includes(trade.offer)) game.data.seen.push(trade.offer);
       game.data.trades.push(trade.key);
+      audio.play('trade');
       showMessage(`Traded for ${monName(received)}!`);
     }
   }
@@ -556,9 +585,9 @@ dialogElement.addEventListener('input', (event) => {
   if (target.id === 'dex-search') { dexQuery = target.value; dexPage = 0; renderDexList(); }
 });
 
-document.querySelector<HTMLButtonElement>('#party-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { panel = 'party'; renderPanel(); } });
-document.querySelector<HTMLButtonElement>('#dex-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { panel = 'dex'; renderPanel(); } });
-document.querySelector<HTMLButtonElement>('#settings-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { panel = 'settings'; renderPanel(); } });
+document.querySelector<HTMLButtonElement>('#party-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { audio.play('menu'); panel = 'party'; renderPanel(); } });
+document.querySelector<HTMLButtonElement>('#dex-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { audio.play('menu'); panel = 'dex'; renderPanel(); } });
+document.querySelector<HTMLButtonElement>('#settings-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { audio.play('menu'); panel = 'settings'; renderPanel(); } });
 document.querySelector<HTMLButtonElement>('#fish-button')!.addEventListener('click', fish);
 document.querySelector<HTMLButtonElement>('#save')!.addEventListener('click', () => save(true));
 document.querySelector<HTMLButtonElement>('#export-save')!.addEventListener('click', () => {
@@ -601,12 +630,16 @@ importFile.addEventListener('change', async () => {
 });
 document.querySelector<HTMLButtonElement>('#new-world')!.addEventListener('click', () => {
   const seed = seedElement.value.trim() || randomSeed();
+  audio.play('menu');
   starterOffer = { seed, speciesId: null, generation: 1, shiny: Math.random() < 1 / SHINY_ODDS, replaceGame: true };
   panel = 'starter';
   renderPanel();
 });
 window.addEventListener('beforeunload', () => save());
+window.addEventListener('pointerdown', () => { void audio.unlock(); }, { passive: true });
+document.addEventListener('visibilitychange', () => { void audio.setVisible(!document.hidden); });
 window.addEventListener('keydown', (event) => {
+  void audio.unlock();
   if (document.activeElement === seedElement || document.activeElement?.id === 'dex-search') return;
   const key = event.key.toLowerCase();
   if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift', 'e', 'f', 'escape'].includes(key)) event.preventDefault();
@@ -638,6 +671,7 @@ function frame(now: number): void {
   let mz = Number(keys.has('s') || keys.has('arrowdown')) - Number(keys.has('w') || keys.has('arrowup'));
   const oldX = game.data.x;
   const oldZ = game.data.z;
+  let insideMovement = 0;
   if (!game.data.inside && lastEnteredDoor && Math.hypot(game.data.x - (lastEnteredDoor.x + 0.5), game.data.z - (lastEnteredDoor.z + 2.25)) > 1.25) lastEnteredDoor = null;
   if (!game.battle && !panel && (mx || mz)) {
     const length = Math.hypot(mx, mz);
@@ -646,6 +680,8 @@ function frame(now: number): void {
     const speed = keys.has('shift') ? 8 : 4.5;
     if (game.data.inside) {
       const inside = game.data.inside;
+      const oldInsideX = inside.px;
+      const oldInsideZ = inside.pz;
       const nx = inside.px + mx * speed * dt;
       const nz = inside.pz + mz * speed * dt;
       if (view.canWalkInside(nx, inside.pz)) inside.px = nx;
@@ -655,10 +691,12 @@ function frame(now: number): void {
         game.data.x = inside.x + 0.5;
         game.data.z = inside.z + 3.25;
         game.data.inside = undefined;
+        audio.play('door');
         lastEnteredDoor = building;
         activeBuilding = null;
         save();
       } else if (view.canWalkInside(inside.px, nz)) inside.pz = nz;
+      insideMovement = Math.hypot(inside.px - oldInsideX, inside.pz - oldInsideZ);
     } else {
       const nx = game.data.x + mx * speed * dt;
       const nz = game.data.z + mz * speed * dt;
@@ -667,6 +705,7 @@ function frame(now: number): void {
       if (door) {
         game.data.inside = { x: door.x, z: door.z, px: 0, pz: 2.7 };
         view.enterBuilding(door);
+        audio.play('door');
         showMessage(door.kind === 'centre' ? 'Visit the nurse to heal or use the PC on the right.' : door.kind === 'shop' ? 'Walk up to the shopkeeper at the counter.' : 'Walk up to the resident to talk.');
         encounterDistance = 0;
         save();
@@ -675,6 +714,12 @@ function frame(now: number): void {
   }
   const tile = world.tile(Math.floor(game.data.x), Math.floor(game.data.z));
   const travelled = Math.hypot(game.data.x - oldX, game.data.z - oldZ);
+  if (!game.battle && !panel && (travelled > 0.005 || insideMovement > 0.005)) audio.play(!game.data.inside && tile.kind === 'water' ? 'splash' : 'step');
+  const musicScene: MusicScene = game.battle ? 'battle' : game.data.inside
+    ? (world.buildingAt(game.data.inside.x, game.data.inside.z)?.kind ?? 'house')
+    : (tile.settlement?.kind ?? tile.biome);
+  audio.setScene(musicScene);
+  audio.update();
   if (!game.data.inside && !game.battle && !panel && (tile.kind === 'grass' || tile.kind === 'water')) {
     encounterDistance += travelled;
     if (encounterDistance >= 1) {

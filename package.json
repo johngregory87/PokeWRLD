@@ -11,7 +11,8 @@
     "import:sprite-code": "node scripts/import-sprite-code.mjs",
     "import:shiny-code": "node scripts/import-sprite-code.mjs --shiny",
     "check:world": "node scripts/check-world.mjs",
-    "check:game": "node scripts/check-game.mjs"
+    "check:game": "node scripts/check-game.mjs",
+    "check:audio": "node scripts/check-audio.mjs"
   },
   "dependencies": {
     "three": "^0.181.0"
