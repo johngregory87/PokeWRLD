@@ -25,11 +25,14 @@ export interface Building {
 export interface Tile {
   kind: TileKind;
   biome: Biome;
+  island: boolean;
   shade: number;
   tree: boolean;
   building: Building | null;
   settlement: Settlement | null;
 }
+
+export interface BoatSite { x: number; z: number; variant: number; heading: number }
 
 function stringSeed(value: string): number {
   let hash = 2166136261;
@@ -118,7 +121,9 @@ export class World {
     if (this.settlementCache.has(key)) return this.settlementCache.get(key)!;
     const roll = this.hash(gx, gz, 81);
     let result: Settlement | null = null;
-    if ((gx === 0 && gz === 0) || roll < 0.37) {
+    const centerX = gx * REGION_SIZE, centerZ = gz * REGION_SIZE;
+    const openSea = Math.hypot(centerX, centerZ) > 55 && this.fractal(centerX * 0.003, centerZ * 0.003, 11) < 0.42;
+    if ((gx === 0 && gz === 0) || (roll < 0.37 && !openSea)) {
       const kind = gx === 0 && gz === 0 ? 'town' : this.hash(gx, gz, 82) < 0.12 ? 'city' : 'town';
       const syllables = ['Ash', 'Brook', 'Cedar', 'Dawn', 'Elm', 'Fern', 'Gold', 'Harbor', 'Ivy', 'Juniper', 'Moss', 'Oak', 'Pine', 'River', 'Stone', 'Willow'];
       const a = syllables[Math.floor(this.hash(gx, gz, 83) * syllables.length)];
@@ -188,6 +193,33 @@ export class World {
     return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => this.tile(tx + dx, tz + dz).kind === 'water');
   }
 
+  private oceanIslandAt(x: number, z: number): boolean {
+    const grid = 32;
+    const gx = Math.floor(x / grid), gz = Math.floor(z / grid);
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const ix = gx + dx, iz = gz + dz;
+      if (this.hash(ix, iz, 301) >= 0.28) continue;
+      const cx = ix * grid + 6 + Math.floor(this.hash(ix, iz, 302) * 20);
+      const cz = iz * grid + 6 + Math.floor(this.hash(ix, iz, 303) * 20);
+      if (Math.hypot(cx, cz) < 70 || this.fractal(cx * 0.003, cz * 0.003, 11) >= 0.39) continue;
+      const radius = 1.4 + this.hash(ix, iz, 304) * 1.9;
+      const roughness = (this.noise(x * 0.55, z * 0.55, 305) - 0.5) * 0.55;
+      if (Math.hypot(x + 0.5 - cx, z + 0.5 - cz) < radius + roughness) return true;
+    }
+    return false;
+  }
+
+  boatInChunk(cx: number, cz: number): BoatSite | null {
+    if (this.hash(cx, cz, 311) >= 0.46) return null;
+    const x = cx * CHUNK_SIZE + 4 + Math.floor(this.hash(cx, cz, 312) * (CHUNK_SIZE - 8));
+    const z = cz * CHUNK_SIZE + 4 + Math.floor(this.hash(cx, cz, 313) * (CHUNK_SIZE - 8));
+    for (const [dx, dz] of [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]]) {
+      const tile = this.tile(x + dx, z + dz);
+      if (tile.kind !== 'water' || tile.biome !== 'ocean') return null;
+    }
+    return { x: x + 0.5, z: z + 0.5, variant: Math.floor(this.hash(cx, cz, 314) * 3), heading: this.hash(cx, cz, 315) * Math.PI * 2 };
+  }
+
   tile(x: number, z: number): Tile {
     const settlement = this.settlementNear(x, z);
     const building = settlement ? this.buildingAt(x, z) : null;
@@ -204,11 +236,12 @@ export class World {
     const riverX = riverBand * BIOME_SIZE + 58 + Math.sin(z * 0.012 + riverBand * 1.7) * 18 + (this.noise(z * 0.015, riverBand * 0.7, 25) - 0.5) * 12;
     const river = (riverBand === 0 || this.hash(riverBand, 0, 205) < 0.57) && Math.abs(x - riverX) < 2.5;
     const ocean = shore < 0.42 && distFromSpawn > 55;
-    const water = !settlement && !meadow && (lake || river || ocean) && distFromSpawn > 13;
+    const island = ocean && !settlement && this.oceanIslandAt(x, z);
+    const water = !settlement && !meadow && !island && (lake || river || ocean) && distFromSpawn > 13;
     const roadX = Math.abs(x - Math.round(x / REGION_SIZE) * REGION_SIZE - Math.sin(z * 0.025) * 2) < 1.15;
     const roadZ = Math.abs(z - Math.round(z / REGION_SIZE) * REGION_SIZE - Math.sin(x * 0.025) * 2) < 1.15;
-    const road = roadX || roadZ;
-    let biome: Biome = water ? ocean ? 'ocean' : river ? 'river' : land === 'swamp' ? 'swamp' : 'river' : ocean || (shore < 0.47 && distFromSpawn > 55) ? 'coast' : land;
+    const road = !ocean && (roadX || roadZ);
+    let biome: Biome = island ? 'coast' : water ? ocean ? 'ocean' : river ? 'river' : land === 'swamp' ? 'swamp' : 'river' : ocean || (shore < 0.47 && distFromSpawn > 55) ? 'coast' : land;
     if (settlement) biome = land;
     let kind: TileKind = water ? 'water' : 'ground';
     if (road) kind = water ? 'bridge' : 'road';
@@ -225,6 +258,6 @@ export class World {
     };
     const tree = !settlement && kind === 'ground' && this.hash(x, z, 61) < treeDensity[biome];
     const shade = 0.88 + this.hash(x, z, 72) * 0.24;
-    return { kind, biome, shade, tree, building, settlement };
+    return { kind, biome, island, shade, tree, building, settlement };
   }
 }

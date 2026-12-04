@@ -105,15 +105,33 @@ for (const [biome, count] of biomeCounts) assert.ok(count >= 4, `Biome ${biome} 
 assert.equal(world.landBiome(0, 0), 'grassland', 'Starting region changed');
 let bridges = 0;
 let ocean = 0;
+let islands = 0;
 for (let z = -200; z <= 200; z += 2) {
   for (let x = -200; x <= 200; x += 2) {
     const tile = world.tile(x, z);
     if (tile.kind === 'bridge') bridges++;
     if (tile.kind === 'water' && tile.biome === 'ocean') ocean++;
+    if (tile.island) {
+      islands++;
+      assert.equal(tile.biome, 'coast');
+      assert.notEqual(tile.kind, 'water');
+    }
+    assert.ok(!(tile.kind === 'bridge' && tile.biome === 'ocean'), `Ocean bridge at ${x},${z}`);
   }
 }
 assert.ok(bridges > 0, 'No road bridges generated');
 assert.ok(ocean > 0, 'No ocean generated');
+assert.ok(islands > 0, 'No small ocean islands generated');
+let boats = 0;
+for (let cz = -12; cz <= 12; cz++) for (let cx = -12; cx <= 12; cx++) {
+  const boat = world.boatInChunk(cx, cz);
+  assert.deepEqual(boat, twin.boatInChunk(cx, cz), 'NPC boat position changed for the same seed');
+  if (boat) {
+    boats++;
+    assert.equal(world.tile(Math.floor(boat.x), Math.floor(boat.z)).biome, 'ocean');
+  }
+}
+assert.ok(boats > 0, 'No NPC boats generated');
 assert.equal(world.isWaterEdge(33, 13), false, 'Fishing allowed from inside the lake');
 assert.equal(world.isWaterEdge(1.5, 1.5), false, 'Fishing allowed away from water');
 let fishableShore = 0;
@@ -125,4 +143,4 @@ assert.ok(world.settlementCache.size <= 512, 'Settlement cache grew without boun
 assert.ok(world.buildingCache.size <= 128, 'Building cache grew without bound');
 assert.ok(world.biomeCache.size <= 256, 'Biome cache grew without bound');
 assert.deepEqual(world.tile(0, 0), originalHome, 'Revisiting an evicted region changed it');
-console.log(`Checked ${SPECIES_COUNT} species routes and habitats; ${towns} towns, ${cities} cities in sample.`);
+console.log(`Checked ${SPECIES_COUNT} species routes and habitats; ${towns} towns, ${cities} cities, ${islands} island tiles, ${boats} boats in samples.`);

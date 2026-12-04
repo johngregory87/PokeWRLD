@@ -158,6 +158,22 @@ function save(announce = false): void {
   } catch { if (announce) showMessage('Could not save to this browser.'); }
 }
 
+// Older saves can be standing on a walkway that has become open sea.
+if (loadedGame && !game.data.surf && !game.data.inside && world.tile(Math.floor(game.data.x), Math.floor(game.data.z)).kind === 'water') {
+  const { x, z } = game.data;
+  let shore: [number, number] | null = null;
+  for (let distance = 1; distance <= 160 && !shore; distance += 2) {
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      const nx = Math.floor(x + dx * distance), nz = Math.floor(z + dz * distance);
+      const tile = world.tile(nx, nz);
+      if (tile.kind !== 'water' && !tile.island && !tile.building) { shore = [nx + 0.5, nz + 0.5]; break; }
+    }
+  }
+  [game.data.x, game.data.z] = shore ?? [1.5, 1.5];
+  showMessage('Ocean walkways are gone. You were moved to nearby shore; buy a raft to cross open water.');
+  save();
+}
+
 function health(mon: Pokemon): string {
   return `<div class="meter"><span style="width:${Math.max(0, Math.min(100, mon.hp / maxHp(mon) * 100))}%"></span></div>`;
 }

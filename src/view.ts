@@ -5,6 +5,7 @@ import { CharacterFactory, type CharacterRig } from './characters';
 import { InteriorScene, type InteriorInteraction } from './interior';
 
 interface NpcActor { rig: CharacterRig; x: number; z: number; phase: number }
+interface BoatActor { group: THREE.Group; rig: CharacterRig; x: number; z: number; phase: number }
 
 interface ChunkView {
   group: THREE.Group;
@@ -12,6 +13,7 @@ interface ChunkView {
   water?: THREE.BufferGeometry;
   instances: THREE.InstancedMesh[];
   npcs: NpcActor[];
+  boats: BoatActor[];
 }
 
 export class WorldView {
@@ -52,6 +54,12 @@ export class WorldView {
   private readonly rockMaterial = new THREE.MeshLambertMaterial({ color: 0x747d79, flatShading: true });
   private readonly cactusGeometry = new THREE.CylinderGeometry(0.16, 0.22, 1.4, 6);
   private readonly cactusMaterial = new THREE.MeshLambertMaterial({ color: 0x47866a, flatShading: true });
+  private readonly boatHullGeometry = new THREE.BoxGeometry(1.18, 0.28, 1.75);
+  private readonly boatBowGeometry = new THREE.ConeGeometry(0.59, 0.72, 4);
+  private readonly boatSeatGeometry = new THREE.BoxGeometry(1.15, 0.09, 0.35);
+  private readonly boatOarGeometry = new THREE.CylinderGeometry(0.035, 0.035, 1.65, 5);
+  private readonly boatMaterials = [0x9e6045, 0x477ab0, 0x6a9c72].map((color) => new THREE.MeshLambertMaterial({ color, flatShading: true }));
+  private readonly boatWoodMaterial = new THREE.MeshLambertMaterial({ color: 0xc69a68, flatShading: true });
   private readonly wallTextures = { house: wallTexture('house'), centre: wallTexture('centre'), shop: wallTexture('shop') };
   private readonly buildingMaterials: Record<Building['kind'], THREE.MeshLambertMaterial> = {
     house: new THREE.MeshLambertMaterial({ map: this.wallTextures.house }),
@@ -256,6 +264,36 @@ export class WorldView {
 
   private createChunk(cx: number, cz: number): void {
     const group = new THREE.Group();
+    const boats: BoatActor[] = [];
+    const boatSite = this.world.boatInChunk(cx, cz);
+    if (boatSite) {
+      const boat = new THREE.Group();
+      boat.rotation.y = boatSite.heading;
+      const hullMaterial = this.boatMaterials[boatSite.variant];
+      const hull = new THREE.Mesh(this.boatHullGeometry, hullMaterial);
+      hull.position.y = 0.1;
+      boat.add(hull);
+      for (const direction of [-1, 1]) {
+        const bow = new THREE.Mesh(this.boatBowGeometry, hullMaterial);
+        bow.rotation.x = direction * Math.PI / 2;
+        bow.position.set(0, 0.1, direction * 1.06);
+        boat.add(bow);
+      }
+      const seat = new THREE.Mesh(this.boatSeatGeometry, this.boatWoodMaterial);
+      seat.position.set(0, 0.29, 0.2);
+      boat.add(seat);
+      const oar = new THREE.Mesh(this.boatOarGeometry, this.boatWoodMaterial);
+      oar.rotation.z = Math.PI / 2;
+      oar.position.set(0.12, 0.35, -0.42);
+      boat.add(oar);
+      const rig = this.characters.create(1 + boatSite.variant);
+      rig.root.scale.setScalar(0.67);
+      rig.root.position.set(0, 0.32, 0.2);
+      boat.add(rig.root);
+      boat.position.set(boatSite.x, 0.02, boatSite.z);
+      group.add(boat);
+      boats.push({ group: boat, rig, x: boatSite.x, z: boatSite.z, phase: boatSite.heading });
+    }
     const positions: number[] = [];
     const colors: number[] = [];
     const uvs: number[] = [];
@@ -354,7 +392,7 @@ export class WorldView {
     addInstances(rocks, this.rockGeometry, this.rockMaterial, 0.43);
     addInstances(cacti, this.cactusGeometry, this.cactusMaterial, 0.75);
     this.scene.add(group);
-    this.chunks.set(`${cx},${cz}`, { group, terrain, water, instances, npcs });
+    this.chunks.set(`${cx},${cz}`, { group, terrain, water, instances, npcs, boats });
   }
 
   update(x: number, z: number, dt: number): void {
@@ -373,6 +411,15 @@ export class WorldView {
     this.lastPlayerX = x;
     this.lastPlayerZ = z;
     if (!this.reducedMotion) this.npcTime += dt;
+    for (const chunk of this.chunks.values()) for (const boat of chunk.boats) {
+      const nearby = Math.abs(boat.x - x) < 35 && Math.abs(boat.z - z) < 35;
+      boat.group.visible = nearby;
+      if (!nearby) continue;
+      const phase = this.npcTime * 0.65 + boat.phase;
+      boat.group.position.set(boat.x + (this.reducedMotion ? 0 : Math.sin(phase) * 0.12), 0.02 + (this.reducedMotion ? 0 : Math.sin(phase * 1.7) * 0.035), boat.z + (this.reducedMotion ? 0 : Math.cos(phase) * 0.12));
+      boat.group.rotation.y = boat.phase + (this.reducedMotion ? 0 : Math.sin(phase * 0.45) * 0.08);
+      this.characters.pose(boat.rig, phase, this.reducedMotion ? 0 : 0.18);
+    }
     for (const chunk of this.chunks.values()) for (const npc of chunk.npcs) {
       npc.rig.root.visible = Math.abs(npc.x - x) < 27 && Math.abs(npc.z - z) < 27;
       if (!npc.rig.root.visible) continue;
@@ -445,6 +492,12 @@ export class WorldView {
     this.serviceBoardFrameMaterial.dispose();
     this.serviceBoardPostMaterial.dispose();
     this.waveMaterial.dispose();
+    this.boatHullGeometry.dispose();
+    this.boatBowGeometry.dispose();
+    this.boatSeatGeometry.dispose();
+    this.boatOarGeometry.dispose();
+    this.boatMaterials.forEach((material) => material.dispose());
+    this.boatWoodMaterial.dispose();
     this.characters.dispose();
     this.renderer.domElement.remove();
   }
