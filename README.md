@@ -15,7 +15,7 @@ The camera dips noticeably while walking and further while running, then eases b
 
 On a new game, Professor Oak lets you choose from the three first partner Pokémon in each of the ten generations in the pinned roster. Pick a generation, preview a Pokémon, then start with it. Starting another world keeps the current game intact until you choose and accept a starter. Existing saves continue normally.
 
-On a phone, use the direction pad, hold Run to move faster, and tap Talk / Enter near a building. The World / Save menu contains the seed and save controls. Browser saves are local to each device; use Export and Import to transfer progress between devices. The hosted preview is redeployed from this workspace as changes are made, rather than updating live on every local edit. Audio starts after the first tap or key press, as required by mobile browsers. Settings has separate music and effects switches plus a volume control.
+On a phone, drag the virtual joystick to move and steer, hold Run to move faster, and tap Talk / Enter near a building. The World / Save menu contains the seed and save controls. Browser saves are local to each device; use Export and Import to transfer progress between devices. The hosted preview is redeployed from this workspace as changes are made, rather than updating live on every local edit. Audio starts after the first tap or key press, as required by mobile browsers. Settings has separate music and effects switches plus a volume control.
 
 ## What is playable
 

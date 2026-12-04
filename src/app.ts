@@ -685,7 +685,54 @@ window.addEventListener('keydown', (event) => {
   if (key === 'escape' && !game.battle) closePanel();
 });
 window.addEventListener('keyup', (event) => keys.delete(event.key.toLowerCase()));
-window.addEventListener('blur', () => keys.clear());
+const joystickElement = document.querySelector<HTMLDivElement>('#joystick')!;
+const joystickThumbElement = document.querySelector<HTMLDivElement>('#joystick-thumb')!;
+let joystickTurn = 0;
+let joystickForward = 0;
+let joystickPointer: number | null = null;
+const joystickDeadZone = 0.12;
+
+function updateJoystick(event: PointerEvent): void {
+  const rect = joystickElement.getBoundingClientRect();
+  const radius = Math.min(rect.width, rect.height) * 0.32;
+  let x = event.clientX - rect.left - rect.width / 2;
+  let y = event.clientY - rect.top - rect.height / 2;
+  const distance = Math.hypot(x, y);
+  if (distance > radius) {
+    x *= radius / distance;
+    y *= radius / distance;
+  }
+  joystickThumbElement.style.transform = `translate(-50%, -50%) translate(${x}px, ${y}px)`;
+  const axis = (value: number): number => Math.abs(value) <= joystickDeadZone ? 0 : Math.sign(value) * (Math.abs(value) - joystickDeadZone) / (1 - joystickDeadZone);
+  joystickTurn = axis(x / radius);
+  joystickForward = -axis(y / radius);
+}
+
+function resetJoystick(pointerId?: number): void {
+  if (pointerId !== undefined && pointerId !== joystickPointer) return;
+  joystickPointer = null;
+  joystickTurn = 0;
+  joystickForward = 0;
+  joystickThumbElement.style.transform = 'translate(-50%, -50%)';
+}
+
+joystickElement.addEventListener('pointerdown', (event) => {
+  if (joystickPointer !== null) return;
+  event.preventDefault();
+  joystickPointer = event.pointerId;
+  joystickElement.setPointerCapture(event.pointerId);
+  updateJoystick(event);
+});
+joystickElement.addEventListener('pointermove', (event) => {
+  if (event.pointerId === joystickPointer) updateJoystick(event);
+});
+joystickElement.addEventListener('pointerup', (event) => resetJoystick(event.pointerId));
+joystickElement.addEventListener('pointercancel', (event) => resetJoystick(event.pointerId));
+joystickElement.addEventListener('lostpointercapture', (event) => resetJoystick(event.pointerId));
+window.addEventListener('blur', () => {
+  keys.clear();
+  resetJoystick();
+});
 for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>('[data-touch-key]'))) {
   const key = button.dataset.touchKey!;
   button.addEventListener('pointerdown', (event) => {
@@ -703,8 +750,8 @@ touchInteractButton.addEventListener('click', interact);
 function frame(now: number): void {
   const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
-  const turnInput = Number(keys.has('d') || keys.has('arrowright')) - Number(keys.has('a') || keys.has('arrowleft'));
-  const forwardInput = Number(keys.has('w') || keys.has('arrowup')) - Number(keys.has('s') || keys.has('arrowdown'));
+  const turnInput = Math.max(-1, Math.min(1, joystickTurn + Number(keys.has('d') || keys.has('arrowright')) - Number(keys.has('a') || keys.has('arrowleft'))));
+  const forwardInput = Math.max(-1, Math.min(1, joystickForward + Number(keys.has('w') || keys.has('arrowup')) - Number(keys.has('s') || keys.has('arrowdown'))));
   const motion = !game.battle && !panel ? steer(game.data.heading, turnInput, forwardInput, dt) : { heading: game.data.heading, x: 0, z: 0 };
   game.data.heading = motion.heading;
   const mx = motion.x, mz = motion.z;

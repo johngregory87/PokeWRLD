@@ -35,9 +35,12 @@
       </svg>
     </div>
     <div id="touch-controls" aria-label="Touch movement controls">
-      <div class="touch-pad">
-        <button type="button" data-touch-key="w" aria-label="Move forward">▲</button>
-        <div><button type="button" data-touch-key="a" aria-label="Steer left">◀</button><button type="button" data-touch-key="s" aria-label="Move backward">▼</button><button type="button" data-touch-key="d" aria-label="Steer right">▶</button></div>
+      <div id="joystick" role="group" aria-label="Movement joystick: up moves forward, down moves backward, left and right steer">
+        <span class="joystick-direction joystick-up" aria-hidden="true">▲</span>
+        <span class="joystick-direction joystick-left" aria-hidden="true">◀</span>
+        <span class="joystick-direction joystick-down" aria-hidden="true">▼</span>
+        <span class="joystick-direction joystick-right" aria-hidden="true">▶</span>
+        <div id="joystick-thumb" aria-hidden="true"></div>
       </div>
       <div class="touch-actions"><button type="button" data-touch-key="shift" aria-label="Hold to run">Run</button><button type="button" id="touch-interact">Talk / Enter</button></div>
     </div>
