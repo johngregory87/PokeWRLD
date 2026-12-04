@@ -23,6 +23,17 @@
       <button id="settings-button">Settings</button>
       <button id="fish-button">Fish</button>
     </div>
+    <div id="compass" role="img" aria-label="Compass: red needle points north">
+      <svg id="compass-dial" viewBox="0 0 80 80" aria-hidden="true">
+        <circle cx="40" cy="40" r="35" fill="#14231de6" stroke="#e0e9c6" stroke-width="2" />
+        <circle cx="40" cy="40" r="25" fill="none" stroke="#d3dec688" stroke-width="1" />
+        <path d="M40 17l7 23-7-4-7 4z" fill="#e95e56" stroke="#ffe4be" stroke-width="1" />
+        <path d="M40 63l-7-23 7 4 7-4z" fill="#d5e4d1" stroke="#768a83" stroke-width="1" />
+        <circle cx="40" cy="40" r="4" fill="#f7e8ad" />
+        <text x="40" y="13" text-anchor="middle">N</text><text x="68" y="44" text-anchor="middle">E</text>
+        <text x="40" y="75" text-anchor="middle">S</text><text x="12" y="44" text-anchor="middle">W</text>
+      </svg>
+    </div>
     <div id="touch-controls" aria-label="Touch movement controls">
       <div class="touch-pad">
         <button type="button" data-touch-key="w" aria-label="Move north">▲</button>

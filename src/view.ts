@@ -27,6 +27,9 @@ export class WorldView {
   private lastPlayerX: number | null = null;
   private lastPlayerZ: number | null = null;
   private playerWalkPhase = 0;
+  private cameraYaw = Math.PI;
+  private desiredCameraYaw = Math.PI;
+  private readonly compassDirection = new THREE.Vector3();
   private npcTime = 0;
   private readonly raft = new THREE.Group();
   private readonly chunks = new Map<string, ChunkView>();
@@ -122,6 +125,7 @@ export class WorldView {
   private createPlayer(): void {
     this.playerRig = this.characters.create(0, true);
     this.playerRig.root.scale.setScalar(1.08);
+    this.playerRig.root.rotation.y = Math.PI;
     this.player.add(this.playerRig.root);
     const logMaterials = [0xb98555, 0xc89762, 0xa97748].map((color) => new THREE.MeshLambertMaterial({ color, flatShading: true }));
     for (let i = 0; i < 5; i++) {
@@ -162,6 +166,11 @@ export class WorldView {
 
   setReducedMotion(enabled: boolean): void { this.reducedMotion = enabled; }
 
+  compassRotation(): number {
+    this.camera.getWorldDirection(this.compassDirection);
+    return Math.atan2(this.compassDirection.x, this.compassDirection.z) - Math.PI;
+  }
+
   enterBuilding(building: Building): void {
     this.exitBuilding();
     this.interior = new InteriorScene(building, this.characters);
@@ -201,6 +210,7 @@ export class WorldView {
     if (walking) {
       this.playerRig.root.rotation.y = Math.atan2(dx, dz);
       this.playerWalkPhase += distance * 11;
+      this.cameraYaw = this.desiredCameraYaw = Math.atan2(dx, dz);
     }
     this.characters.pose(this.playerRig, this.playerWalkPhase, walking && !this.reducedMotion ? 1 : 0);
     this.lastPlayerX = x;
@@ -399,6 +409,7 @@ export class WorldView {
     if (!this.reducedMotion) this.waveMaterial.uniforms.time.value += dt;
     this.raft.visible = this.world.tile(Math.floor(x), Math.floor(z)).kind === 'water';
     this.player.position.set(x, this.raft.visible ? 0.18 : 0, z);
+    const firstFrame = this.lastPlayerX === null;
     const dx = this.lastPlayerX === null ? 0 : x - this.lastPlayerX;
     const dz = this.lastPlayerZ === null ? 0 : z - this.lastPlayerZ;
     const distance = Math.hypot(dx, dz);
@@ -406,7 +417,10 @@ export class WorldView {
     if (walking) {
       this.playerRig.root.rotation.y = Math.atan2(dx, dz);
       this.playerWalkPhase += distance * 11;
+      this.desiredCameraYaw = Math.atan2(dx, dz);
     }
+    const turn = Math.atan2(Math.sin(this.desiredCameraYaw - this.cameraYaw), Math.cos(this.desiredCameraYaw - this.cameraYaw));
+    this.cameraYaw += turn * (this.reducedMotion ? 1 : 1 - Math.exp(-8 * dt));
     this.characters.pose(this.playerRig, this.playerWalkPhase, walking && !this.raft.visible && !this.reducedMotion ? 1 : 0);
     this.lastPlayerX = x;
     this.lastPlayerZ = z;
@@ -430,8 +444,9 @@ export class WorldView {
       this.characters.pose(npc.rig, phase * 2, this.reducedMotion ? 0 : 0.35);
     }
     const target = new THREE.Vector3(x, 0, z);
-    const cameraTarget = new THREE.Vector3(x, 29, z + 18);
-    this.camera.position.lerp(cameraTarget, this.reducedMotion ? 1 : Math.min(1, dt * 7));
+    const cameraTarget = new THREE.Vector3(x - Math.sin(this.cameraYaw) * 18, 29, z - Math.cos(this.cameraYaw) * 18);
+    if (firstFrame || this.reducedMotion) this.camera.position.copy(cameraTarget);
+    else this.camera.position.lerp(cameraTarget, 1 - Math.exp(-7 * dt));
     this.camera.lookAt(target);
     const cx = Math.floor(x / CHUNK_SIZE);
     const cz = Math.floor(z / CHUNK_SIZE);

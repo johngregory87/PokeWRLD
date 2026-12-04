@@ -15,6 +15,7 @@ const placeElement = document.querySelector<HTMLDivElement>('#place')!;
 const positionElement = document.querySelector<HTMLDivElement>('#position')!;
 const progressElement = document.querySelector<HTMLDivElement>('#progress')!;
 const trackingElement = document.querySelector<HTMLDivElement>('#tracking')!;
+const compassDialElement = document.querySelector<SVGSVGElement>('#compass-dial')!;
 const messageElement = document.querySelector<HTMLDivElement>('#message')!;
 const interactionHintElement = document.querySelector<HTMLDivElement>('#interaction-hint')!;
 const touchInteractButton = document.querySelector<HTMLButtonElement>('#touch-interact')!;
@@ -775,6 +776,7 @@ function frame(now: number): void {
     interactionHintElement.textContent = '';
     touchInteractButton.textContent = 'Talk / Enter';
   }
+  compassDialElement.style.transform = `rotate(${view.compassRotation()}rad)`;
   positionElement.textContent = `X ${Math.floor(game.data.x)} · Z ${Math.floor(game.data.z)} · Seed ${game.data.seed}`;
   progressElement.textContent = `Pokédex ${game.data.caught.length}/${SPECIES_COUNT} · ₽${game.data.money} · ${game.data.balls + game.data.greatBalls + game.data.ultraBalls} balls`;
   if (game.data.tracker && game.data.trackedSpeciesId) {
