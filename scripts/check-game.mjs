@@ -4,6 +4,9 @@ import { build } from 'esbuild';
 const result = await build({ entryPoints: ['src/game.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
 const encoded = Buffer.from(result.outputFiles[0].contents).toString('base64');
 const { BALLS, Game, makePokemon, maxHp, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, FISHING_SPECIES_IDS, xpProgress } = await import(`data:text/javascript;base64,${encoded}`);
+const controlsBuild = await build({ entryPoints: ['src/controls.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
+const controlsEncoded = Buffer.from(controlsBuild.outputFiles[0].contents).toString('base64');
+const { steer, TURN_RATE } = await import(`data:text/javascript;base64,${controlsEncoded}`);
 const speciesBuild = await build({ entryPoints: ['src/species.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
 const speciesEncoded = Buffer.from(speciesBuild.outputFiles[0].contents).toString('base64');
 const { STARTER_IDS, randomStarter, rarityOf, RARITY_WEIGHT, species, SPECIES, minimumWildLevel, homeRegion, habitat, availableMoves, move, typeEffectiveness } = await import(`data:text/javascript;base64,${speciesEncoded}`);
@@ -11,6 +14,17 @@ const { STARTER_IDS, randomStarter, rarityOf, RARITY_WEIGHT, species, SPECIES, m
 const originalRandom = Math.random;
 Math.random = () => 0;
 try {
+  const turnedRight = steer(Math.PI, 1, 0, Math.PI / (2 * TURN_RATE));
+  assert.ok(Math.abs(turnedRight.heading - Math.PI / 2) < 1e-9, 'Right should turn east');
+  assert.equal(turnedRight.x, 0, 'Steering alone moved the player');
+  assert.equal(turnedRight.z, 0, 'Steering alone moved the player');
+  const forward = steer(turnedRight.heading, 0, 1, 0.1);
+  const backward = steer(turnedRight.heading, 0, -1, 0.1);
+  assert.ok(forward.x > 0.99 && Math.abs(forward.z) < 1e-9, 'Forward did not follow facing');
+  assert.ok(backward.x < -0.99 && Math.abs(backward.z) < 1e-9 && backward.heading === forward.heading, 'Backing up changed facing');
+  const curve = steer(Math.PI, 1, 1, 0.2);
+  assert.ok(curve.x > 0 && curve.z < 0, 'Turning while moving did not make a curved path');
+  assert.equal(Game.fresh('facing-check', 7).data.heading, Math.PI, 'New games should face north');
   assert.equal(STARTER_IDS.length, 30);
   assert.equal(new Set(STARTER_IDS).size, 30);
   assert.ok(STARTER_IDS.every((id) => species(id).evolvesFrom === null));
@@ -313,7 +327,7 @@ try {
   assert.equal(game.data.x, 1.5);
   assert.equal(game.data.z, 1.5);
   assert.equal(game.data.party[0].hp, maxHp(game.data.party[0]));
-  console.log('Checked fishing rod purchase and 70% bite, raft, XP and evolution, rarity, capture, tracking, battles, and faint recovery.');
+  console.log('Checked steering, fishing rod purchase and 70% bite, raft, XP and evolution, rarity, capture, tracking, battles, and faint recovery.');
 } finally {
   Math.random = originalRandom;
 }

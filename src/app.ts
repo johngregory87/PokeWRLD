@@ -6,6 +6,7 @@ import { WorldView } from './view';
 import { hasSpriteCode, loadSpriteCode, portrait } from './portrait';
 import { GameAudio, type MusicScene } from './audio';
 import { itemArt, type ItemKind } from './items';
+import { steer } from './controls';
 
 const SAVE_KEY = 'pokewrld.game.v2';
 const OLD_SAVE_KEY = 'pokewrld.exploration.v1';
@@ -65,6 +66,7 @@ function parseSave(raw: string): SaveData | null {
   const data = JSON.parse(raw) as Partial<SaveData>;
   if (data.version !== 2 || typeof data.seed !== 'string' || data.seed.length > 80 || !Number.isFinite(data.x) || !Number.isFinite(data.z) || !Number.isFinite(data.money) || !Number.isFinite(data.balls) || !Number.isFinite(data.potions) || typeof data.surf !== 'boolean' || !Array.isArray(data.party) || !data.party.length || data.party.length > 6 || !Array.isArray(data.storage) || !Array.isArray(data.seen) || !Array.isArray(data.caught)) return null;
   data.stones ??= 0;
+  data.heading = Number.isFinite(data.heading) ? Math.atan2(Math.sin(data.heading!), Math.cos(data.heading!)) : Math.PI;
   data.greatBalls ??= 0;
   data.ultraBalls ??= 0;
   data.linkCables ??= 0;
@@ -124,6 +126,7 @@ if (!loadedGame) {
 }
 let world = new World(game.data.seed);
 let view = new WorldView(gameElement, world);
+view.setFacing(game.data.heading, true);
 function restoreInterior(): void {
   const inside = game.data.inside;
   if (!inside) return;
@@ -383,7 +386,7 @@ function renderPanel(): void {
       <div class="row"><span>Audio volume</span><div class="actions"><button data-action="volume-down" aria-label="Lower audio volume">−</button><strong>${Math.round(settings.volume * 100)}%</strong><button data-action="volume-up" aria-label="Raise audio volume">+</button></div></div>
       <div class="row"><span>Camera zoom</span><div class="actions"><button data-action="zoom-out">−</button><strong>${settings.zoom}</strong><button data-action="zoom-in">+</button></div></div>
       <p class="muted">Audio begins after your first tap or key press. Each biome creates a fresh melody as you explore.</p>
-      <p class="muted">Move with WASD or arrow keys. Hold Shift to run. Walk into a building door, then approach the shopkeeper or Centre nurse and press E or tap Talk. Use the Centre PC for storage and sales. Walk south through the doorway to leave. Esc closes a panel.</p>${close}`;
+      <p class="muted">Up/W moves forward, Down/S backs up, and Left/Right or A/D steers. Hold Shift to run. Walk into a building door, then approach the shopkeeper or Centre nurse and press E or tap Talk. Use the Centre PC for storage and sales. Leave through the south doorway. Esc closes a panel.</p>${close}`;
   } else if (panel === 'house' && activeBuilding) {
     const trade = tradeOffer(activeBuilding);
     const traded = game.data.trades.includes(trade.key);
@@ -497,6 +500,7 @@ dialogElement.addEventListener('click', (event) => {
       game = Game.fresh(seed, speciesId, shiny);
       world = new World(seed);
       view = new WorldView(gameElement, world);
+      view.setFacing(game.data.heading, true);
       restoreInterior();
       applySettings();
       seedElement.value = seed;
@@ -649,6 +653,7 @@ importFile.addEventListener('change', async () => {
       view = new WorldView(gameElement, world);
       applySettings();
     } else view.exitBuilding();
+    view.setFacing(game.data.heading, true);
     restoreInterior();
     seedElement.value = data.seed;
     panel = null;
@@ -698,16 +703,16 @@ touchInteractButton.addEventListener('click', interact);
 function frame(now: number): void {
   const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
-  let mx = Number(keys.has('d') || keys.has('arrowright')) - Number(keys.has('a') || keys.has('arrowleft'));
-  let mz = Number(keys.has('s') || keys.has('arrowdown')) - Number(keys.has('w') || keys.has('arrowup'));
+  const turnInput = Number(keys.has('d') || keys.has('arrowright')) - Number(keys.has('a') || keys.has('arrowleft'));
+  const forwardInput = Number(keys.has('w') || keys.has('arrowup')) - Number(keys.has('s') || keys.has('arrowdown'));
+  const motion = !game.battle && !panel ? steer(game.data.heading, turnInput, forwardInput, dt) : { heading: game.data.heading, x: 0, z: 0 };
+  game.data.heading = motion.heading;
+  const mx = motion.x, mz = motion.z;
   const oldX = game.data.x;
   const oldZ = game.data.z;
   let insideMovement = 0;
   if (!game.data.inside && lastEnteredDoor && Math.hypot(game.data.x - (lastEnteredDoor.x + 0.5), game.data.z - (lastEnteredDoor.z + 2.25)) > 1.25) lastEnteredDoor = null;
   if (!game.battle && !panel && (mx || mz)) {
-    const length = Math.hypot(mx, mz);
-    mx /= length;
-    mz /= length;
     const speed = keys.has('shift') ? 8 : 4.5;
     if (game.data.inside) {
       const inside = game.data.inside;
@@ -745,6 +750,7 @@ function frame(now: number): void {
   }
   const tile = world.tile(Math.floor(game.data.x), Math.floor(game.data.z));
   const travelled = Math.hypot(game.data.x - oldX, game.data.z - oldZ);
+  view.setFacing(game.data.heading);
   if (!game.battle && !panel && (travelled > 0.005 || insideMovement > 0.005)) audio.play(!game.data.inside && tile.kind === 'water' ? 'splash' : 'step');
   const musicScene: MusicScene = game.battle ? 'battle' : game.data.inside
     ? (world.buildingAt(game.data.inside.x, game.data.inside.z)?.kind ?? 'house')

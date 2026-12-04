@@ -166,6 +166,16 @@ export class WorldView {
 
   setReducedMotion(enabled: boolean): void { this.reducedMotion = enabled; }
 
+  setFacing(heading: number, snap = false): void {
+    this.playerRig.root.rotation.y = heading;
+    this.desiredCameraYaw = heading;
+    if (snap) {
+      this.cameraYaw = heading;
+      this.lastPlayerX = null;
+      this.lastPlayerZ = null;
+    }
+  }
+
   compassRotation(): number {
     this.camera.getWorldDirection(this.compassDirection);
     return Math.atan2(this.compassDirection.x, this.compassDirection.z) - Math.PI;
@@ -208,9 +218,7 @@ export class WorldView {
     const distance = Math.hypot(dx, dz);
     const walking = distance > 0.001 && distance <= dt * 10 + 0.05;
     if (walking) {
-      this.playerRig.root.rotation.y = Math.atan2(dx, dz);
       this.playerWalkPhase += distance * 11;
-      this.cameraYaw = this.desiredCameraYaw = Math.atan2(dx, dz);
     }
     this.characters.pose(this.playerRig, this.playerWalkPhase, walking && !this.reducedMotion ? 1 : 0);
     this.lastPlayerX = x;
@@ -415,9 +423,7 @@ export class WorldView {
     const distance = Math.hypot(dx, dz);
     const walking = distance > 0.001 && distance <= dt * 10 + 0.05;
     if (walking) {
-      this.playerRig.root.rotation.y = Math.atan2(dx, dz);
       this.playerWalkPhase += distance * 11;
-      this.desiredCameraYaw = Math.atan2(dx, dz);
     }
     const turn = Math.atan2(Math.sin(this.desiredCameraYaw - this.cameraYaw), Math.cos(this.desiredCameraYaw - this.cameraYaw));
     this.cameraYaw += turn * (this.reducedMotion ? 1 : 1 - Math.exp(-8 * dt));
