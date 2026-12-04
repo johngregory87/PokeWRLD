@@ -52,6 +52,13 @@ body.large-text #position, body.large-text #tracking, body.large-text .hint, bod
 .party-status { flex: 1 1 180px; }
 .row:last-child { border: 0; }
 .row small { opacity: .7; }
+.shop-item { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #ffffff22; }
+.shop-item:last-of-type { border-bottom: 0; }
+.item-art { display: block; width: 64px; height: 64px; border-radius: 12px; background: radial-gradient(circle at 35% 25%, #e8f8e44d, #35563d66); }
+.shop-item-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.shop-item-info span { color: #f9dfa1; }
+.shop-item-info small { opacity: .78; }
+.shop-owned { color: #c6e9b2; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
 .meter { height: 10px; border-radius: 20px; background: #0d1d16; overflow: hidden; margin: 4px 0 10px; }
 .meter span { display: block; height: 100%; background: #78d47e; }
@@ -128,6 +135,9 @@ button:hover { background: #fff3bf; }
   #overlay { padding: 6px; }
   #dialog { max-height: calc(100dvh - 12px); padding: 13px; }
   #dialog button { min-height: 39px; }
+  .shop-item { grid-template-columns: 52px minmax(0, 1fr) auto; gap: 8px; }
+  .shop-item .item-art { width: 52px; height: 52px; }
+  .shop-item button { padding: 7px; }
   .dex-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dex-feature-art { flex-basis: 94px; }
   .brand span { display: none; }

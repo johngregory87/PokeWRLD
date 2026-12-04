@@ -1,10 +1,11 @@
 import './style.css';
-import { Game, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type Battle, type Pokemon, type SaveData } from './game';
+import { BALLS, Game, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData } from './game';
 import { dexNumber, displayName, encounterPool, minimumWildLevel, rarityOf, ROSTER_VERSION, SPECIES, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { World, type Building } from './world';
 import { WorldView } from './view';
 import { hasSpriteCode, loadSpriteCode, portrait } from './portrait';
 import { GameAudio, type MusicScene } from './audio';
+import { itemArt, type ItemKind } from './items';
 
 const SAVE_KEY = 'pokewrld.game.v2';
 const OLD_SAVE_KEY = 'pokewrld.exploration.v1';
@@ -63,12 +64,14 @@ function parseSave(raw: string): SaveData | null {
   const data = JSON.parse(raw) as Partial<SaveData>;
   if (data.version !== 2 || typeof data.seed !== 'string' || data.seed.length > 80 || !Number.isFinite(data.x) || !Number.isFinite(data.z) || !Number.isFinite(data.money) || !Number.isFinite(data.balls) || !Number.isFinite(data.potions) || typeof data.surf !== 'boolean' || !Array.isArray(data.party) || !data.party.length || data.party.length > 6 || !Array.isArray(data.storage) || !Array.isArray(data.seen) || !Array.isArray(data.caught)) return null;
   data.stones ??= 0;
+  data.greatBalls ??= 0;
+  data.ultraBalls ??= 0;
   data.linkCables ??= 0;
   data.rod ??= false;
   data.tracker ??= false;
   data.shinySeen ??= [];
   data.shinyCaught ??= [];
-  if (!Number.isFinite(data.stones) || !Number.isFinite(data.linkCables) || typeof data.rod !== 'boolean' || typeof data.tracker !== 'boolean') return null;
+  if (!Number.isInteger(data.greatBalls) || data.greatBalls < 0 || !Number.isInteger(data.ultraBalls) || data.ultraBalls < 0 || !Number.isFinite(data.stones) || !Number.isFinite(data.linkCables) || typeof data.rod !== 'boolean' || typeof data.tracker !== 'boolean') return null;
   if (!Array.isArray(data.shinySeen) || !Array.isArray(data.shinyCaught) || [...data.shinySeen, ...data.shinyCaught].some((id) => !Number.isInteger(id) || id < 1 || id > SPECIES_COUNT)) return null;
   for (const mon of [...data.party, ...data.storage]) {
     if (!mon || typeof mon.uid !== 'string' || !/^[a-f0-9-]{36}$/i.test(mon.uid) || !Number.isInteger(mon.speciesId) || mon.speciesId < 1 || mon.speciesId > SPECIES_COUNT || !Number.isInteger(mon.level) || mon.level < 1 || !Number.isFinite(mon.hp) || !Number.isFinite(mon.xp)) return null;
@@ -238,7 +241,7 @@ function renderBattle(): void {
       ${game.movesFor(lead).map((move) => `<button data-action="attack" data-move="${move.id}" ${game.ppFor(lead, move) <= 0 ? 'disabled' : ''}>${displayName(move.name)} · ${displayName(move.type)} · ${move.damageClass === 'status' ? 'Status' : move.power ? move.power : 'Varies'} · ${game.ppFor(lead, move)}/${move.pp} PP</button>`).join('')}
       <button data-action="daze">Daze</button>
       <button data-action="guard">Guard</button>
-      <button data-action="ball">Poké Ball (${game.data.balls})</button>
+      ${(Object.keys(BALLS) as BallKind[]).map((kind) => `<button data-action="ball" data-kind="${kind}" ${game.data[BALLS[kind].inventory] <= 0 ? 'disabled' : ''}>${BALLS[kind].name} (${game.data[BALLS[kind].inventory]})</button>`).join('')}
       <button data-action="potion">Potion (${game.data.potions})</button>
       <button data-action="run">Run</button>
     </div><h3>Switch Pokémon</h3><div class="actions">${game.data.party.map((mon, i) => `<button data-action="switch" data-index="${i}" ${mon.hp <= 0 || mon === lead ? 'disabled' : ''}>${monName(mon)} ${mon.hp}/${maxHp(mon)}</button>`).join('')}</div>`;
@@ -247,6 +250,10 @@ function renderBattle(): void {
 function evolutionButtons(mon: Pokemon, availableOnly = false): string {
   const available = new Set(game.evolutionOptions(mon).map((entry) => entry.id));
   return game.evolutionCandidates(mon).filter((entry) => !availableOnly || available.has(entry.id)).map((entry) => `<button data-action="evolve" data-uid="${mon.uid}" data-target="${entry.id}" ${available.has(entry.id) ? '' : 'disabled'}>Evolve to ${displayName(entry.name)} · ${game.evolutionRequirement(mon, entry)}</button>`).join('');
+}
+
+function shopRow(kind: ItemKind, name: string, price: number, detail: string, action: string, stock?: number, owned = false): string {
+  return `<div class="shop-item">${itemArt(kind)}<div class="shop-item-info"><strong>${name}</strong><span>₽${price}${stock === undefined ? '' : ` · In bag: ${stock}`}</span><small>${detail}</small></div>${owned ? '<strong class="shop-owned">Owned</strong>' : `<button data-action="${action}"${kind === 'poke' || kind === 'great' || kind === 'ultra' ? ` data-kind="${kind}"` : ''}>Buy one</button>`}</div>`;
 }
 
 function renderDexList(): void {
@@ -315,7 +322,7 @@ function renderPanel(): void {
       <div class="starter-card">${selected ? `${portrait(selected.id, 'portrait', starterOffer.shiny)}<div><strong>${starterOffer.shiny ? '✦ Shiny ' : ''}${displayName(selected.name)}</strong><small>Generation ${starterOffer.generation} · ${selected.types.map(displayName).join(' / ')} · Lv 5</small></div>` : '<p>Select a starter to see it here.</p>'}</div>
       <div class="starter-actions"><button data-action="accept-starter" ${selected ? '' : 'disabled'}>${selected ? `Start with ${starterOffer.shiny ? 'Shiny ' : ''}${displayName(selected.name)}` : 'Choose a starter'}</button>${starterOffer.replaceGame ? '<button data-action="cancel-starter">Keep current game</button>' : ''}</div>`;
   } else if (panel === 'party') {
-    dialogElement.innerHTML = `<h2>Your party</h2><p>Money: ₽${game.data.money} · Balls: ${game.data.balls} · Potions: ${game.data.potions} · Evolution Items: ${game.data.stones} · Link Cables: ${game.data.linkCables} · ${game.data.rod ? 'Fishing rod owned' : 'No fishing rod'}</p>
+    dialogElement.innerHTML = `<h2>Your party</h2><p>Money: ₽${game.data.money} · Poké Balls: ${game.data.balls} · Great Balls: ${game.data.greatBalls} · Ultra Balls: ${game.data.ultraBalls} · Potions: ${game.data.potions} · Evolution Items: ${game.data.stones} · Link Cables: ${game.data.linkCables} · ${game.data.rod ? 'Fishing rod owned' : 'No fishing rod'}</p>
       ${game.data.party.map((mon) => `<div class="row"><div class="party-status"><strong>${monName(mon)} · Lv ${mon.level}</strong><br><small>HP ${mon.hp}/${maxHp(mon)} · ${species(mon.speciesId).types.join(' / ')}${mon.status ? ` · ${displayName(mon.status)}` : ''}</small>${health(mon)}${experience(mon)}<small>${game.movesFor(mon).map((entry) => `${displayName(entry.name)} ${game.ppFor(mon, entry)}/${entry.pp}`).join(' · ')}</small></div><div class="actions">${evolutionButtons(mon, true)}</div></div>`).join('')}
       <p class="muted">Defeat wild Pokémon for XP. Evolve eligible Pokémon here; visit a Centre to change your party. Storage: ${game.data.storage.length} Pokémon.</p>${close}`;
   } else if (panel === 'dex') {
@@ -327,7 +334,7 @@ function renderPanel(): void {
     renderDexList();
   } else if (panel === 'centre') {
     dialogElement.innerHTML = `<h2>Pokémon Centre · Nurse</h2><p>Welcome! I can heal your party.</p>
-      <div class="actions"><button data-action="heal">Heal party</button>${game.data.balls === 0 ? '<button data-action="emergency-balls">Collect 3 basic balls</button>' : ''}</div>
+      <div class="actions"><button data-action="heal">Heal party</button>${game.data.balls + game.data.greatBalls + game.data.ultraBalls === 0 ? '<button data-action="emergency-balls">Collect 3 basic balls</button>' : ''}</div>
       <p class="muted">Use the PC on the right to arrange your party, access storage, or sell Pokémon.</p>${close}`;
   } else if (panel === 'pc') {
     const pageCount = Math.max(1, Math.ceil(game.data.storage.length / 30));
@@ -340,13 +347,15 @@ function renderPanel(): void {
       <div class="actions"><button data-action="storage-prev" ${storagePage === 0 ? 'disabled' : ''}>Previous</button><span>Page ${storagePage + 1}/${pageCount}</span><button data-action="storage-next" ${storagePage + 1 >= pageCount ? 'disabled' : ''}>Next</button></div>${close}`;
   } else if (panel === 'shop') {
     dialogElement.innerHTML = `<h2>Poké Mart</h2><p>Money: ₽${game.data.money}</p>
-      <div class="row"><span>Poké Ball · ₽200</span><button data-action="buy-ball">Buy one</button></div>
-      <div class="row"><span>Potion · ₽300</span><button data-action="buy-potion">Buy one</button></div>
-      <div class="row"><span>Evolution Item · ₽500</span><button data-action="buy-stone">Buy one</button></div>
-      <div class="row"><span>Link Cable · ₽500</span><button data-action="buy-cable">Buy one</button></div>
-      <div class="row"><span>Fishing Rod · ₽${ROD_PRICE}<br><small>Fish from shore for common water Pokémon</small></span>${game.data.rod ? '<strong>Owned</strong>' : '<button data-action="buy-rod">Buy rod</button>'}</div>
-      <div class="row"><span>Pokémon Tracker · ₽${TRACKER_PRICE}<br><small>Locate a species from the Pokédex; finds a new location after it appears</small></span>${game.data.tracker ? '<strong>Owned</strong>' : '<button data-action="buy-tracker">Buy tracker</button>'}</div>
-      <div class="row"><span>Raft · ₽${RAFT_PRICE}<br><small>Travel across rivers and oceans</small></span>${game.data.surf ? '<strong>Owned</strong>' : '<button data-action="buy-raft">Buy raft</button>'}</div>${close}`;
+      ${shopRow('poke', BALLS.poke.name, BALLS.poke.price, 'Standard catch chance', 'buy-ball', game.data.balls)}
+      ${shopRow('great', BALLS.great.name, BALLS.great.price, '1.5× catch chance', 'buy-ball', game.data.greatBalls)}
+      ${shopRow('ultra', BALLS.ultra.name, BALLS.ultra.price, '2× catch chance', 'buy-ball', game.data.ultraBalls)}
+      ${shopRow('potion', 'Potion', 300, 'Restore 20 HP in battle', 'buy-potion', game.data.potions)}
+      ${shopRow('stone', 'Evolution Item', 500, 'Evolve eligible Pokémon', 'buy-stone', game.data.stones)}
+      ${shopRow('cable', 'Link Cable', 500, 'Evolve Pokémon that need a trade', 'buy-cable', game.data.linkCables)}
+      ${shopRow('rod', 'Fishing Rod', ROD_PRICE, 'Fish from shore for common water Pokémon', 'buy-rod', undefined, game.data.rod)}
+      ${shopRow('tracker', 'Pokémon Tracker', TRACKER_PRICE, 'Locate a species from the Pokédex', 'buy-tracker', undefined, game.data.tracker)}
+      ${shopRow('raft', 'Raft', RAFT_PRICE, 'Travel across rivers and oceans', 'buy-raft', undefined, game.data.surf)}${close}`;
   } else if (panel === 'settings') {
     dialogElement.innerHTML = `<h2>Settings</h2><p>Adjust the view and interface.</p>
       <div class="row"><span>Large text</span><button data-action="large-text">${settings.largeText ? 'On' : 'Off'}</button></div>
@@ -492,7 +501,7 @@ dialogElement.addEventListener('click', (event) => {
     if (action === 'attack') result = game.attack(Number(target.dataset.move));
     if (action === 'daze') result = game.daze();
     if (action === 'guard') result = game.guard();
-    if (action === 'ball') result = game.throwBall();
+    if (action === 'ball') result = game.throwBall(target.dataset.kind === 'great' || target.dataset.kind === 'ultra' ? target.dataset.kind : 'poke');
     if (action === 'potion') result = game.potion();
     if (action === 'run') result = game.run();
     if (action === 'switch') result = game.switchTo(Number(target.dataset.index));
@@ -523,18 +532,23 @@ dialogElement.addEventListener('click', (event) => {
   if (action === 'dex-prev') dexPage = Math.max(0, dexPage - 1);
   if (action === 'dex-next') dexPage++;
   if (action === 'evolve') { const result = game.evolve(target.dataset.uid!, Number(target.dataset.target)); if (result.includes(' evolved into ')) audio.play('evolve'); showMessage(result); }
-  if (action === 'emergency-balls' && game.data.balls === 0) { game.data.balls = 3; showMessage('The Centre supplied 3 Poké Balls.'); }
+  if (action === 'emergency-balls' && game.data.balls + game.data.greatBalls + game.data.ultraBalls === 0) { game.data.balls = 3; showMessage('The Centre supplied 3 Poké Balls.'); }
   if (action === 'storage-prev') storagePage = Math.max(0, storagePage - 1);
   if (action === 'storage-next') storagePage++;
   if (action === 'buy-raft') { const result = game.buyRaft(); if (result.includes('purchased')) audio.play('buy'); showMessage(result); }
   if (action === 'buy-rod') { const result = game.buyRod(); if (result.includes('purchased')) audio.play('buy'); showMessage(result); }
   if (action === 'buy-tracker') { const result = game.buyTracker(); if (result.includes('purchased')) audio.play('buy'); showMessage(result); }
-  if (action === 'buy-ball' || action === 'buy-potion' || action === 'buy-stone' || action === 'buy-cable') {
-    const cost = action === 'buy-ball' ? 200 : action === 'buy-potion' ? 300 : 500;
+  if (action === 'buy-ball') {
+    const kind: BallKind = target.dataset.kind === 'great' || target.dataset.kind === 'ultra' ? target.dataset.kind : 'poke';
+    const result = game.buyBall(kind);
+    if (result.includes('purchased')) audio.play('buy');
+    showMessage(result);
+  }
+  if (action === 'buy-potion' || action === 'buy-stone' || action === 'buy-cable') {
+    const cost = action === 'buy-potion' ? 300 : 500;
     if (game.data.money < cost) showMessage('Not enough money.');
     else {
       game.data.money -= cost;
-      if (action === 'buy-ball') game.data.balls++;
       if (action === 'buy-potion') game.data.potions++;
       if (action === 'buy-stone') game.data.stones++;
       if (action === 'buy-cable') game.data.linkCables++;
@@ -746,7 +760,7 @@ function frame(now: number): void {
     touchInteractButton.textContent = 'Talk / Enter';
   }
   positionElement.textContent = `X ${Math.floor(game.data.x)} · Z ${Math.floor(game.data.z)} · Seed ${game.data.seed}`;
-  progressElement.textContent = `Pokédex ${game.data.caught.length}/${SPECIES_COUNT} · ₽${game.data.money} · ${game.data.balls} balls`;
+  progressElement.textContent = `Pokédex ${game.data.caught.length}/${SPECIES_COUNT} · ₽${game.data.money} · ${game.data.balls + game.data.greatBalls + game.data.ultraBalls} balls`;
   if (game.data.tracker && game.data.trackedSpeciesId) {
     const target = game.locationCoordinates(game.data.trackedSpeciesId);
     const dx = target.x - game.data.x;

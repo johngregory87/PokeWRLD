@@ -1,0 +1,45 @@
+export type ItemKind = 'poke' | 'great' | 'ultra' | 'potion' | 'stone' | 'cable' | 'rod' | 'tracker' | 'raft';
+
+const names: Record<ItemKind, string> = {
+  poke: 'Poké Ball', great: 'Great Ball', ultra: 'Ultra Ball', potion: 'Potion', stone: 'Evolution Item',
+  cable: 'Link Cable', rod: 'Fishing Rod', tracker: 'Pokémon Tracker', raft: 'Raft',
+};
+
+function ballArt(top: string, accent: string, detail: string): string {
+  const clip = `ball-shape-${top.slice(1)}`;
+  return `<defs><clipPath id="${clip}"><circle cx="32" cy="33" r="23"/></clipPath></defs>
+    <circle cx="32" cy="35" r="24" fill="#071621" opacity=".28"/>
+    <g clip-path="url(#${clip})"><rect x="7" y="9" width="50" height="25" fill="${top}"/><rect x="7" y="34" width="50" height="24" fill="#f4f0e7"/>
+    <path d="M8 34h48" stroke="#18242d" stroke-width="7"/><path d="M15 24c3-7 9-11 18-12" fill="none" stroke="#fff" stroke-opacity=".38" stroke-width="4" stroke-linecap="round"/>
+    ${detail}</g><circle cx="32" cy="33" r="23" fill="none" stroke="#16232b" stroke-width="3"/>
+    <circle cx="32" cy="34" r="8" fill="#192530"/><circle cx="32" cy="34" r="5" fill="${accent}" stroke="#fff" stroke-width="2"/>`;
+}
+
+const pictures: Record<ItemKind, string> = {
+  poke: ballArt('#e94b46', '#f8f8ef', ''),
+  great: ballArt('#307ac9', '#f8f8ef', '<path d="M12 20l10 4 4 8-13-5M52 20l-10 4-4 8 13-5" fill="#e84445" stroke="#23344a" stroke-width="1.5"/>'),
+  ultra: ballArt('#26333e', '#f6c748', '<path d="M15 15l10 14 7-9 7 9 10-14-7-4-10 9-10-9z" fill="#f4c43e" stroke="#26333e" stroke-width="1.5"/>'),
+  potion: `<ellipse cx="32" cy="55" rx="18" ry="4" fill="#071621" opacity=".24"/><path d="M28 7h8v10h-8z" fill="#d8edf0" stroke="#334961" stroke-width="2"/>
+    <path d="M24 17h16l3 7-3 3 4 20c1 5-4 8-12 8s-13-3-12-8l4-20-3-3z" fill="#68bbdb" stroke="#294c68" stroke-width="2.5"/>
+    <path d="M22 36h20l2 11c1 5-4 8-12 8s-13-3-12-8z" fill="#e774b4"/><rect x="24" y="31" width="16" height="10" rx="2" fill="#f7edec"/>
+    <path d="M30 32v8m-4-4h12" stroke="#db4d83" stroke-width="2.5"/><path d="M25 25h13" stroke="#fff" stroke-width="2" opacity=".7"/>`,
+  stone: `<ellipse cx="32" cy="55" rx="20" ry="4" fill="#071621" opacity=".24"/><path d="M32 7l17 12 6 19-23 18L9 38l6-19z" fill="#9e6be4" stroke="#4e3989" stroke-width="3"/>
+    <path d="M32 7v49M15 19l17 8 17-8M9 38l23-11 23 11" fill="none" stroke="#dfc5ff" stroke-width="2" opacity=".75"/>
+    <path d="M32 12l10 10-10 7-10-7z" fill="#f5d77c" opacity=".85"/>`,
+  cable: `<ellipse cx="32" cy="56" rx="24" ry="4" fill="#071621" opacity=".24"/><path d="M15 26c-2 19 4 27 17 27s19-8 17-27" fill="none" stroke="#584bb0" stroke-width="7" stroke-linecap="round"/>
+    <path d="M10 9h11v17H10zM43 9h11v17H43z" fill="#d4d9e5" stroke="#314259" stroke-width="2.5"/>
+    <path d="M13 8V4m5 4V4m29 4V4m5 4V4" stroke="#e6c66b" stroke-width="3" stroke-linecap="round"/><path d="M13 17h5m29 0h5" stroke="#77a9e4" stroke-width="2"/>`,
+  rod: `<ellipse cx="33" cy="55" rx="24" ry="4" fill="#071621" opacity=".24"/><path d="M16 52L48 9" stroke="#372b24" stroke-width="7" stroke-linecap="round"/><path d="M20 47L46 12" stroke="#b57a3e" stroke-width="4" stroke-linecap="round"/>
+    <path d="M48 9c13 12 8 28-1 32" fill="none" stroke="#dce6e8" stroke-width="1.5"/><path d="M47 39v8" stroke="#dce6e8" stroke-width="1.5"/>
+    <path d="M43 46h8l-4 7z" fill="#e24f52" stroke="#8a3239" stroke-width="1.5"/><circle cx="24" cy="38" r="5" fill="#d8c77f" stroke="#4c3b28" stroke-width="2"/>`,
+  tracker: `<ellipse cx="32" cy="56" rx="21" ry="4" fill="#071621" opacity=".24"/><rect x="14" y="9" width="36" height="45" rx="7" fill="#e5c84a" stroke="#534d32" stroke-width="3"/>
+    <rect x="18" y="14" width="28" height="29" rx="3" fill="#203f47"/><circle cx="32" cy="28" r="10" fill="none" stroke="#8dd6bd" stroke-width="1.5"/>
+    <path d="M32 18v20M22 28h20" stroke="#79bdac" opacity=".75"/><path d="M32 19l5 11-5-2-5 2z" fill="#f6865a"/><circle cx="32" cy="48" r="2.5" fill="#283b37"/>`,
+  raft: `<ellipse cx="32" cy="56" rx="25" ry="4" fill="#071621" opacity=".24"/><path d="M10 43l9 8h26l9-8-6-15H16z" fill="#ad7139" stroke="#493225" stroke-width="3"/>
+    <path d="M17 29v21m9-21v22m12-22v22m9-22v21M14 36h36M16 43h32" stroke="#6b452b" stroke-width="2"/>
+    <path d="M14 27h36" stroke="#eac992" stroke-width="4" stroke-linecap="round"/><path d="M32 27V6M33 7l14 15H33z" fill="#f4e6b6" stroke="#725e45" stroke-width="2"/>`,
+};
+
+export function itemArt(kind: ItemKind): string {
+  return `<svg class="item-art" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${names[kind]}">${pictures[kind]}</svg>`;
+}

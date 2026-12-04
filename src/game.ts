@@ -22,6 +22,8 @@ export interface SaveData {
   inside?: { x: number; z: number; px: number; pz: number };
   money: number;
   balls: number;
+  greatBalls: number;
+  ultraBalls: number;
   potions: number;
   stones: number;
   linkCables: number;
@@ -70,6 +72,12 @@ export const SHINY_ODDS = 4096;
 export const ROD_PRICE = 300;
 export const TRACKER_PRICE = 750;
 export const FISHING_SPECIES_IDS = [129, 60, 118, 72, 194, 270] as const;
+export type BallKind = 'poke' | 'great' | 'ultra';
+export const BALLS = {
+  poke: { name: 'Poké Ball', price: 200, multiplier: 1, inventory: 'balls' },
+  great: { name: 'Great Ball', price: 600, multiplier: 1.5, inventory: 'greatBalls' },
+  ultra: { name: 'Ultra Ball', price: 1200, multiplier: 2, inventory: 'ultraBalls' },
+} as const;
 const TRACKER_REGION_OFFSETS: ReadonlyArray<readonly [number, number]> = [[0, 0], [2, 0], [0, 2], [-2, 0], [0, -2], [2, 2], [-2, 2], [-2, -2], [2, -2]];
 
 const favouredBiomes: Record<string, Biome[]> = {
@@ -111,7 +119,7 @@ export class Game {
 
   static fresh(seed: string, starterId = randomStarter(), starterShiny = false): Game {
     if (!(STARTER_IDS as readonly number[]).includes(starterId)) throw new Error(`Invalid starter ${starterId}`);
-    return new Game({ version: 2, rosterVersion: ROSTER_VERSION, seed, x: 1.5, z: 1.5, money: 500, balls: 8, potions: 3, stones: 0, linkCables: 0, surf: false, rod: false, tracker: false, party: [makePokemon(starterId, 5, starterShiny)], storage: [], seen: [starterId], caught: [starterId], shinySeen: starterShiny ? [starterId] : [], shinyCaught: starterShiny ? [starterId] : [], trades: [], trackedSpeciesId: null, trackedMisses: 0, trackedLocationIndex: 0 });
+    return new Game({ version: 2, rosterVersion: ROSTER_VERSION, seed, x: 1.5, z: 1.5, money: 500, balls: 8, greatBalls: 0, ultraBalls: 0, potions: 3, stones: 0, linkCables: 0, surf: false, rod: false, tracker: false, party: [makePokemon(starterId, 5, starterShiny)], storage: [], seen: [starterId], caught: [starterId], shinySeen: starterShiny ? [starterId] : [], shinyCaught: starterShiny ? [starterId] : [], trades: [], trackedSpeciesId: null, trackedMisses: 0, trackedLocationIndex: 0 });
   }
 
   get lead(): Pokemon { return this.data.party.find((mon) => mon.hp > 0) ?? this.data.party[0]; }
@@ -492,14 +500,23 @@ export class Game {
     return log;
   }
 
-  throwBall(): string {
+  buyBall(kind: BallKind): string {
+    const ball = BALLS[kind];
+    if (this.data.money < ball.price) return `A ${ball.name} costs ₽${ball.price}.`;
+    this.data.money -= ball.price;
+    this.data[ball.inventory]++;
+    return `${ball.name} purchased!`;
+  }
+
+  throwBall(kind: BallKind = 'poke'): string {
     if (!this.battle) return '';
-    if (this.data.balls <= 0) return 'You have no Poké Balls.';
-    this.data.balls--;
+    const ball = BALLS[kind];
+    if (this.data[ball.inventory] <= 0) return `You have no ${ball.name}s.`;
+    this.data[ball.inventory]--;
     const wild = this.battle.wild;
     const rate = species(wild.speciesId).captureRate;
     const statusBonus = wild.status === 'sleep' || wild.status === 'freeze' ? 2.5 : wild.status ? 1.5 : this.battle.dazedTurns > 0 ? 1.4 : 1;
-    const chance = Math.min(0.96, Math.max(0.03, ((3 * maxHp(wild) - 2 * wild.hp) * rate) / (3 * maxHp(wild) * 255)) * statusBonus);
+    const chance = Math.min(0.96, Math.max(0.03, ((3 * maxHp(wild) - 2 * wild.hp) * rate) / (3 * maxHp(wild) * 255)) * statusBonus * ball.multiplier);
     if (Math.random() < chance) {
       if (this.data.party.length < 6) this.data.party.push(wild);
       else this.data.storage.push(wild);

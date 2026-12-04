@@ -3,7 +3,7 @@ import { build } from 'esbuild';
 
 const result = await build({ entryPoints: ['src/game.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
 const encoded = Buffer.from(result.outputFiles[0].contents).toString('base64');
-const { Game, makePokemon, maxHp, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, FISHING_SPECIES_IDS, xpProgress } = await import(`data:text/javascript;base64,${encoded}`);
+const { BALLS, Game, makePokemon, maxHp, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, FISHING_SPECIES_IDS, xpProgress } = await import(`data:text/javascript;base64,${encoded}`);
 const speciesBuild = await build({ entryPoints: ['src/species.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
 const speciesEncoded = Buffer.from(speciesBuild.outputFiles[0].contents).toString('base64');
 const { STARTER_IDS, randomStarter, rarityOf, RARITY_WEIGHT, species, SPECIES, minimumWildLevel, homeRegion, habitat, availableMoves, move, typeEffectiveness } = await import(`data:text/javascript;base64,${speciesEncoded}`);
@@ -192,6 +192,31 @@ try {
   assert.ok(game.data.caught.includes(first));
   assert.equal(game.data.balls, 7);
   assert.equal(game.battle, null);
+
+  const ballBuyer = Game.fresh('ball-shop-check', 7);
+  ballBuyer.data.money = 2500;
+  assert.equal(BALLS.great.multiplier, 1.5);
+  assert.equal(BALLS.ultra.multiplier, 2);
+  assert.match(ballBuyer.buyBall('great'), /purchased/);
+  assert.match(ballBuyer.buyBall('ultra'), /purchased/);
+  assert.equal(ballBuyer.data.money, 700);
+  assert.equal(ballBuyer.data.greatBalls, 1);
+  assert.equal(ballBuyer.data.ultraBalls, 1);
+  assert.match(ballBuyer.buyBall('ultra'), /costs/);
+  assert.equal(ballBuyer.data.money, 700);
+
+  const ballHunter = Game.fresh('ball-catch-check', 7);
+  assert.ok(ballHunter.beginEncounter(1, 0, 'grass'));
+  ballHunter.battle.wild = makePokemon(4, 5);
+  ballHunter.data.greatBalls = 1;
+  ballHunter.data.ultraBalls = 1;
+  Math.random = () => 0.1;
+  assert.match(ballHunter.throwBall('poke'), /broke free/);
+  assert.equal(ballHunter.data.balls, 7);
+  assert.match(ballHunter.throwBall('ultra'), /Caught/);
+  assert.equal(ballHunter.data.ultraBalls, 0);
+  assert.equal(ballHunter.data.greatBalls, 1);
+  Math.random = () => 0;
 
   game.data.party.push(makePokemon(2, 5), makePokemon(3, 5), makePokemon(4, 5), makePokemon(5, 5));
   assert.equal(game.data.party.length, 6);
