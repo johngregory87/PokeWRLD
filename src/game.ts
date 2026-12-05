@@ -46,8 +46,6 @@ export interface SaveData {
 export interface Battle {
   wild: Pokemon;
   log: string;
-  dazedTurns: number;
-  guarded: boolean;
   playerStages: Record<number, number>;
   wildStages: Record<number, number>;
   playerConfusion: number;
@@ -182,7 +180,6 @@ export class Game {
   }
 
   private canAct(mon: Pokemon, player: boolean): string | null {
-    if (!player && this.battle!.dazedTurns > 0) { this.battle!.dazedTurns--; return `${monName(mon)} is dazed and misses a turn.`; }
     if (mon.status === 'sleep') {
       if ((mon.statusTurns ?? 1) > 0) {
         mon.statusTurns = Math.max(0, (mon.statusTurns ?? 1) - 1);
@@ -265,12 +262,10 @@ export class Game {
       const hits = chosen.minHits + Math.floor(Math.random() * (chosen.maxHits - chosen.minHits + 1));
       for (let i = 0; i < hits && defender.hp > 0; i++) {
         const hit = this.attackDamage(attacker, defender, chosen, player, power);
-        const guarded = !player && this.battle!.guarded ? 0.5 : 1;
-        const dealt = Math.min(defender.hp, Math.max(1, Math.floor(hit * guarded)));
+        const dealt = Math.min(defender.hp, hit);
         defender.hp -= dealt;
         damage += dealt;
       }
-      this.battle!.guarded = false;
     } else if (chosen.damageClass !== 'status') {
       const fixed = ['sonic-boom', 'dragon-rage'].includes(chosen.name) ? (chosen.name === 'sonic-boom' ? 20 : 40)
         : ['night-shade', 'seismic-toss'].includes(chosen.name) ? attacker.level
@@ -448,7 +443,7 @@ export class Game {
     const wild = makePokemon(chosen.id, lowestWildLevel + Math.floor(Math.random() * (highestWildLevel - lowestWildLevel + 1)), Math.random() < 1 / SHINY_ODDS);
     if (!this.data.seen.includes(chosen.id)) this.data.seen.push(chosen.id);
     if (wild.shiny && !this.data.shinySeen.includes(chosen.id)) this.data.shinySeen.push(chosen.id);
-    this.battle = { wild, log: `A wild ${monName(wild)} appeared!`, dazedTurns: 0, guarded: false, playerStages: {}, wildStages: {}, playerConfusion: 0, wildConfusion: 0, playerSeeded: false, wildSeeded: false, playerProtected: false, wildProtected: false, playerCritBoost: false, wildCritBoost: false, playerAquaRing: false, wildAquaRing: false, playerWish: 0, wildWish: 0, lastPlayerDamage: 0, lastWildDamage: 0, lastPlayerDamageClass: null, lastWildDamageClass: null };
+    this.battle = { wild, log: `A wild ${monName(wild)} appeared!`, playerStages: {}, wildStages: {}, playerConfusion: 0, wildConfusion: 0, playerSeeded: false, wildSeeded: false, playerProtected: false, wildProtected: false, playerCritBoost: false, wildCritBoost: false, playerAquaRing: false, wildAquaRing: false, playerWish: 0, wildWish: 0, lastPlayerDamage: 0, lastWildDamage: 0, lastPlayerDamageClass: null, lastWildDamageClass: null };
     if (this.data.tracker && this.data.trackedSpeciesId === chosen.id) {
       const previous = this.data.trackedLocationIndex;
       const next = Math.floor(Math.random() * (TRACKER_REGION_OFFSETS.length - 1));
@@ -505,7 +500,7 @@ export class Game {
     this.data[ball.inventory]--;
     const wild = this.battle.wild;
     const rate = species(wild.speciesId).captureRate;
-    const statusBonus = wild.status === 'sleep' || wild.status === 'freeze' ? 2.5 : wild.status ? 1.5 : this.battle.dazedTurns > 0 ? 1.4 : 1;
+    const statusBonus = wild.status === 'sleep' || wild.status === 'freeze' ? 2.5 : wild.status ? 1.5 : 1;
     const chance = Math.min(0.96, Math.max(0.03, ((3 * maxHp(wild) - 2 * wild.hp) * rate) / (3 * maxHp(wild) * 255)) * statusBonus * ball.multiplier);
     if (Math.random() < chance) {
       if (this.data.party.length < 6) this.data.party.push(wild);
@@ -532,23 +527,6 @@ export class Game {
     this.data.potions--;
     lead.hp = Math.min(maxHp(lead), lead.hp + 20);
     const log = this.endTurn(`${monName(lead)} recovered HP. ${this.enemyTurn()}`);
-    if (this.battle) this.battle.log = log;
-    return log;
-  }
-
-  guard(): string {
-    if (!this.battle) return '';
-    this.battle.guarded = true;
-    const log = this.endTurn(`${monName(this.lead)} braced for the next hit. ${this.enemyTurn()}`);
-    if (this.battle) this.battle.log = log;
-    return log;
-  }
-
-  daze(): string {
-    if (!this.battle) return '';
-    const success = Math.random() < 0.65;
-    if (success) this.battle.dazedTurns = 2;
-    const log = this.endTurn(`${monName(this.lead)} used Daze. ${success ? this.enemyTurn() : `It failed. ${this.enemyTurn()}`}`);
     if (this.battle) this.battle.log = log;
     return log;
   }

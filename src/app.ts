@@ -259,12 +259,19 @@ function renderBattle(): void {
     <p class="log">${battle.log}</p>
     <div class="actions">
       ${game.movesFor(lead).map((move) => `<button data-action="attack" data-move="${move.id}" ${game.ppFor(lead, move) <= 0 ? 'disabled' : ''}>${displayName(move.name)} · ${displayName(move.type)} · ${move.damageClass === 'status' ? 'Status' : move.power ? move.power : 'Varies'} · ${game.ppFor(lead, move)}/${move.pp} PP</button>`).join('')}
-      <button data-action="daze">Daze</button>
-      <button data-action="guard">Guard</button>
       ${(Object.keys(BALLS) as BallKind[]).map((kind) => `<button data-action="ball" data-kind="${kind}" ${game.data[BALLS[kind].inventory] <= 0 ? 'disabled' : ''}>${BALLS[kind].name} (${game.data[BALLS[kind].inventory]})</button>`).join('')}
       <button data-action="potion">Potion (${game.data.potions})</button>
-      <button data-action="run">Run</button>
+      <button data-action="run">Run (R)</button>
     </div><h3>Switch Pokémon</h3><div class="actions">${game.data.party.map((mon, i) => `<button data-action="switch" data-index="${i}" ${mon.hp <= 0 || mon === lead ? 'disabled' : ''}>${monName(mon)} ${mon.hp}/${maxHp(mon)}</button>`).join('')}</div>`;
+}
+
+function runFromBattle(): void {
+  if (!game.battle) return;
+  const result = game.run();
+  audio.play('run');
+  renderBattle();
+  showMessage(result);
+  save();
 }
 
 function evolutionButtons(mon: Pokemon, availableOnly = false): string {
@@ -518,17 +525,14 @@ dialogElement.addEventListener('click', (event) => {
   if (action === 'close') { closePanel(); return; }
   if (game.battle) {
     if (battleIntro?.phase !== 'ready') return;
+    if (action === 'run') { runFromBattle(); return; }
     let result = '';
     if (action === 'attack') result = game.attack(Number(target.dataset.move));
-    if (action === 'daze') result = game.daze();
-    if (action === 'guard') result = game.guard();
     if (action === 'ball') result = game.throwBall(target.dataset.kind === 'great' || target.dataset.kind === 'ultra' ? target.dataset.kind : 'poke');
     if (action === 'potion') result = game.potion();
-    if (action === 'run') result = game.run();
     if (action === 'switch') result = game.switchTo(Number(target.dataset.index));
-    if (action === 'attack' || action === 'daze' || action === 'guard') audio.play('attack');
+    if (action === 'attack') audio.play('attack');
     if (action === 'ball') audio.play(result.startsWith('Caught ') ? 'catch' : 'ball');
-    if (action === 'run') audio.play('run');
     if (action === 'potion') audio.play('heal');
     if (action === 'switch') audio.play('menu');
     if (!game.battle) { overlayElement.classList.remove('encounter-spiral-active'); overlayElement.hidden = true; showMessage(result); }
@@ -678,7 +682,11 @@ window.addEventListener('keydown', (event) => {
   void audio.unlock();
   if (document.activeElement === seedElement || document.activeElement?.id === 'dex-search') return;
   const key = event.key.toLowerCase();
-  if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift', 'e', 'f', 'escape'].includes(key)) event.preventDefault();
+  if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift', 'e', 'f', 'escape'].includes(key) || (key === 'r' && game.battle)) event.preventDefault();
+  if (key === 'r' && game.battle) {
+    if (!event.repeat) runFromBattle();
+    return;
+  }
   keys.add(key);
   if (key === 'e' && !event.repeat) interact();
   if (key === 'f' && !event.repeat) fish();

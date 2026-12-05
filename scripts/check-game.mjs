@@ -295,10 +295,6 @@ try {
   const tactical = Game.fresh('battle-check');
   assert.ok(tactical.beginEncounter(0, 0, 'grass'));
   const hpBefore = tactical.lead.hp;
-  assert.match(tactical.daze(), /dazed and misses/);
-  assert.equal(tactical.lead.hp, hpBefore);
-  assert.match(tactical.guard(), /braced/);
-  assert.equal(tactical.lead.hp, hpBefore);
   tactical.attack(tactical.movesFor(tactical.lead).find((entry) => entry.power > 0).id);
   assert.ok(tactical.lead.hp <= hpBefore);
 
