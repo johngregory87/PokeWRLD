@@ -17,7 +17,7 @@ The game is single player and saves locally. Every species in the selected roste
 - **Water travel:** Poké Marts sell a ₽300 fishing rod for shore encounters with a small common water pool and a reusable raft for ₽1,000. Fishing has a 70% bite chance; rafting allows travel across rivers, lakes, and oceans and opens the full local water encounter pool. Existing saves with water access retain it.
 - **Battles:** menu-driven, turn-based wild battles with party switching, moves, items, fleeing, experience, fainting, and ball-based capture. The first version can use a compact move and status set, then expand toward full species and move coverage.
 - **Collection:** caught species register in the Pokédex. Party size is six; surplus Pokémon go to storage. The Pokédex shows seen, caught, habitat clues, and completion against the selected roster version.
-- **Settlements:** towns provide basic services. Rare cities have many buildings and NPCs, shops for Poké Balls and potions, a Pokémon Centre for healing and party/storage management, and NPCs offering deterministic trades. Centres also buy Pokémon for money, with safeguards against selling the player's last usable Pokémon.
+- **Settlements:** towns provide basic services. Rare cities have many buildings and NPCs, shops for Poké Balls and potions, a Pokémon Centre for healing and party/storage management, and roaming NPCs who pause regularly and offer deterministic trades. Centres also buy Pokémon for money, with safeguards against selling the player's last usable Pokémon.
 
 ## Technical shape
 

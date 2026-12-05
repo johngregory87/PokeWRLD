@@ -22,6 +22,26 @@ export interface Building {
   depth: number;
 }
 
+export interface TraderSite { x: number; z: number; index: number; extent: number; key: string }
+export interface TraderPosition { x: number; z: number; heading: number; walking: boolean }
+
+// Traders follow the clear streets through a settlement and pause at each stop.
+export function traderPosition(site: TraderSite, time: number): TraderPosition {
+  const walkSeconds = 4.2;
+  const stopSeconds = 2.8;
+  const legSeconds = walkSeconds + stopSeconds;
+  const phase = (time + site.index * legSeconds * 1.5) / legSeconds;
+  const leg = Math.floor(phase) % 4;
+  const progress = Math.min(1, (phase - Math.floor(phase)) * legSeconds / walkSeconds);
+  const stops = [-site.extent, 0, site.extent, 0, -site.extent];
+  const along = stops[leg] + (stops[leg + 1] - stops[leg]) * progress;
+  const direction = Math.sign(stops[leg + 1] - stops[leg]);
+  const walking = progress < 1;
+  return site.index % 2 === 0
+    ? { x: site.x + along, z: site.z + (site.index === 2 ? 0.7 : -0.7), heading: direction > 0 ? Math.PI / 2 : -Math.PI / 2, walking }
+    : { x: site.x + 0.7, z: site.z + along, heading: direction > 0 ? 0 : Math.PI, walking };
+}
+
 export interface Tile {
   kind: TileKind;
   biome: Biome;
@@ -141,6 +161,14 @@ export class World {
     const settlement = this.settlementAtGrid(gx, gz);
     if (!settlement) return null;
     return Math.hypot(x - settlement.x, z - settlement.z) <= settlement.radius + 2 ? settlement : null;
+  }
+
+  traders(settlement: Settlement): TraderSite[] {
+    return Array.from({ length: settlement.kind === 'city' ? 3 : 2 }, (_, index) => ({
+      x: settlement.x, z: settlement.z, index,
+      extent: settlement.kind === 'city' ? 10 : 7,
+      key: `${settlement.x},${settlement.z}:trader:${index}`,
+    }));
   }
 
   buildings(settlement: Settlement): Building[] {

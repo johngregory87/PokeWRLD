@@ -8,7 +8,7 @@ async function importSource(entry) {
   return import(`data:text/javascript;base64,${encoded}`);
 }
 
-const { World } = await importSource('src/world.ts');
+const { World, traderPosition } = await importSource('src/world.ts');
 const { InteriorScene } = await importSource('src/interior.ts');
 const { CharacterFactory } = await importSource('src/characters.ts');
 const { SPECIES, SPECIES_COUNT, homeRegion, habitat, encounterPool, availableMoves } = await importSource('src/species.ts');
@@ -76,6 +76,21 @@ for (let rz = -20; rz <= 20; rz++) {
     if (settlement?.kind === 'city') cities++;
     if (settlement) {
       const buildings = world.buildings(settlement);
+      const traders = world.traders(settlement);
+      assert.equal(traders.length, settlement.kind === 'city' ? 3 : 2, `Wrong number of traders in ${settlement.name}`);
+      assert.equal(new Set(traders.map((trader) => trader.key)).size, traders.length, `Duplicate traders in ${settlement.name}`);
+      for (const trader of traders) {
+        const walking = traderPosition(trader, 1);
+        const stopped = traderPosition(trader, 5);
+        const stillStopped = traderPosition(trader, 6);
+        assert.ok(world.settlementNear(walking.x, walking.z), `Trader left ${settlement.name}`);
+        assert.equal(world.buildingAt(walking.x, walking.z), null, `Trader walked through a building in ${settlement.name}`);
+        if (trader.index === 0) {
+          assert.equal(walking.walking, true);
+          assert.equal(stopped.walking, false);
+          assert.deepEqual([stopped.x, stopped.z], [stillStopped.x, stillStopped.z], 'Trader did not pause long enough to talk');
+        }
+      }
       assert.ok(buildings.some((entry) => entry.kind === 'centre'), `No Centre in ${settlement.name}`);
       assert.ok(buildings.some((entry) => entry.kind === 'shop'), `No shop in ${settlement.name}`);
       for (let i = 0; i < buildings.length; i++) for (let j = i + 1; j < buildings.length; j++) {

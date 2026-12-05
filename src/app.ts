@@ -1,7 +1,7 @@
 import './style.css';
 import { BALLS, Game, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData } from './game';
 import { dexNumber, displayName, encounterPool, minimumWildLevel, rarityOf, ROSTER_VERSION, SPECIES, SPECIES_COUNT, species, STARTER_IDS } from './species';
-import { World, type Building } from './world';
+import { World, type Building, type TraderSite } from './world';
 import { WorldView } from './view';
 import { hasSpriteCode, loadSpriteCode, portrait } from './portrait';
 import { GameAudio, type MusicScene } from './audio';
@@ -24,13 +24,14 @@ const overlayElement = document.querySelector<HTMLDivElement>('#overlay')!;
 const dialogElement = document.querySelector<HTMLDivElement>('#dialog')!;
 const keys = new Set<string>();
 
-type Panel = 'starter' | 'party' | 'dex' | 'centre' | 'pc' | 'shop' | 'house' | 'settings' | null;
+type Panel = 'starter' | 'party' | 'dex' | 'centre' | 'pc' | 'shop' | 'house' | 'trader' | 'settings' | null;
 interface StarterOffer { seed: string; speciesId: number | null; generation: number; shiny: boolean; replaceGame: boolean }
 interface UiSettings { largeText: boolean; highContrast: boolean; reducedMotion: boolean; zoom: number; music: boolean; effects: boolean; volume: number }
 const SETTINGS_KEY = 'pokewrld.settings.v1';
 let panel: Panel = null;
 let starterOffer: StarterOffer | null = null;
 let activeBuilding: Building | null = null;
+let activeTrader: TraderSite | null = null;
 let dexQuery = '';
 let dexPage = 0;
 let dexSelected = 1;
@@ -193,6 +194,7 @@ function closePanel(): void {
   if (panel === 'starter') starterOffer = null;
   panel = null;
   activeBuilding = null;
+  activeTrader = null;
   overlayElement.hidden = true;
 }
 
@@ -307,15 +309,15 @@ function renderDexList(): void {
   if (paging) paging.innerHTML = `<button data-action="dex-prev" ${dexPage === 0 ? 'disabled' : ''}>Previous</button><span>Page ${dexPage + 1}/${pageCount} · ${matches.length} species</span><button data-action="dex-next" ${dexPage + 1 >= pageCount ? 'disabled' : ''}>Next</button>`;
 }
 
-function tradeOffer(building: Building): { request: number; offer: number; key: string } {
-  const rx = Math.round(building.x / 96);
-  const rz = Math.round(building.z / 96);
+function tradeOffer(trader: TraderSite): { request: number; offer: number; key: string } {
+  const rx = Math.round(trader.x / 96);
+  const rz = Math.round(trader.z / 96);
   const pool = encounterPool(rx, rz, 'grass');
   let hash = 2166136261;
-  for (const char of `${game.data.seed}:${building.x},${building.z}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  for (const char of `${game.data.seed}:${trader.key}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
   const request = pool.length ? pool[(hash >>> 0) % pool.length].id : (hash >>> 0) % SPECIES_COUNT + 1;
   const offer = ((request + 199 + ((hash >>> 8) % 500)) % SPECIES_COUNT) + 1;
-  return { request, offer, key: `${building.x},${building.z}` };
+  return { request, offer, key: trader.key };
 }
 
 function ownedPokemon(speciesId: number): { party: number; storage: number; shiny: number; total: number } {
@@ -393,14 +395,16 @@ function renderPanel(): void {
       <div class="row"><span>Audio volume</span><div class="actions"><button data-action="volume-down" aria-label="Lower audio volume">−</button><strong>${Math.round(settings.volume * 100)}%</strong><button data-action="volume-up" aria-label="Raise audio volume">+</button></div></div>
       <div class="row"><span>Camera zoom</span><div class="actions"><button data-action="zoom-out">−</button><strong>${settings.zoom}</strong><button data-action="zoom-in">+</button></div></div>
       <p class="muted">Audio begins after your first tap or key press. Each biome creates a fresh melody as you explore.</p>
-      <p class="muted">Up/W moves forward, Down/S backs up, and Left/Right or A/D steers. Hold Shift to run. Walk into a building door, then approach the shopkeeper or Centre nurse and press E or tap Talk. Use the Centre PC for storage and sales. Leave through the south doorway. Esc closes a panel.</p>${close}`;
+      <p class="muted">Up/W moves forward, Down/S backs up, and Left/Right or A/D steers. Hold Shift to run. Talk to walking traders in towns to see their offers. Walk into a building door, then approach the shopkeeper or Centre nurse and press E or tap Talk. Use the Centre PC for storage and sales. Leave through the south doorway. Esc closes a panel.</p>${close}`;
   } else if (panel === 'house' && activeBuilding) {
-    const trade = tradeOffer(activeBuilding);
+    dialogElement.innerHTML = `<h2>Resident</h2><p>It's good to meet another trainer. The wandering traders near the town centre sometimes have interesting Pokémon to offer.</p>${close}`;
+  } else if (panel === 'trader' && activeTrader) {
+    const trade = tradeOffer(activeTrader);
     const traded = game.data.trades.includes(trade.key);
     const missing = [trade.request, trade.offer].filter((id) => !hasSpriteCode(id));
-    if (missing.length) void loadSpriteCode(missing).then(() => { if (panel === 'house' && activeBuilding && tradeOffer(activeBuilding).key === trade.key) renderPanel(); });
+    if (missing.length) void loadSpriteCode(missing).then(() => { if (panel === 'trader' && activeTrader?.key === trade.key) renderPanel(); });
     const requested = ownedPokemon(trade.request);
-    dialogElement.innerHTML = `<h2>Local trainer</h2><p>${traded ? 'Thanks for the trade!' : `I'll trade my ${displayName(species(trade.offer).name)} for your ${displayName(species(trade.request).name)}.`}</p>
+    dialogElement.innerHTML = `<h2>Wandering trader</h2><p>${traded ? 'Thanks for the trade!' : `I'll trade my ${displayName(species(trade.offer).name)} for your ${displayName(species(trade.request).name)}.`}</p>
       <div class="trade-grid">${tradeCard(trade.request, 'They want')}${tradeCard(trade.offer, 'They offer')}</div>
       ${traded ? '<p class="trade-note">You have already made this trade.</p>' : `<p class="trade-note">${requested.total ? 'You have the Pokémon this trainer wants.' : `Catch or trade for ${displayName(species(trade.request).name)} first.`}</p><button data-action="trade" ${requested.total ? '' : 'disabled'}>Trade Pokémon</button>`} ${close}`;
   }
@@ -428,19 +432,24 @@ function interact(): void {
     const interaction = view.interiorInteractionAt(inside.px, inside.pz);
     if (building && interaction) {
       activeBuilding = building;
+      activeTrader = null;
       panel = interaction === 'nurse' ? 'centre' : interaction;
       audio.play('menu');
       renderPanel();
     } else showMessage(building?.kind === 'centre' ? 'Walk up to the nurse or the PC.' : building?.kind === 'shop' ? 'Walk up to the shopkeeper at the counter.' : 'Walk up to the resident to talk.');
     return;
   }
-  const building = nearbyBuilding();
-  if (building?.kind === 'house') {
-    activeBuilding = building;
-    panel = 'house';
+  const trader = view.nearbyTrader(game.data.x, game.data.z);
+  if (trader) {
+    activeTrader = trader;
+    activeBuilding = null;
+    panel = 'trader';
     audio.play('menu');
     renderPanel();
-  } else showMessage(building ? 'Go inside and walk up to the counter.' : 'There is no one to talk to here.');
+    return;
+  }
+  const building = nearbyBuilding();
+  showMessage(building ? 'Go inside and talk to the person there.' : 'There is no one to talk to here.');
 }
 
 function fish(): void {
@@ -597,8 +606,8 @@ dialogElement.addEventListener('click', (event) => {
     }
   }
   if (action === 'sell') sell(target.dataset.uid!);
-  if (action === 'trade' && activeBuilding) {
-    const trade = tradeOffer(activeBuilding);
+  if (action === 'trade' && activeTrader) {
+    const trade = tradeOffer(activeTrader);
     if (game.data.trades.includes(trade.key)) return;
     const partyIndex = game.data.party.findIndex((mon) => mon.speciesId === trade.request);
     const storageIndex = game.data.storage.findIndex((mon) => mon.speciesId === trade.request);
@@ -661,6 +670,7 @@ importFile.addEventListener('change', async () => {
     restoreInterior();
     seedElement.value = data.seed;
     panel = null;
+    activeTrader = null;
     overlayElement.hidden = true;
     encounterDistance = 0;
     lastEnteredDoor = null;
@@ -832,10 +842,11 @@ function frame(now: number): void {
     interactionHintElement.textContent = label ? `Press E or tap Talk · ${label}` : '';
     touchInteractButton.textContent = interaction === 'pc' ? 'Use PC' : interaction === 'nurse' ? 'Talk to nurse' : interaction === 'shop' ? 'Shop' : 'Talk';
   } else {
-    view.update(game.data.x, game.data.z, dt, keys.has('shift'));
+    view.update(game.data.x, game.data.z, dt, keys.has('shift'), panel !== null);
     placeElement.textContent = tile.settlement ? `${tile.settlement.name} · ${tile.settlement.kind}` : tile.kind === 'grass' ? `Tall grass · ${tile.biome}` : tile.kind === 'water' ? `Rafting · ${tile.biome}` : tile.biome[0].toUpperCase() + tile.biome.slice(1);
-    interactionHintElement.textContent = '';
-    touchInteractButton.textContent = 'Talk / Enter';
+    const trader = view.nearbyTrader(game.data.x, game.data.z);
+    interactionHintElement.textContent = trader ? 'Press E or tap Talk · Wandering trader' : '';
+    touchInteractButton.textContent = trader ? 'Talk to trader' : 'Talk / Enter';
   }
   compassDialElement.style.transform = `rotate(${view.compassRotation()}rad)`;
   positionElement.textContent = `X ${Math.floor(game.data.x)} · Z ${Math.floor(game.data.z)} · Seed ${game.data.seed}`;

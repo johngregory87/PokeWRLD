@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { CHUNK_SIZE, type Building, type Tile, World } from './world';
+import { CHUNK_SIZE, traderPosition, type Building, type Tile, type TraderSite, World } from './world';
 import { roofTexture, serviceBoardTexture, signTexture, terrainAtlas, terrainUvs, wallTexture } from './procedural-textures';
 import { CharacterFactory, type CharacterRig } from './characters';
 import { InteriorScene, type InteriorInteraction } from './interior';
 
-interface NpcActor { rig: CharacterRig; x: number; z: number; phase: number }
+interface NpcActor { rig: CharacterRig; trader: TraderSite }
 interface BoatActor { group: THREE.Group; rig: CharacterRig; x: number; z: number; phase: number }
 
 interface ChunkView {
@@ -230,7 +230,7 @@ export class WorldView {
     this.renderer.render(this.scene, this.camera);
   }
 
-  private makeBuilding(building: Building, group: THREE.Group, npcs: NpcActor[]): void {
+  private makeBuilding(building: Building, group: THREE.Group): void {
     const height = building.kind === 'house' ? 2.15 + Math.abs(building.x * 11 + building.z * 7) % 3 * 0.17 : 2.3;
     const foundation = new THREE.Mesh(this.foundationGeometry, this.foundationMaterial);
     foundation.position.set(building.x + 0.5, 0.07, building.z + 0.5);
@@ -266,17 +266,6 @@ export class WorldView {
       label.position.z = 0.068;
       board.add(label);
       group.add(board);
-    }
-    if (building.kind === 'house') {
-      const hash = Math.abs(Math.imul(building.x, 73856093) ^ Math.imul(building.z, 19349663));
-      const rig = this.characters.create(1 + hash % 5);
-      const x = building.x + 0.5;
-      const z = building.z + 2.8;
-      rig.root.position.set(x, 0, z);
-      rig.root.scale.setScalar(1.04);
-      rig.root.rotation.y = ((hash >>> 5) % 5 - 2) * 0.16;
-      group.add(rig.root);
-      npcs.push({ rig, x, z, phase: hash % 100 / 10 });
     }
   }
 
@@ -333,6 +322,14 @@ export class WorldView {
         const x = cx * CHUNK_SIZE + lx;
         const z = cz * CHUNK_SIZE + lz;
         const tile = this.world.tile(x, z);
+        if (tile.settlement && x === tile.settlement.x && z === tile.settlement.z) {
+          for (const trader of this.world.traders(tile.settlement)) {
+            const rig = this.characters.create(1 + Math.abs(trader.x * 11 + trader.z * 7 + trader.index * 3) % 5);
+            rig.root.scale.setScalar(1.04);
+            group.add(rig.root);
+            npcs.push({ rig, trader });
+          }
+        }
         const y = tile.kind === 'water' ? -0.13 : 0;
         const index = positions.length / 3;
         positions.push(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1);
@@ -362,7 +359,7 @@ export class WorldView {
         if (tile.building) {
           const key = `${tile.building.x},${tile.building.z}`;
           if (!visitedBuildings.has(key) && x === tile.building.x && z === tile.building.z) {
-            this.makeBuilding(tile.building, group, npcs);
+            this.makeBuilding(tile.building, group);
             visitedBuildings.add(key);
           }
         }
@@ -413,7 +410,7 @@ export class WorldView {
     this.chunks.set(`${cx},${cz}`, { group, terrain, water, instances, npcs, boats });
   }
 
-  update(x: number, z: number, dt: number, running = false): void {
+  update(x: number, z: number, dt: number, running = false, pauseTraders = false): void {
     if (!this.reducedMotion) this.waveMaterial.uniforms.time.value += dt;
     this.raft.visible = this.world.tile(Math.floor(x), Math.floor(z)).kind === 'water';
     this.player.position.set(x, this.raft.visible ? 0.18 : 0, z);
@@ -430,7 +427,14 @@ export class WorldView {
     this.characters.pose(this.playerRig, this.playerWalkPhase, walking && !this.raft.visible && !this.reducedMotion ? 1 : 0);
     this.lastPlayerX = x;
     this.lastPlayerZ = z;
-    if (!this.reducedMotion) this.npcTime += dt;
+    if (!this.reducedMotion && !pauseTraders) {
+      const settlement = this.world.settlementNear(x, z);
+      const talkingDistance = settlement && this.world.traders(settlement).some((trader) => {
+        const position = traderPosition(trader, this.npcTime);
+        return Math.hypot(position.x - x, position.z - z) < 2.8;
+      });
+      if (!talkingDistance) this.npcTime += dt;
+    }
     for (const chunk of this.chunks.values()) for (const boat of chunk.boats) {
       const nearby = Math.abs(boat.x - x) < 35 && Math.abs(boat.z - z) < 35;
       boat.group.visible = nearby;
@@ -441,13 +445,12 @@ export class WorldView {
       this.characters.pose(boat.rig, phase, this.reducedMotion ? 0 : 0.18);
     }
     for (const chunk of this.chunks.values()) for (const npc of chunk.npcs) {
-      npc.rig.root.visible = Math.abs(npc.x - x) < 27 && Math.abs(npc.z - z) < 27;
+      const position = traderPosition(npc.trader, this.npcTime);
+      npc.rig.root.visible = Math.abs(position.x - x) < 27 && Math.abs(position.z - z) < 27;
       if (!npc.rig.root.visible) continue;
-      const phase = this.npcTime * 1.8 + npc.phase;
-      const pace = this.reducedMotion ? 0 : Math.sin(phase) * 0.14;
-      npc.rig.root.position.set(npc.x + pace, 0, npc.z);
-      npc.rig.root.rotation.y = pace >= 0 ? 0.22 : -0.22;
-      this.characters.pose(npc.rig, phase * 2, this.reducedMotion ? 0 : 0.35);
+      npc.rig.root.position.set(position.x, 0, position.z);
+      npc.rig.root.rotation.y = position.heading;
+      this.characters.pose(npc.rig, this.npcTime * 8 + npc.trader.index, position.walking && !this.reducedMotion ? 0.55 : 0);
     }
     const target = new THREE.Vector3(x, 0, z);
     const cameraHeight = this.reducedMotion || !walking ? 29 : running ? 14.5 : 21;
@@ -491,6 +494,19 @@ export class WorldView {
       this.chunks.delete(key);
     }
     this.renderer.render(this.scene, this.camera);
+  }
+
+  nearbyTrader(x: number, z: number): TraderSite | null {
+    const settlement = this.world.settlementNear(x, z);
+    if (!settlement) return null;
+    let nearest: TraderSite | null = null;
+    let distance = 2.4;
+    for (const trader of this.world.traders(settlement)) {
+      const position = traderPosition(trader, this.npcTime);
+      const current = Math.hypot(position.x - x, position.z - z);
+      if (current < distance) { nearest = trader; distance = current; }
+    }
+    return nearest;
   }
 
   dispose(): void {
