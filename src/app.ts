@@ -260,7 +260,7 @@ function renderBattle(): void {
     <h3>${monName(lead)} · Lv ${lead.level}</h3><div>HP ${lead.hp}/${maxHp(lead)}${lead.status ? ` · ${displayName(lead.status)}` : ''}</div>${health(lead)}
     <p class="log">${battle.log}</p>
     <div class="actions">
-      ${game.movesFor(lead).map((move) => `<button data-action="attack" data-move="${move.id}" ${game.ppFor(lead, move) <= 0 ? 'disabled' : ''}>${displayName(move.name)} · ${displayName(move.type)} · ${move.damageClass === 'status' ? 'Status' : move.power ? move.power : 'Varies'} · ${game.ppFor(lead, move)}/${move.pp} PP</button>`).join('')}
+      ${game.movesFor(lead).map((move, index) => `<button data-action="attack" data-move="${move.id}" data-move-slot="${index + 1}" aria-keyshortcuts="${index + 1}" ${game.ppFor(lead, move) <= 0 ? 'disabled' : ''}>${index + 1} · ${displayName(move.name)} · ${displayName(move.type)} · ${move.damageClass === 'status' ? 'Status' : move.power ? move.power : 'Varies'} · ${game.ppFor(lead, move)}/${move.pp} PP</button>`).join('')}
       ${(Object.keys(BALLS) as BallKind[]).map((kind) => `<button data-action="ball" data-kind="${kind}" ${game.data[BALLS[kind].inventory] <= 0 ? 'disabled' : ''}>${BALLS[kind].name} (${game.data[BALLS[kind].inventory]})</button>`).join('')}
       <button data-action="potion">Potion (${game.data.potions})</button>
       <button data-action="run">Run (R)</button>
@@ -395,7 +395,7 @@ function renderPanel(): void {
       <div class="row"><span>Audio volume</span><div class="actions"><button data-action="volume-down" aria-label="Lower audio volume">−</button><strong>${Math.round(settings.volume * 100)}%</strong><button data-action="volume-up" aria-label="Raise audio volume">+</button></div></div>
       <div class="row"><span>Camera zoom</span><div class="actions"><button data-action="zoom-out">−</button><strong>${settings.zoom}</strong><button data-action="zoom-in">+</button></div></div>
       <p class="muted">Audio begins after your first tap or key press. Each biome creates a fresh melody as you explore.</p>
-      <p class="muted">Up/W moves forward, Down/S backs up, and Left/Right or A/D steers. Hold Shift to run. Talk to walking traders in towns to see their offers. Walk into a building door, then approach the shopkeeper or Centre nurse and press E or tap Talk. Use the Centre PC for storage and sales. Leave through the south doorway. Esc closes a panel.</p>${close}`;
+      <p class="muted">Up/W moves forward, Down/S backs up, and Left/Right or A/D steers. Hold Shift to run. In battle, keys 1–4 choose the matching move and R escapes. Talk to walking traders in towns to see their offers. Walk into a building door, then approach the shopkeeper or Centre nurse and press E or tap Talk. Use the Centre PC for storage and sales. Leave through the south doorway. Esc closes a panel.</p>${close}`;
   } else if (panel === 'house' && activeBuilding) {
     dialogElement.innerHTML = `<h2>Resident</h2><p>It's good to meet another trainer. The wandering traders near the town centre sometimes have interesting Pokémon to offer.</p>${close}`;
   } else if (panel === 'trader' && activeTrader) {
@@ -690,9 +690,17 @@ window.addEventListener('pointerdown', () => { void audio.unlock(); }, { passive
 document.addEventListener('visibilitychange', () => { void audio.setVisible(!document.hidden); });
 window.addEventListener('keydown', (event) => {
   void audio.unlock();
-  if (document.activeElement === seedElement || document.activeElement?.id === 'dex-search') return;
+  const focused = document.activeElement;
+  if (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement || (focused instanceof HTMLElement && focused.isContentEditable)) return;
   const key = event.key.toLowerCase();
-  if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift', 'e', 'f', 'escape'].includes(key) || (key === 'r' && game.battle)) event.preventDefault();
+  if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift', 'e', 'f', 'escape'].includes(key) || (game.battle && ['r', '1', '2', '3', '4'].includes(key))) event.preventDefault();
+  if (game.battle && ['1', '2', '3', '4'].includes(key)) {
+    if (!event.repeat && battleIntro?.phase === 'ready') {
+      const moveButton = dialogElement.querySelector<HTMLButtonElement>(`[data-move-slot="${key}"]`);
+      if (moveButton && !moveButton.disabled) moveButton.click();
+    }
+    return;
+  }
   if (key === 'r' && game.battle) {
     if (!event.repeat) runFromBattle();
     return;
