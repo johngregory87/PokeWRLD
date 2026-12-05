@@ -1,4 +1,4 @@
-import { availableMoves, displayName, encounterPool, habitat as speciesHabitat, homeRegion, minimumWildLevel, move, randomStarter, RARITY_WEIGHT, rarityOf, ROSTER_VERSION, SPECIES, species, STARTER_IDS, typeEffectiveness, type Move, type Species } from './species';
+import { availableEncounterPool, availableMoves, displayName, encounterPool, habitat as speciesHabitat, homeRegion, minimumWildLevel, move, randomStarter, RARITY_WEIGHT, rarityOf, ROSTER_VERSION, SPECIES, species, STARTER_IDS, typeEffectiveness, type Move, type Species } from './species';
 import type { Biome } from './world';
 
 export interface Pokemon {
@@ -418,25 +418,14 @@ export class Game {
     if (this.battle) return false;
     const highestLevel = Math.max(...this.data.party.map((mon) => mon.level));
     const highestWildLevel = highestLevel + 2;
-    const regionalPool = encounterPool(rx, rz, habitat);
-    let pool = regionalPool.filter((entry) => minimumWildLevel(entry) <= highestWildLevel);
-    if (!pool.length) {
-      // Some regional groups contain only evolutions. Keep the habitat active
-      // with an unevolved relative until those species can appear naturally.
-      const roots = regionalPool.map((entry) => {
-        let root = entry;
-        while (root.evolvesFrom) root = species(root.evolvesFrom);
-        return root;
-      });
-      pool = [...new Map(roots.filter((entry) => speciesHabitat(entry.id) === habitat).map((entry) => [entry.id, entry])).values()];
-      if (!pool.length) pool = [species(habitat === 'water' ? 7 : 10)];
-    }
+    const regionalIds = new Set(encounterPool(rx, rz, habitat).map((entry) => entry.id));
+    const pool = availableEncounterPool(rx, rz, habitat, highestWildLevel);
     const tracked = this.data.tracker ? this.data.trackedSpeciesId : null;
     const trackedHome = tracked ? this.trackedRegion(tracked) : null;
     const trackingHere = tracked !== null && trackedHome?.[0] === rx && trackedHome?.[1] === rz && speciesHabitat(tracked) === habitat && minimumWildLevel(species(tracked)) <= highestWildLevel;
     if (trackingHere && !pool.some((entry) => entry.id === tracked)) pool.push(species(tracked));
     const weights = pool.map((entry) => {
-      const base = RARITY_WEIGHT[rarityOf(entry)] * (favouredBiomes[entry.types[0]]?.includes(biome) ? 1.5 : 0.8);
+      const base = RARITY_WEIGHT[rarityOf(entry)] * (favouredBiomes[entry.types[0]]?.includes(biome) ? 1.5 : 0.8) * (regionalIds.has(entry.id) ? 1.5 : 1);
       return base * (trackingHere && entry.id === tracked ? 8 : 1);
     });
     const total = weights.reduce((sum, weight) => sum + weight, 0);

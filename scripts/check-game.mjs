@@ -9,7 +9,7 @@ const controlsEncoded = Buffer.from(controlsBuild.outputFiles[0].contents).toStr
 const { steer, TURN_RATE } = await import(`data:text/javascript;base64,${controlsEncoded}`);
 const speciesBuild = await build({ entryPoints: ['src/species.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
 const speciesEncoded = Buffer.from(speciesBuild.outputFiles[0].contents).toString('base64');
-const { STARTER_IDS, randomStarter, rarityOf, RARITY_WEIGHT, species, SPECIES, minimumWildLevel, homeRegion, habitat, availableMoves, move, typeEffectiveness } = await import(`data:text/javascript;base64,${speciesEncoded}`);
+const { STARTER_IDS, randomStarter, rarityOf, RARITY_WEIGHT, species, SPECIES, minimumWildLevel, homeRegion, habitat, availableEncounterPool, availableMoves, move, typeEffectiveness } = await import(`data:text/javascript;base64,${speciesEncoded}`);
 
 const originalRandom = Math.random;
 Math.random = () => 0;
@@ -131,6 +131,11 @@ try {
   assert.equal(minimumWildLevel(species(20)), 20);
   assert.equal(minimumWildLevel(species(65)), 16, 'Trade evolution lost its parent level requirement');
   assert.ok(SPECIES.every((entry) => minimumWildLevel(entry) >= 1));
+  const [nidoranRegionX, nidoranRegionZ] = homeRegion(32);
+  const lowLevelPool = availableEncounterPool(nidoranRegionX, nidoranRegionZ, 'grass', 7);
+  assert.ok(lowLevelPool.length >= 4, 'Low-level Nidoran region has too few encounter choices');
+  assert.ok(lowLevelPool.some((entry) => entry.id === 32), 'Nidoran should still appear in its home region');
+  assert.ok(lowLevelPool.every((entry) => habitat(entry.id) === 'grass' && minimumWildLevel(entry) <= 7), 'Encounter pool included an ineligible species');
   for (const entry of SPECIES) {
     const minimum = minimumWildLevel(entry);
     const partyLevel = Math.max(1, minimum - 2);

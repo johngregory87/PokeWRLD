@@ -172,3 +172,25 @@ export function encounterPool(rx: number, rz: number, tile: 'water' | 'grass'): 
   const localPool = SPECIES.slice(index * 10, index * 10 + 10).filter((entry) => habitat(entry.id) === tile);
   return localPool.length ? localPool : [species(tile === 'water' ? 7 : 10)];
 }
+
+// Fill sparse low-level routes with unevolved relatives, then nearby routes.
+// The original region remains the core of the pool as the party levels up.
+export function availableEncounterPool(rx: number, rz: number, tile: 'water' | 'grass', highestWildLevel: number): Species[] {
+  const available = new Map<number, Species>();
+  const addRegion = (regionX: number, regionZ: number): void => {
+    for (const entry of encounterPool(regionX, regionZ, tile)) {
+      let candidate = entry;
+      while (minimumWildLevel(candidate) > highestWildLevel && candidate.evolvesFrom) candidate = species(candidate.evolvesFrom);
+      if (habitat(candidate.id) === tile && minimumWildLevel(candidate) <= highestWildLevel) available.set(candidate.id, candidate);
+    }
+  };
+  addRegion(rx, rz);
+  for (let radius = 1; radius <= 2 && available.size < 4; radius++) {
+    for (let dz = -radius; dz <= radius && available.size < 4; dz++) {
+      for (let dx = -radius; dx <= radius && available.size < 4; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) === radius) addRegion(rx + dx, rz + dz);
+      }
+    }
+  }
+  return [...available.values()];
+}
