@@ -115,7 +115,7 @@ export class WorldView {
     const variants = (kind: TreeKind, count: number) => Array.from({ length: count }, (_, i) => treeGeometry(kind, i + 1));
     this.geometry = {
       tuft: tuftGeometry(8, 0.95, 0.24, 3),
-      sprig: tuftGeometry(5, 0.32, 0.14, 9),
+      sprig: tuftGeometry(5, 0.3, 0.14, 9, 0.7),
       flower: flowerGeometry(),
       pebble: pebbleGeometry(),
       reed: reedGeometry(),
@@ -469,9 +469,9 @@ export class WorldView {
       }
       if (info.path) continue;
       const lush = tile.biome !== 'desert' && tile.biome !== 'tundra' && tile.biome !== 'coast';
-      if (lush && r2 < (high ? 0.55 : 0.25)) {
+      if (lush && r2 < (tile.settlement ? 0.2 : high ? 0.55 : 0.25)) {
         const [px, py, pz] = at(0.25 + r1 * 0.5, 0.25 + r3 * 0.5);
-        colour.setHex(GROUND_COLOURS[tile.biome]).multiplyScalar(0.86 + r3 * 0.18);
+        colour.setHex(GROUND_COLOURS[tile.biome]).multiplyScalar(0.82 + r3 * 0.16);
         sprigs.push({ x: px, y: py - 0.02, z: pz, ry: r1 * 6.28, s: 0.8 + r2 * 0.6, colour: colour.getHex() });
       }
       const flowerChance = tile.biome === 'meadow' ? 0.2 : tile.biome === 'grassland' ? 0.08 : tile.settlement && lush ? 0.1 : tile.biome === 'jungle' || tile.biome === 'savanna' ? 0.04 : 0;

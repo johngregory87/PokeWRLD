@@ -427,9 +427,11 @@ body.reduced-motion *, body.reduced-motion *::before, body.reduced-motion *::aft
 /* ───────── Small screens & touch ───────── */
 @media (max-width: 760px) {
   .dex-layout { grid-template-columns: 1fr; }
-  .dex-detail { position: static; order: -1; grid-template-columns: 120px 1fr; }
-  .dex-detail .dex-feature-art { height: 120px; grid-row: span 3; }
-  .dex-detail .dex-feature-art svg { width: 110px; height: 100px; }
+  .dex-top { grid-template-columns: 1fr; }
+  .dex-detail { position: static; order: -1; }
+  .dex-detail .dex-feature-art { height: 130px; }
+  .dex-detail .dex-feature-art svg { width: 130px; height: 115px; }
+  .dex-list { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
   .battle-panel { grid-template-columns: 1fr; }
   .battle-log { min-height: 64px; max-height: 92px; font-size: 14.5px; padding: 10px 12px; }
   .info-card { min-width: 0; width: 56vw; padding: 8px 10px 10px; }

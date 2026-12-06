@@ -40,9 +40,9 @@ export function icon(name: keyof typeof ICONS | string, className = 'icon'): str
   return `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] ?? ''}</svg>`;
 }
 
-export function biomeIcon(biome: Biome | 'town' | 'city' | 'inside'): string {
+export function biomeIcon(biome: Biome | 'town' | 'city' | 'inside' | 'centre' | 'shop'): string {
   const map: Record<string, string> = {
-    town: 'town', city: 'town', inside: 'home', grassland: 'grass', meadow: 'grass', forest: 'tree', jungle: 'palm',
+    town: 'town', city: 'town', inside: 'home', centre: 'heart', shop: 'shop', grassland: 'grass', meadow: 'grass', forest: 'tree', jungle: 'palm',
     mountain: 'mountain', desert: 'sun', swamp: 'swamp', tundra: 'snow', savanna: 'sun', river: 'wave', coast: 'palm', ocean: 'wave',
   };
   return icon(map[biome] ?? 'grass', 'icon');

@@ -77,7 +77,7 @@ function blob(radius: number, detail: number, seed: number, roughness: number): 
 }
 
 /** Tall-grass tuft: a fan of tapered blades. Greyscale gradient; tinted per instance. */
-export function tuftGeometry(blades: number, height: number, spread: number, seed: number): THREE.BufferGeometry {
+export function tuftGeometry(blades: number, height: number, spread: number, seed: number, baseShade = 0.32): THREE.BufferGeometry {
   const random = rng(seed);
   const positions: number[] = [];
   const colours: number[] = [];
@@ -92,8 +92,8 @@ export function tuftGeometry(blades: number, height: number, spread: number, see
     const px = -Math.sin(angle) * w, pz = Math.cos(angle) * w;
     const mx = (bx + tx) / 2 + Math.cos(angle) * lean * 0.12, mz = (bz + tz) / 2 + Math.sin(angle) * lean * 0.12;
     const quad = [
-      [bx - px, 0, bz - pz, 0.32], [bx + px, 0, bz + pz, 0.32], [mx + px * 0.65, h * 0.55, mz + pz * 0.65, 0.72],
-      [bx - px, 0, bz - pz, 0.32], [mx + px * 0.65, h * 0.55, mz + pz * 0.65, 0.72], [mx - px * 0.65, h * 0.55, mz - pz * 0.65, 0.72],
+      [bx - px, 0, bz - pz, baseShade], [bx + px, 0, bz + pz, baseShade], [mx + px * 0.65, h * 0.55, mz + pz * 0.65, 0.72],
+      [bx - px, 0, bz - pz, baseShade], [mx + px * 0.65, h * 0.55, mz + pz * 0.65, 0.72], [mx - px * 0.65, h * 0.55, mz - pz * 0.65, 0.72],
       [mx - px * 0.65, h * 0.55, mz - pz * 0.65, 0.72], [mx + px * 0.65, h * 0.55, mz + pz * 0.65, 0.72], [tx, h, tz, 1.08],
     ];
     const tone = 0.9 + random() * 0.2;

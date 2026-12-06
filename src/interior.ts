@@ -109,7 +109,7 @@ export class InteriorScene {
       this.materials.push(glowMaterial);
     }
 
-    const outfit = kind === 'centre' ? 1 : kind === 'shop' ? 4 : seed % 6 + 1;
+    const outfit = kind === 'centre' ? 1 : kind === 'shop' ? 4 : [2, 3, 5, 6][seed % 4];
     this.resident = characters.create(outfit, false);
     this.resident.root.scale.setScalar(1.2);
     this.resident.root.position.set(kind === 'house' ? 1.5 : kind === 'centre' ? 0 : 1.65, 0, kind === 'house' ? -1.5 : -2.75);

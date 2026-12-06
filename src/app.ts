@@ -1073,7 +1073,7 @@ const fishButton = document.querySelector<HTMLButtonElement>('#fish-button')!;
 let placeKey = '';
 let stripKey = '';
 
-function setPlace(name: string, sub: string, iconKey: Biome | 'town' | 'city' | 'inside', accent: string): void {
+function setPlace(name: string, sub: string, iconKey: Biome | 'town' | 'city' | 'inside' | 'centre' | 'shop', accent: string): void {
   const key = `${name}|${sub}|${iconKey}`;
   if (key === placeKey) return;
   placeKey = key;
@@ -1168,7 +1168,7 @@ function frame(now: number): void {
     view.updateInterior(inside.px, inside.pz, dt);
     const kind = world.buildingAt(inside.x, inside.z)?.kind;
     const town = world.settlementNear(inside.x, inside.z)?.name ?? '';
-    setPlace(kind === 'centre' ? 'Pokémon Centre' : kind === 'shop' ? 'Poké Mart' : 'House', town ? `${town} · indoors` : 'Indoors', 'inside', kind === 'centre' ? '#e2463f' : kind === 'shop' ? '#2f6fcf' : '#8a6a4a');
+    setPlace(kind === 'centre' ? 'Pokémon Centre' : kind === 'shop' ? 'Poké Mart' : 'House', town ? `${town} · indoors` : 'Indoors', kind === 'centre' || kind === 'shop' ? kind : 'inside', kind === 'centre' ? '#e2463f' : kind === 'shop' ? '#2f6fcf' : '#8a6a4a');
     const interaction = view.interiorInteractionAt(inside.px, inside.pz);
     hintLabel = interaction === 'nurse' ? 'Talk to the nurse' : interaction === 'pc' ? 'Use the PC' : interaction === 'shop' ? 'Shop' : interaction === 'house' ? 'Chat' : '';
     touchInteractButton.textContent = interaction === 'pc' ? 'Use PC' : interaction === 'nurse' ? 'Nurse' : interaction === 'shop' ? 'Shop' : 'Talk';
