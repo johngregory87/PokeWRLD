@@ -19,59 +19,66 @@ interface Outfit {
   skin: number;
   hair: number;
   bag: number;
-  hatStyle: 'cap' | 'brim' | 'beanie' | 'hair';
+  shoes: number;
+  hatStyle: 'cap' | 'brim' | 'beanie' | 'hair' | 'bun';
 }
 
+// Variant 0 is the player; 1 nurse-like; 4 shopkeeper-like; others townsfolk.
 const outfits: Outfit[] = [
-  { jacket: 0x3659a3, shirt: 0xe9e5cf, trousers: 0x243c5d, hat: 0xd8494c, accent: 0xf4d66f, skin: 0xe4b28e, hair: 0x392b29, bag: 0x9b6c48, hatStyle: 'cap' },
-  { jacket: 0x8a5b9b, shirt: 0xf0d9b7, trousers: 0x453f64, hat: 0x6a467b, accent: 0xf6ba80, skin: 0xc98f6e, hair: 0x302331, bag: 0x6d5268, hatStyle: 'beanie' },
-  { jacket: 0x3d846e, shirt: 0xe9dba9, trousers: 0x344a42, hat: 0x9b7444, accent: 0xf1c26f, skin: 0xe8c19a, hair: 0x59402e, bag: 0x956946, hatStyle: 'brim' },
-  { jacket: 0xb46d4f, shirt: 0xf4e3c3, trousers: 0x55484c, hat: 0x513c34, accent: 0xf1a66c, skin: 0x9c624c, hair: 0x292027, bag: 0x6e5740, hatStyle: 'hair' },
-  { jacket: 0x5679ac, shirt: 0xe9f0e4, trousers: 0x35445c, hat: 0x244f80, accent: 0x9ed2dc, skin: 0xe4ad85, hair: 0x5b3a2b, bag: 0x6a7481, hatStyle: 'cap' },
-  { jacket: 0xa28b4c, shirt: 0xf5e6c3, trousers: 0x625943, hat: 0x5d8057, accent: 0xe5cb80, skin: 0xb77c60, hair: 0x342b28, bag: 0x77634a, hatStyle: 'brim' },
+  { jacket: 0x2f6fcf, shirt: 0xf6f1e4, trousers: 0x2b3550, hat: 0xe2463f, accent: 0xffffff, skin: 0xf0c3a0, hair: 0x3a2a24, bag: 0xd8913a, shoes: 0xe2463f, hatStyle: 'cap' },
+  { jacket: 0xf7c6d4, shirt: 0xffffff, trousers: 0xf7c6d4, hat: 0xffffff, accent: 0xe2463f, skin: 0xf2c7a6, hair: 0xe86f8e, bag: 0x9b6c8a, shoes: 0xffffff, hatStyle: 'bun' },
+  { jacket: 0x3d8a6e, shirt: 0xf1e3b5, trousers: 0x3a4a44, hat: 0xa07a46, accent: 0xf1c26f, skin: 0xe8c19a, hair: 0x5c3e2b, bag: 0x956946, shoes: 0x5a4030, hatStyle: 'brim' },
+  { jacket: 0xd27a4f, shirt: 0xf6e7c9, trousers: 0x4f4650, hat: 0x513c34, accent: 0xf1a66c, skin: 0x9c644c, hair: 0x241c22, bag: 0x6e5740, shoes: 0x3a3236, hatStyle: 'hair' },
+  { jacket: 0x2f6fcf, shirt: 0xeaf2ff, trousers: 0x35445c, hat: 0x2f6fcf, accent: 0x9ed2dc, skin: 0xe8b38c, hair: 0x5b3a2b, bag: 0x6a7481, shoes: 0x2c3442, hatStyle: 'cap' },
+  { jacket: 0x9b6bb5, shirt: 0xf5e9d8, trousers: 0x4f4467, hat: 0x6a4a86, accent: 0xf6ba80, skin: 0xc98f6e, hair: 0x2f2331, bag: 0x6d5268, shoes: 0x3b3048, hatStyle: 'beanie' },
+  { jacket: 0xb79a4c, shirt: 0xf8ecd0, trousers: 0x625943, hat: 0x5d8057, accent: 0xe5cb80, skin: 0xb77c60, hair: 0xc9a36b, bag: 0x77634a, shoes: 0x4a3f33, hatStyle: 'hair' },
 ];
 
 export class CharacterFactory {
   private readonly materials = new Map<number, THREE.MeshLambertMaterial>();
-  private readonly shadowMaterial = new THREE.MeshBasicMaterial({ color: 0x14291c, transparent: true, opacity: 0.27, depthWrite: false });
+  private readonly shadowMaterial = new THREE.MeshBasicMaterial({ color: 0x1c2a22, transparent: true, opacity: 0.22, depthWrite: false });
   private readonly shapes = {
-    shadow: new THREE.CircleGeometry(0.49, 16),
-    torso: new THREE.CylinderGeometry(0.32, 0.38, 0.68, 8),
-    chest: new THREE.BoxGeometry(0.39, 0.43, 0.065),
-    belt: new THREE.BoxGeometry(0.72, 0.085, 0.57),
-    arm: new THREE.CylinderGeometry(0.12, 0.13, 0.47, 7),
-    hand: new THREE.SphereGeometry(0.115, 8, 6),
-    leg: new THREE.BoxGeometry(0.24, 0.52, 0.28),
-    shoe: new THREE.BoxGeometry(0.3, 0.16, 0.43),
-    head: new THREE.SphereGeometry(0.3, 12, 9),
-    hair: new THREE.SphereGeometry(0.31, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
-    eye: new THREE.SphereGeometry(0.036, 7, 5),
-    eyeGlint: new THREE.SphereGeometry(0.012, 5, 4),
-    nose: new THREE.SphereGeometry(0.047, 7, 5),
-    ear: new THREE.SphereGeometry(0.075, 7, 5),
-    capCrown: new THREE.SphereGeometry(0.32, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
-    capBrim: new THREE.BoxGeometry(0.57, 0.055, 0.29),
-    hatCrown: new THREE.CylinderGeometry(0.24, 0.29, 0.23, 10),
-    hatBrim: new THREE.CylinderGeometry(0.46, 0.46, 0.055, 12),
-    beanie: new THREE.SphereGeometry(0.33, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
-    bag: new THREE.BoxGeometry(0.55, 0.59, 0.25),
-    bagFlap: new THREE.BoxGeometry(0.57, 0.17, 0.27),
-    strap: new THREE.BoxGeometry(0.075, 0.58, 0.08),
-    badge: new THREE.BoxGeometry(0.15, 0.12, 0.025),
+    shadow: new THREE.CircleGeometry(0.42, 18),
+    torso: new THREE.CapsuleGeometry(0.27, 0.22, 4, 10),
+    collar: new THREE.TorusGeometry(0.17, 0.05, 5, 12),
+    arm: new THREE.CapsuleGeometry(0.085, 0.24, 3, 7),
+    hand: new THREE.SphereGeometry(0.085, 8, 6),
+    leg: new THREE.CapsuleGeometry(0.1, 0.18, 3, 7),
+    shoe: new THREE.SphereGeometry(0.12, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2),
+    head: new THREE.SphereGeometry(0.36, 18, 14),
+    hair: new THREE.SphereGeometry(0.375, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
+    fringe: new THREE.CapsuleGeometry(0.07, 0.16, 3, 6),
+    eye: new THREE.SphereGeometry(0.06, 10, 8),
+    glint: new THREE.SphereGeometry(0.02, 6, 4),
+    cheek: new THREE.CircleGeometry(0.05, 10),
+    capCrown: new THREE.SphereGeometry(0.385, 16, 9, 0, Math.PI * 2, 0, Math.PI / 2),
+    capBrim: new THREE.CylinderGeometry(0.3, 0.3, 0.04, 16, 1, false, -Math.PI / 2, Math.PI),
+    capBand: new THREE.CylinderGeometry(0.39, 0.39, 0.07, 18, 1, true),
+    hatCrown: new THREE.CylinderGeometry(0.26, 0.31, 0.26, 14),
+    hatBrim: new THREE.CylinderGeometry(0.55, 0.55, 0.04, 18),
+    beanie: new THREE.SphereGeometry(0.39, 16, 9, 0, Math.PI * 2, 0, Math.PI / 2),
+    pom: new THREE.SphereGeometry(0.09, 8, 6),
+    bun: new THREE.SphereGeometry(0.15, 10, 8),
+    bag: new THREE.BoxGeometry(0.44, 0.44, 0.22),
+    bagFlap: new THREE.BoxGeometry(0.46, 0.16, 0.24),
+    strap: new THREE.BoxGeometry(0.06, 0.5, 0.05),
+    badge: new THREE.SphereGeometry(0.05, 8, 6),
   };
 
   private material(color: number): THREE.MeshLambertMaterial {
     let material = this.materials.get(color);
     if (!material) {
-      material = new THREE.MeshLambertMaterial({ color, flatShading: true });
+      material = new THREE.MeshLambertMaterial({ color });
       this.materials.set(color, material);
     }
     return material;
   }
 
-  private part(parent: THREE.Group, shape: THREE.BufferGeometry, color: number, x: number, y: number, z: number): THREE.Mesh {
+  private part(parent: THREE.Object3D, shape: THREE.BufferGeometry, color: number, x: number, y: number, z: number, sx = 1, sy = sx, sz = sx): THREE.Mesh {
     const mesh = new THREE.Mesh(shape, this.material(color));
     mesh.position.set(x, y, z);
+    mesh.scale.set(sx, sy, sz);
+    mesh.castShadow = true;
     parent.add(mesh);
     return mesh;
   }
@@ -81,74 +88,90 @@ export class CharacterFactory {
     const root = new THREE.Group();
     const shadow = new THREE.Mesh(this.shapes.shadow, this.shadowMaterial);
     shadow.rotation.x = -Math.PI / 2;
-    shadow.position.y = 0.025;
+    shadow.position.y = 0.03;
+    shadow.renderOrder = -1;
     root.add(shadow);
 
     const body = new THREE.Group();
     root.add(body);
-    this.part(body, this.shapes.torso, palette.jacket, 0, 0.94, 0);
-    this.part(body, this.shapes.chest, palette.shirt, 0, 1.02, 0.345);
-    this.part(body, this.shapes.badge, palette.accent, 0.17, 1.12, 0.387);
-    this.part(body, this.shapes.belt, 0x343339, 0, 0.62, 0);
+    this.part(body, this.shapes.torso, palette.jacket, 0, 0.66, 0, 1, 1, 0.88);
+    this.part(body, this.shapes.torso, palette.shirt, 0, 0.7, 0.09, 0.62, 0.78, 0.6);
+    const collar = this.part(body, this.shapes.collar, palette.shirt, 0, 0.9, 0.02);
+    collar.rotation.x = Math.PI / 2;
+    this.part(body, this.shapes.badge, palette.accent, 0.15, 0.78, 0.22);
 
     const leftArm = new THREE.Group();
     const rightArm = new THREE.Group();
     for (const [arm, side] of [[leftArm, -1], [rightArm, 1]] as const) {
-      arm.position.set(side * 0.39, 1.19, 0);
-      this.part(arm, this.shapes.arm, palette.jacket, side * 0.065, -0.24, 0);
-      this.part(arm, this.shapes.hand, palette.skin, side * 0.09, -0.49, 0.01);
+      arm.position.set(side * 0.3, 0.86, 0);
+      const sleeve = this.part(arm, this.shapes.arm, palette.jacket, side * 0.04, -0.17, 0);
+      sleeve.rotation.z = side * 0.18;
+      this.part(arm, this.shapes.hand, palette.skin, side * 0.08, -0.36, 0.02);
       body.add(arm);
     }
 
     const leftLeg = new THREE.Group();
     const rightLeg = new THREE.Group();
     for (const [leg, side] of [[leftLeg, -1], [rightLeg, 1]] as const) {
-      leg.position.set(side * 0.19, 0.58, 0);
-      this.part(leg, this.shapes.leg, palette.trousers, 0, -0.25, 0);
-      this.part(leg, this.shapes.shoe, 0x342f36, 0, -0.49, 0.105);
+      leg.position.set(side * 0.13, 0.42, 0);
+      this.part(leg, this.shapes.leg, palette.trousers, 0, -0.17, 0);
+      this.part(leg, this.shapes.shoe, palette.shoes, 0, -0.39, 0.04, 1, 0.9, 1.3);
       root.add(leg);
     }
 
     const head = new THREE.Group();
-    head.position.y = 1.55;
+    head.position.y = 1.27;
     this.part(head, this.shapes.head, palette.skin, 0, 0, 0);
-    this.part(head, this.shapes.hair, palette.hair, 0, 0.075, -0.025);
+    this.part(head, this.shapes.hair, palette.hair, 0, 0.04, -0.03, 1, 1, 1);
     for (const side of [-1, 1]) {
-      this.part(head, this.shapes.ear, palette.skin, side * 0.294, -0.025, 0);
-      this.part(head, this.shapes.eye, 0x211d24, side * 0.105, 0.015, 0.277);
-      this.part(head, this.shapes.eyeGlint, 0xffffff, side * 0.095 - 0.012, 0.028, 0.307);
+      const fringe = this.part(head, this.shapes.fringe, palette.hair, side * 0.15, 0.2, 0.27);
+      fringe.rotation.z = side * 0.9;
+      fringe.rotation.x = 0.3;
+      this.part(head, this.shapes.eye, 0x26222c, side * 0.13, 0.0, 0.32, 0.8, 1.25, 0.6);
+      this.part(head, this.shapes.glint, 0xffffff, side * 0.13 - 0.02, 0.035, 0.352);
+      const cheek = this.part(head, this.shapes.cheek, 0xf09a8a, side * 0.21, -0.09, 0.29);
+      cheek.rotation.y = side * 0.55;
+      cheek.castShadow = false;
     }
-    this.part(head, this.shapes.nose, palette.skin, 0, -0.066, 0.295);
     if (palette.hatStyle === 'cap') {
-      this.part(head, this.shapes.capCrown, palette.hat, 0, 0.14, -0.018);
-      this.part(head, this.shapes.capBrim, palette.hat, 0, 0.155, 0.28);
-      this.part(head, this.shapes.badge, palette.accent, 0, 0.31, 0.233);
+      this.part(head, this.shapes.capCrown, palette.hat, 0, 0.06, -0.01, 1, 0.92, 1);
+      this.part(head, this.shapes.capBand, palette.accent, 0, 0.07, -0.01);
+      const brim = this.part(head, this.shapes.capBrim, palette.hat, 0, 0.08, 0.2, 1, 1, 1.15);
+      brim.rotation.x = 0.12;
+      this.part(head, this.shapes.badge, palette.accent, 0, 0.3, 0.3, 1.3, 1.3, 0.6);
     } else if (palette.hatStyle === 'brim') {
-      this.part(head, this.shapes.hatBrim, palette.hat, 0, 0.22, 0);
+      this.part(head, this.shapes.hatBrim, palette.hat, 0, 0.2, 0);
       this.part(head, this.shapes.hatCrown, palette.hat, 0, 0.34, 0);
     } else if (palette.hatStyle === 'beanie') {
-      this.part(head, this.shapes.beanie, palette.hat, 0, 0.17, 0);
-      this.part(head, this.shapes.badge, palette.accent, 0, 0.27, 0.27);
+      this.part(head, this.shapes.beanie, palette.hat, 0, 0.08, 0, 1, 0.95, 1);
+      this.part(head, this.shapes.pom, palette.accent, 0, 0.47, 0);
+    } else if (palette.hatStyle === 'bun') {
+      this.part(head, this.shapes.bun, palette.hair, -0.25, 0.22, -0.12);
+      this.part(head, this.shapes.bun, palette.hair, 0.25, 0.22, -0.12);
+      this.part(head, this.shapes.capBand, palette.hat, 0, 0.2, -0.02, 0.85, 1.5, 0.85);
     }
     body.add(head);
 
     if (backpack || variant % 3 === 1) {
-      this.part(body, this.shapes.bag, palette.bag, 0, 0.89, -0.42);
-      this.part(body, this.shapes.bagFlap, palette.accent, 0, 1.12, -0.43);
-      for (const side of [-1, 1]) this.part(body, this.shapes.strap, palette.bag, side * 0.26, 0.99, 0.29);
+      this.part(body, this.shapes.bag, palette.bag, 0, 0.7, -0.3);
+      this.part(body, this.shapes.bagFlap, palette.accent === 0xffffff ? 0xf2d14a : palette.accent, 0, 0.86, -0.31);
+      for (const side of [-1, 1]) this.part(body, this.shapes.strap, palette.bag, side * 0.17, 0.74, 0.21);
     }
     return { root, body, leftArm, rightArm, leftLeg, rightLeg, head };
   }
 
   pose(rig: CharacterRig, phase: number, strength: number): void {
     const step = Math.sin(phase) * strength;
-    rig.leftLeg.rotation.x = step * 0.53;
-    rig.rightLeg.rotation.x = -step * 0.53;
-    rig.leftArm.rotation.x = -step * 0.48;
-    rig.rightArm.rotation.x = step * 0.48;
-    rig.body.position.y = Math.abs(Math.sin(phase)) * strength * 0.055;
-    rig.body.rotation.z = Math.sin(phase) * strength * 0.035;
-    rig.head.rotation.z = -rig.body.rotation.z * 0.5;
+    rig.leftLeg.rotation.x = step * 0.62;
+    rig.rightLeg.rotation.x = -step * 0.62;
+    rig.leftArm.rotation.x = -step * 0.7;
+    rig.rightArm.rotation.x = step * 0.7;
+    rig.body.position.y = Math.abs(Math.sin(phase)) * strength * 0.07;
+    rig.body.rotation.z = Math.sin(phase) * strength * 0.045;
+    rig.head.rotation.z = -rig.body.rotation.z * 0.6;
+    // Idle breathing when standing still.
+    if (strength < 0.05) rig.body.scale.y = 1 + Math.sin(phase * 0.35 + performance.now() * 0.0025) * 0.012;
+    else rig.body.scale.y = 1;
   }
 
   dispose(): void {

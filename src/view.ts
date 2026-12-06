@@ -1,163 +1,238 @@
 import * as THREE from 'three';
-import { CHUNK_SIZE, traderPosition, type Building, type Tile, type TraderSite, World } from './world';
-import { roofTexture, serviceBoardTexture, signTexture, terrainAtlas, terrainUvs, wallTexture } from './procedural-textures';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { CHUNK_SIZE, traderPosition, type Biome, type Building, type TraderSite, World } from './world';
 import { CharacterFactory, type CharacterRig } from './characters';
 import { InteriorScene, type InteriorInteraction } from './interior';
+import { buildTerrain, heightIn, GROUND_COLOURS, TALL_GRASS_COLOURS, WATER_LEVEL, type ChunkTerrain } from './render/terrain';
+import { flowerGeometry, mushroomGeometry, pebbleGeometry, reedGeometry, rockGeometry, treeGeometry, tuftGeometry, type TreeKind } from './render/props';
+import { BuildingKit } from './render/buildings';
+import { detailTexture, sharedUniforms, stylize, waterMaterial } from './render/shading';
+import { PostFX } from './render/post';
+import { hash2 } from './render/noise';
+
+export type GraphicsQuality = 'high' | 'low';
 
 interface NpcActor { rig: CharacterRig; trader: TraderSite }
 interface BoatActor { group: THREE.Group; rig: CharacterRig; x: number; z: number; phase: number }
 
 interface ChunkView {
   group: THREE.Group;
-  terrain: THREE.BufferGeometry;
-  water?: THREE.BufferGeometry;
+  terrain: ChunkTerrain;
+  owned: THREE.BufferGeometry[];
   instances: THREE.InstancedMesh[];
   npcs: NpcActor[];
   boats: BoatActor[];
 }
 
+const FLOWER_COLOURS = [0xff6f91, 0xffd447, 0xffffff, 0xb48cff, 0xff9a52, 0x7fc8ff];
+const HAZE = 0xcfe6e4;
+
+function treeKindFor(biome: Biome, x: number, z: number): TreeKind {
+  const roll = hash2(x, z, 611);
+  switch (biome) {
+    case 'forest': return roll < 0.6 ? 'pine' : 'broadleaf';
+    case 'jungle': return roll < 0.72 ? 'jungle' : 'palm';
+    case 'mountain': return 'pine';
+    case 'tundra': return 'snowpine';
+    case 'desert': return 'cactus';
+    case 'swamp': return 'willow';
+    case 'savanna': return roll < 0.8 ? 'acacia' : 'broadleaf';
+    case 'coast': return 'palm';
+    case 'grassland': return (x * 13 + z * 17) % 3 === 0 ? 'pine' : 'broadleaf';
+    default: return 'broadleaf';
+  }
+}
+
 export class WorldView {
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.OrthographicCamera();
+  readonly camera = new THREE.PerspectiveCamera(32, 1, 0.5, 260);
   readonly renderer: THREE.WebGLRenderer;
   readonly player = new THREE.Group();
   private readonly characters = new CharacterFactory();
   private interior: InteriorScene | null = null;
+  private interiorLight: THREE.PointLight | null = null;
   private playerRig!: CharacterRig;
   private lastPlayerX: number | null = null;
   private lastPlayerZ: number | null = null;
   private playerWalkPhase = 0;
   private cameraYaw = Math.PI;
   private desiredCameraYaw = Math.PI;
+  private cameraPitch = 0.84;
+  private readonly cameraTarget = new THREE.Vector3();
   private readonly compassDirection = new THREE.Vector3();
   private npcTime = 0;
   private readonly raft = new THREE.Group();
   private readonly chunks = new Map<string, ChunkView>();
   private readonly queued = new Set<string>();
   private readonly queue: Array<[number, number]> = [];
-  private readonly terrainTexture = terrainAtlas();
-  private readonly groundMaterial = new THREE.MeshLambertMaterial({ map: this.terrainTexture, vertexColors: true, side: THREE.DoubleSide });
-  private readonly waveMaterial = new THREE.ShaderMaterial({
-    uniforms: { time: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    vertexShader: 'varying vec2 vWorld; void main(){ vWorld=position.xz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-    fragmentShader: 'uniform float time; varying vec2 vWorld; void main(){ float a=sin(vWorld.x*1.6+vWorld.y*.7+time*1.2); float b=sin(vWorld.y*2.2-vWorld.x*.35-time*.8); float shimmer=smoothstep(1.28,1.85,a+b); gl_FragColor=vec4(.75,.95,1.0,shimmer*.27); }',
-  });
-  private readonly grassGeometry = new THREE.ConeGeometry(0.19, 0.58, 5);
-  private readonly grassMaterial = new THREE.MeshLambertMaterial({ color: 0x3d8c45, flatShading: true });
-  private readonly dryGrassMaterial = new THREE.MeshLambertMaterial({ color: 0x9d9960, flatShading: true });
-  private readonly frostGrassMaterial = new THREE.MeshLambertMaterial({ color: 0x9eb8ae, flatShading: true });
-  private readonly treeGeometry = new THREE.ConeGeometry(0.78, 1.7, 7);
-  private readonly treeUpperGeometry = new THREE.ConeGeometry(0.56, 1.5, 7);
-  private readonly roundTreeGeometry = new THREE.IcosahedronGeometry(0.91, 1);
-  private readonly treeMaterial = new THREE.MeshLambertMaterial({ color: 0x397c4d, flatShading: true });
-  private readonly treeLightMaterial = new THREE.MeshLambertMaterial({ color: 0x55a05a, flatShading: true });
-  private readonly trunkGeometry = new THREE.CylinderGeometry(0.12, 0.17, 0.7, 5);
-  private readonly trunkMaterial = new THREE.MeshLambertMaterial({ color: 0x6e5139 });
-  private readonly rockGeometry = new THREE.DodecahedronGeometry(0.65, 0);
-  private readonly rockMaterial = new THREE.MeshLambertMaterial({ color: 0x747d79, flatShading: true });
-  private readonly cactusGeometry = new THREE.CylinderGeometry(0.16, 0.22, 1.4, 6);
-  private readonly cactusMaterial = new THREE.MeshLambertMaterial({ color: 0x47866a, flatShading: true });
-  private readonly boatHullGeometry = new THREE.BoxGeometry(1.18, 0.28, 1.75);
-  private readonly boatBowGeometry = new THREE.ConeGeometry(0.59, 0.72, 4);
-  private readonly boatSeatGeometry = new THREE.BoxGeometry(1.15, 0.09, 0.35);
-  private readonly boatOarGeometry = new THREE.CylinderGeometry(0.035, 0.035, 1.65, 5);
-  private readonly boatMaterials = [0x9e6045, 0x477ab0, 0x6a9c72].map((color) => new THREE.MeshLambertMaterial({ color, flatShading: true }));
-  private readonly boatWoodMaterial = new THREE.MeshLambertMaterial({ color: 0xc69a68, flatShading: true });
-  private readonly wallTextures = { house: wallTexture('house'), centre: wallTexture('centre'), shop: wallTexture('shop') };
-  private readonly buildingMaterials: Record<Building['kind'], THREE.MeshLambertMaterial> = {
-    house: new THREE.MeshLambertMaterial({ map: this.wallTextures.house }),
-    centre: new THREE.MeshLambertMaterial({ map: this.wallTextures.centre }),
-    shop: new THREE.MeshLambertMaterial({ map: this.wallTextures.shop }),
+  private readonly detail = detailTexture();
+  private readonly terrainMaterial = stylize(new THREE.MeshLambertMaterial({ vertexColors: true }), { detail: true, clouds: true });
+  private readonly waterMat = waterMaterial();
+  private readonly grassMaterial = stylize(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { wind: 0.5, push: true, clouds: true });
+  private readonly sprigMaterial = stylize(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { wind: 0.9, push: true, clouds: true });
+  private readonly treeMaterial = stylize(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { wind: 0.012, clouds: true, cutout: true });
+  private readonly propMaterial = stylize(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { clouds: true });
+  private readonly woodMaterial = stylize(new THREE.MeshLambertMaterial({ vertexColors: true }), { clouds: true });
+  private readonly kit = new BuildingKit();
+  private readonly geometry: {
+    tuft: THREE.BufferGeometry; sprig: THREE.BufferGeometry; flower: THREE.BufferGeometry; pebble: THREE.BufferGeometry;
+    reed: THREE.BufferGeometry; mushroom: THREE.BufferGeometry; rocks: THREE.BufferGeometry[]; trees: Record<TreeKind, THREE.BufferGeometry[]>;
   };
-  private readonly roofMap = roofTexture();
-  private readonly roofMaterials: Record<Building['kind'], THREE.MeshLambertMaterial> = {
-    house: new THREE.MeshLambertMaterial({ color: 0xa66750, map: this.roofMap, flatShading: true }),
-    centre: new THREE.MeshLambertMaterial({ color: 0xe75f68, map: this.roofMap, flatShading: true }),
-    shop: new THREE.MeshLambertMaterial({ color: 0x448fc6, map: this.roofMap, flatShading: true }),
-  };
-  private readonly bodyGeometry = new THREE.BoxGeometry(3, 2.2, 3);
-  private readonly roofGeometry = new THREE.ConeGeometry(2.55, 1.25, 4);
-  private readonly foundationGeometry = new THREE.BoxGeometry(3.55, 0.16, 3.55);
-  private readonly foundationMaterial = new THREE.MeshLambertMaterial({ color: 0x8f8c75 });
-  private readonly doorGeometry = new THREE.BoxGeometry(0.8, 1.2, 0.09);
-  private readonly doorMaterial = new THREE.MeshLambertMaterial({ color: 0x594331 });
-  private readonly doorKnobGeometry = new THREE.SphereGeometry(0.055, 6, 4);
-  private readonly doorKnobMaterial = new THREE.MeshLambertMaterial({ color: 0xf5d17a });
-  private readonly signGeometry = new THREE.PlaneGeometry(1.22, 0.8);
-  private readonly signTextures = { centre: signTexture('centre'), shop: signTexture('shop') };
-  private readonly signMaterials = {
-    centre: new THREE.MeshBasicMaterial({ map: this.signTextures.centre, side: THREE.DoubleSide }),
-    shop: new THREE.MeshBasicMaterial({ map: this.signTextures.shop, side: THREE.DoubleSide }),
-  };
-  private readonly serviceBoardTextures = { centre: serviceBoardTexture('centre'), shop: serviceBoardTexture('shop') };
-  private readonly serviceBoardMaterials = {
-    centre: new THREE.MeshBasicMaterial({ map: this.serviceBoardTextures.centre, side: THREE.DoubleSide }),
-    shop: new THREE.MeshBasicMaterial({ map: this.serviceBoardTextures.shop, side: THREE.DoubleSide }),
-  };
-  private readonly serviceBoardGeometry = new THREE.PlaneGeometry(2.72, 1.05);
-  private readonly serviceBoardFrameGeometry = new THREE.BoxGeometry(2.9, 1.2, 0.12);
-  private readonly serviceBoardPostGeometry = new THREE.CylinderGeometry(0.095, 0.12, 1.4, 7);
-  private readonly serviceBoardFrameMaterial = new THREE.MeshLambertMaterial({ color: 0xead8ab });
-  private readonly serviceBoardPostMaterial = new THREE.MeshLambertMaterial({ color: 0x574b3e });
+  private readonly boatParts: { hull: THREE.BufferGeometry[]; trim: THREE.BufferGeometry };
+  private readonly hemi: THREE.HemisphereLight;
+  private readonly sun: THREE.DirectionalLight;
+  private readonly post: PostFX;
   private readonly world: World;
   private viewHeight = 23;
   private reducedMotion = false;
+  private quality: GraphicsQuality;
+  private width = 1;
+  private height = 1;
 
-  constructor(container: HTMLElement, world: World) {
+  constructor(container: HTMLElement, world: World, quality: GraphicsQuality = 'high') {
     this.world = world;
-    this.scene.background = new THREE.Color(0xb4d9d8);
-    this.scene.fog = new THREE.Fog(0xb4d9d8, 65, 105);
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, window.innerWidth < 700 ? 1.5 : 2));
+    this.quality = quality;
+    sharedUniforms.uDetail.value = this.detail;
+    this.waterMat.uniforms.uTime = sharedUniforms.uTime;
+    this.waterMat.uniforms.uDetail = sharedUniforms.uDetail;
+    this.scene.background = new THREE.Color(HAZE);
+    this.scene.fog = new THREE.Fog(HAZE, 55, 120);
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.35;
+    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
-    this.scene.add(new THREE.HemisphereLight(0xfff9e9, 0x648473, 2.1));
-    const sun = new THREE.DirectionalLight(0xffe7b6, 2.4);
-    sun.position.set(-15, 25, 11);
-    this.scene.add(sun);
+    this.post = new PostFX();
+
+    this.hemi = new THREE.HemisphereLight(0xdff1ff, 0x7a6448, 1.55);
+    this.scene.add(this.hemi);
+    this.sun = new THREE.DirectionalLight(0xfff0d6, 2.7);
+    this.sun.shadow.bias = -0.0006;
+    this.sun.shadow.normalBias = 0.03;
+    this.scene.add(this.sun, this.sun.target);
+
+    const variants = (kind: TreeKind, count: number) => Array.from({ length: count }, (_, i) => treeGeometry(kind, i + 1));
+    this.geometry = {
+      tuft: tuftGeometry(8, 0.95, 0.24, 3),
+      sprig: tuftGeometry(5, 0.32, 0.14, 9),
+      flower: flowerGeometry(),
+      pebble: pebbleGeometry(),
+      reed: reedGeometry(),
+      mushroom: mushroomGeometry(),
+      rocks: [rockGeometry(11), rockGeometry(23), rockGeometry(37)],
+      trees: {
+        broadleaf: variants('broadleaf', 3), pine: variants('pine', 2), snowpine: variants('snowpine', 2), palm: variants('palm', 3),
+        acacia: variants('acacia', 2), willow: variants('willow', 2), cactus: variants('cactus', 3), jungle: variants('jungle', 2),
+      },
+    };
+    this.boatParts = this.makeBoatParts();
+    this.applyQuality();
     this.createPlayer();
     this.resize();
     window.addEventListener('resize', this.resize);
   }
 
+  private makeBoatParts(): { hull: THREE.BufferGeometry[]; trim: THREE.BufferGeometry } {
+    const colourise = (g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry => {
+      const geo = g.index ? g.toNonIndexed() : g;
+      geo.deleteAttribute('uv');
+      const c = new THREE.Color(hex);
+      const n = geo.getAttribute('position').count;
+      const arr = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { arr[i * 3] = c.r; arr[i * 3 + 1] = c.g; arr[i * 3 + 2] = c.b; }
+      geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+      return geo;
+    };
+    const hullShape = (hex: number) => {
+      const hull = new THREE.CylinderGeometry(0.62, 0.45, 0.42, 10, 1, false);
+      hull.scale(1, 1, 1.85);
+      hull.translate(0, 0.12, 0);
+      const rim = new THREE.TorusGeometry(0.6, 0.06, 5, 16);
+      rim.rotateX(Math.PI / 2); rim.scale(1, 1, 1.85); rim.translate(0, 0.33, 0);
+      const inner = new THREE.CylinderGeometry(0.55, 0.42, 0.05, 10);
+      inner.scale(1, 1, 1.8); inner.translate(0, 0.25, 0);
+      return mergeGeometries([colourise(hull, hex), colourise(rim, 0xf6f0e2), colourise(inner, 0xb68a5c)])!;
+    };
+    const trim = mergeGeometries([
+      colourise(new THREE.BoxGeometry(1.0, 0.07, 0.3).translate(0, 0.34, 0.25), 0xc69a68),
+      colourise(new THREE.CylinderGeometry(0.03, 0.03, 1.8, 5).rotateZ(Math.PI / 2.4).translate(0.15, 0.45, -0.3), 0xc69a68),
+    ])!;
+    return { hull: [hullShape(0xd0583f), hullShape(0x3f74b8), hullShape(0x5a9a68)], trim };
+  }
+
   private createPlayer(): void {
     this.playerRig = this.characters.create(0, true);
-    this.playerRig.root.scale.setScalar(1.08);
     this.playerRig.root.rotation.y = Math.PI;
+    this.playerRig.root.scale.setScalar(1.22);
     this.player.add(this.playerRig.root);
-    const logMaterials = [0xb98555, 0xc89762, 0xa97748].map((color) => new THREE.MeshLambertMaterial({ color, flatShading: true }));
+    const logGeo: THREE.BufferGeometry[] = [];
+    const tones = [0xb98555, 0xc89762, 0xa97748];
     for (let i = 0; i < 5; i++) {
-      const log = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.16, 1.25), logMaterials[i % logMaterials.length]);
-      log.position.set((i - 2) * 0.28, 0.05, 0);
-      this.raft.add(log);
+      const g = new THREE.CylinderGeometry(0.15, 0.15, 1.35, 7);
+      g.rotateX(Math.PI / 2);
+      g.translate((i - 2) * 0.29, 0.06, 0);
+      logGeo.push(this.tint(g, tones[i % 3]));
     }
-    const bindingMaterial = new THREE.MeshLambertMaterial({ color: 0x684a34 });
-    for (const z of [-0.42, 0.42]) {
-      const binding = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.06, 0.075), bindingMaterial);
-      binding.position.set(0, 0.15, z);
-      this.raft.add(binding);
-    }
+    for (const z of [-0.45, 0.45]) logGeo.push(this.tint(new THREE.BoxGeometry(1.55, 0.07, 0.09).translate(0, 0.22, z), 0x684a34));
+    const raftMesh = new THREE.Mesh(mergeGeometries(logGeo)!, this.woodMaterial);
+    raftMesh.castShadow = true;
+    this.raft.add(raftMesh);
     this.raft.visible = false;
     this.player.add(this.raft);
     this.scene.add(this.player);
   }
 
+  private tint(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
+    const geo = g.index ? g.toNonIndexed() : g;
+    if (geo.getAttribute('uv')) geo.deleteAttribute('uv');
+    const c = new THREE.Color(hex);
+    const n = geo.getAttribute('position').count;
+    const arr = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { const f = 0.94 + ((i / 3 | 0) % 5) * 0.03; arr[i * 3] = c.r * f; arr[i * 3 + 1] = c.g * f; arr[i * 3 + 2] = c.b * f; }
+    geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    return geo;
+  }
+
+  private applyQuality(): void {
+    const high = this.quality === 'high';
+    const small = window.innerWidth < 700;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, high ? (small ? 2 : 1.75) : 1));
+    this.renderer.shadowMap.enabled = high;
+    this.sun.castShadow = high;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.renderer.shadowMap.needsUpdate = true;
+    // Materials must recompile when shadows toggle.
+    for (const m of [this.terrainMaterial, this.grassMaterial, this.sprigMaterial, this.treeMaterial, this.propMaterial, this.woodMaterial, this.kit.bodyMaterial]) m.needsUpdate = true;
+  }
+
+  setQuality(quality: GraphicsQuality): void {
+    if (quality === this.quality) return;
+    this.quality = quality;
+    this.applyQuality();
+    this.resize();
+    // Rebuild chunks so scenery density matches the new setting.
+    for (const key of [...this.chunks.keys()]) this.dropChunk(key);
+  }
+
   private resize = (): void => {
     const width = this.renderer.domElement.parentElement?.clientWidth ?? window.innerWidth;
     const height = this.renderer.domElement.parentElement?.clientHeight ?? window.innerHeight;
-    const aspect = width / Math.max(1, height);
-    const viewSpan = this.interior ? Math.min(this.viewHeight, 15) : this.viewHeight;
-    this.camera.left = -viewSpan * aspect / 2;
-    this.camera.right = viewSpan * aspect / 2;
-    this.camera.top = viewSpan / 2;
-    this.camera.bottom = -viewSpan / 2;
-    this.camera.near = 0.1;
-    this.camera.far = 150;
+    this.width = width; this.height = height;
+    this.camera.aspect = width / Math.max(1, height);
+    this.camera.fov = width < height ? 42 : 32;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
+    this.post.setSize(width, height, this.renderer.getPixelRatio());
   };
+
+  private distance(): number {
+    const span = this.interior ? Math.min(this.viewHeight, 15) : this.viewHeight;
+    const aspect = this.width / Math.max(1, this.height);
+    // Keep a similar amount of world visible on portrait screens.
+    const portraitBoost = aspect < 1 ? 1 / Math.max(0.6, aspect) * 0.75 : 1;
+    return span * portraitBoost / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
+  }
 
   setZoom(height: number): void {
     this.viewHeight = Math.max(16, Math.min(35, height));
@@ -186,8 +261,13 @@ export class WorldView {
     this.interior = new InteriorScene(building, this.characters);
     for (const chunk of this.chunks.values()) chunk.group.visible = false;
     this.scene.add(this.interior.group);
-    this.scene.background = new THREE.Color(0x353d49);
+    this.interiorLight = new THREE.PointLight(0xffe1b0, 18, 14, 1.6);
+    this.interiorLight.position.set(0, 3.2, 0.5);
+    this.scene.add(this.interiorLight);
+    this.scene.background = new THREE.Color(0x2a2430);
     this.scene.fog = null;
+    this.hemi.intensity = 1.3;
+    this.sun.intensity = 1.2;
     this.raft.visible = false;
     this.lastPlayerX = null;
     this.lastPlayerZ = null;
@@ -199,9 +279,12 @@ export class WorldView {
     this.scene.remove(this.interior.group);
     this.interior.dispose();
     this.interior = null;
+    if (this.interiorLight) { this.scene.remove(this.interiorLight); this.interiorLight.dispose(); this.interiorLight = null; }
     for (const chunk of this.chunks.values()) chunk.group.visible = true;
-    this.scene.background = new THREE.Color(0xb4d9d8);
-    this.scene.fog = new THREE.Fog(0xb4d9d8, 65, 105);
+    this.scene.background = new THREE.Color(HAZE);
+    this.scene.fog = new THREE.Fog(HAZE, 55, 120);
+    this.hemi.intensity = 1.55;
+    this.sun.intensity = 2.7;
     this.lastPlayerX = null;
     this.lastPlayerZ = null;
     this.resize();
@@ -210,221 +293,301 @@ export class WorldView {
   canWalkInside(x: number, z: number): boolean { return this.interior?.canWalk(x, z) ?? false; }
   interiorInteractionAt(x: number, z: number): InteriorInteraction { return this.interior?.interactionAt(x, z) ?? null; }
 
+  private readonly cutScratch = new THREE.Vector3();
+  private readonly bufferSize = new THREE.Vector2();
+
+  private updateCutout(): void {
+    const p = this.cutScratch.set(this.player.position.x, this.player.position.y + 0.9, this.player.position.z).project(this.camera);
+    this.renderer.getDrawingBufferSize(this.bufferSize);
+    const radius = this.bufferSize.y * (this.interior ? 0.0 : 0.11) * (23 / Math.max(16, this.viewHeight));
+    sharedUniforms.uCut.value.set((p.x * 0.5 + 0.5) * this.bufferSize.x, (p.y * 0.5 + 0.5) * this.bufferSize.y, radius, p.z * 0.5 + 0.5 - 0.0004);
+  }
+
+  private draw(): void {
+    this.updateCutout();
+    if (this.quality === 'high') {
+      this.post.setBlur(this.interior ? 0.45 : 0.8);
+      this.post.render(this.renderer, this.scene, this.camera);
+    } else this.renderer.render(this.scene, this.camera);
+  }
+
   updateInterior(x: number, z: number, dt: number): void {
     if (!this.interior) return;
+    sharedUniforms.uTime.value += this.reducedMotion ? 0 : dt;
     this.player.position.set(x, 0, z);
+    sharedUniforms.uPlayer.value.set(x, 0, z);
     const dx = this.lastPlayerX === null ? 0 : x - this.lastPlayerX;
     const dz = this.lastPlayerZ === null ? 0 : z - this.lastPlayerZ;
     const distance = Math.hypot(dx, dz);
     const walking = distance > 0.001 && distance <= dt * 10 + 0.05;
-    if (walking) {
-      this.playerWalkPhase += distance * 11;
-    }
+    if (walking) this.playerWalkPhase += distance * 9;
     this.characters.pose(this.playerRig, this.playerWalkPhase, walking && !this.reducedMotion ? 1 : 0);
+    this.characters.pose(this.interior.resident, performance.now() / 600, 0);
     this.lastPlayerX = x;
     this.lastPlayerZ = z;
     const focusX = x * 0.35;
-    const focusZ = z * 0.18;
-    this.camera.position.set(focusX, 13, focusZ + 9);
-    this.camera.lookAt(focusX, 0, focusZ);
-    this.renderer.render(this.scene, this.camera);
+    const focusZ = z * 0.2 - 0.3;
+    const d = this.distance() * 0.62;
+    this.camera.position.set(focusX, Math.sin(1.0) * d, focusZ + Math.cos(1.0) * d);
+    this.camera.lookAt(focusX, 0.4, focusZ);
+    this.sun.position.set(-6, 12, 8);
+    this.sun.target.position.set(0, 0, 0);
+    this.sun.shadow.camera.left = -8; this.sun.shadow.camera.right = 8;
+    this.sun.shadow.camera.top = 8; this.sun.shadow.camera.bottom = -8;
+    this.sun.shadow.camera.updateProjectionMatrix();
+    this.draw();
   }
 
-  private makeBuilding(building: Building, group: THREE.Group): void {
-    const height = building.kind === 'house' ? 2.15 + Math.abs(building.x * 11 + building.z * 7) % 3 * 0.17 : 2.3;
-    const foundation = new THREE.Mesh(this.foundationGeometry, this.foundationMaterial);
-    foundation.position.set(building.x + 0.5, 0.07, building.z + 0.5);
-    group.add(foundation);
-    const body = new THREE.Mesh(this.bodyGeometry, this.buildingMaterials[building.kind]);
-    body.scale.y = height / 2.2;
-    body.position.set(building.x + 0.5, height / 2 + 0.16, building.z + 0.5);
-    group.add(body);
-    const roof = new THREE.Mesh(this.roofGeometry, this.roofMaterials[building.kind]);
-    roof.rotation.y = Math.PI / 4;
-    roof.position.set(building.x + 0.5, height + 0.74, building.z + 0.5);
-    group.add(roof);
-    const door = new THREE.Mesh(this.doorGeometry, this.doorMaterial);
-    door.position.set(building.x + 0.5, 0.75, building.z + 2.045);
-    group.add(door);
-    const knob = new THREE.Mesh(this.doorKnobGeometry, this.doorKnobMaterial);
-    knob.position.set(building.x + 0.76, 0.76, building.z + 2.11);
-    group.add(knob);
-    if (building.kind !== 'house') {
-      const sign = new THREE.Mesh(this.signGeometry, this.signMaterials[building.kind]);
-      sign.position.set(building.x + 0.5, height - 0.32, building.z + 2.09);
-      group.add(sign);
-      const boardX = building.x + 0.5 + (building.kind === 'centre' ? 2.2 : -2.2);
-      const boardZ = building.z + 3.35;
-      const post = new THREE.Mesh(this.serviceBoardPostGeometry, this.serviceBoardPostMaterial);
-      post.position.set(boardX, 0.7, boardZ);
-      group.add(post);
-      const board = new THREE.Group();
-      board.position.set(boardX, 1.45, boardZ);
-      board.rotation.x = -0.45;
-      board.add(new THREE.Mesh(this.serviceBoardFrameGeometry, this.serviceBoardFrameMaterial));
-      const label = new THREE.Mesh(this.serviceBoardGeometry, this.serviceBoardMaterials[building.kind]);
-      label.position.z = 0.068;
-      board.add(label);
-      group.add(board);
-    }
+  private chunkFor(x: number, z: number): ChunkView | undefined {
+    return this.chunks.get(`${Math.floor(x / CHUNK_SIZE)},${Math.floor(z / CHUNK_SIZE)}`);
+  }
+
+  /** Visual ground height. Bridges and water surfaces override the terrain. */
+  groundHeight(x: number, z: number): number {
+    const tile = this.world.tile(Math.floor(x), Math.floor(z));
+    if (tile.kind === 'bridge') return 0.16;
+    if (tile.kind === 'water') return WATER_LEVEL;
+    const chunk = this.chunkFor(x, z);
+    return chunk ? Math.max(WATER_LEVEL, heightIn(chunk.terrain, x, z)) : 0;
   }
 
   private createChunk(cx: number, cz: number): void {
     const group = new THREE.Group();
+    const terrain = buildTerrain(this.world, cx, cz);
+    const owned: THREE.BufferGeometry[] = [terrain.geometry];
+    const ground = new THREE.Mesh(terrain.geometry, this.terrainMaterial);
+    ground.receiveShadow = true;
+    group.add(ground);
+    if (terrain.water) {
+      owned.push(terrain.water);
+      const water = new THREE.Mesh(terrain.water, this.waterMat);
+      water.renderOrder = 2;
+      group.add(water);
+    }
+    const height = (x: number, z: number) => heightIn(terrain, x, z);
+    const high = this.quality === 'high';
     const boats: BoatActor[] = [];
     const boatSite = this.world.boatInChunk(cx, cz);
     if (boatSite) {
       const boat = new THREE.Group();
-      boat.rotation.y = boatSite.heading;
-      const hullMaterial = this.boatMaterials[boatSite.variant];
-      const hull = new THREE.Mesh(this.boatHullGeometry, hullMaterial);
-      hull.position.y = 0.1;
-      boat.add(hull);
-      for (const direction of [-1, 1]) {
-        const bow = new THREE.Mesh(this.boatBowGeometry, hullMaterial);
-        bow.rotation.x = direction * Math.PI / 2;
-        bow.position.set(0, 0.1, direction * 1.06);
-        boat.add(bow);
-      }
-      const seat = new THREE.Mesh(this.boatSeatGeometry, this.boatWoodMaterial);
-      seat.position.set(0, 0.29, 0.2);
-      boat.add(seat);
-      const oar = new THREE.Mesh(this.boatOarGeometry, this.boatWoodMaterial);
-      oar.rotation.z = Math.PI / 2;
-      oar.position.set(0.12, 0.35, -0.42);
-      boat.add(oar);
-      const rig = this.characters.create(1 + boatSite.variant);
-      rig.root.scale.setScalar(0.67);
-      rig.root.position.set(0, 0.32, 0.2);
+      const hull = new THREE.Mesh(this.boatParts.hull[boatSite.variant], this.woodMaterial);
+      hull.castShadow = true;
+      boat.add(hull, new THREE.Mesh(this.boatParts.trim, this.woodMaterial));
+      const rig = this.characters.create(2 + boatSite.variant);
+      rig.root.scale.setScalar(0.8);
+      rig.root.position.set(0, 0.2, 0.25);
       boat.add(rig.root);
-      boat.position.set(boatSite.x, 0.02, boatSite.z);
+      boat.position.set(boatSite.x, WATER_LEVEL, boatSite.z);
       group.add(boat);
       boats.push({ group: boat, rig, x: boatSite.x, z: boatSite.z, phase: boatSite.heading });
     }
-    const positions: number[] = [];
-    const colors: number[] = [];
-    const uvs: number[] = [];
-    const indices: number[] = [];
-    const waterPositions: number[] = [];
-    const waterIndices: number[] = [];
-    const grass: Array<[number, number]> = [];
-    const dryGrass: Array<[number, number]> = [];
-    const frostGrass: Array<[number, number]> = [];
-    const pines: Array<[number, number]> = [];
-    const roundTrees: Array<[number, number]> = [];
-    const rocks: Array<[number, number]> = [];
-    const cacti: Array<[number, number]> = [];
+
+    type Placement = { x: number; y: number; z: number; ry: number; s: number; colour?: number };
+    const tufts: Placement[] = [], sprigs: Placement[] = [], flowers: Placement[] = [], pebbles: Placement[] = [];
+    const reeds: Placement[] = [], mushrooms: Placement[] = [];
+    const rocks: Placement[][] = [[], [], []];
+    const trees = new Map<string, Placement[]>();
     const npcs: NpcActor[] = [];
+    const bridgeParts: THREE.BufferGeometry[] = [];
     const visitedBuildings = new Set<string>();
-    const color = new THREE.Color();
-    for (let lz = 0; lz < CHUNK_SIZE; lz++) {
-      for (let lx = 0; lx < CHUNK_SIZE; lx++) {
-        const x = cx * CHUNK_SIZE + lx;
-        const z = cz * CHUNK_SIZE + lz;
-        const tile = this.world.tile(x, z);
-        if (tile.settlement && x === tile.settlement.x && z === tile.settlement.z) {
-          for (const trader of this.world.traders(tile.settlement)) {
-            const rig = this.characters.create(1 + Math.abs(trader.x * 11 + trader.z * 7 + trader.index * 3) % 5);
-            rig.root.scale.setScalar(1.04);
-            group.add(rig.root);
-            npcs.push({ rig, trader });
-          }
+    const colour = new THREE.Color();
+    const pushTree = (kind: TreeKind, variant: number, p: Placement) => {
+      const key = `${kind}:${variant % this.geometry.trees[kind].length}`;
+      if (!trees.has(key)) trees.set(key, []);
+      trees.get(key)!.push(p);
+    };
+
+    for (let lz = 0; lz < CHUNK_SIZE; lz++) for (let lx = 0; lx < CHUNK_SIZE; lx++) {
+      const x = cx * CHUNK_SIZE + lx, z = cz * CHUNK_SIZE + lz;
+      const info = terrain.info(x, z);
+      const tile = info.tile;
+      const r1 = hash2(x, z, 501), r2 = hash2(x, z, 502), r3 = hash2(x, z, 503);
+      if (tile.settlement && x === tile.settlement.x && z === tile.settlement.z) {
+        for (const trader of this.world.traders(tile.settlement)) {
+          const rig = this.characters.create(2 + Math.abs(trader.x * 11 + trader.z * 7 + trader.index * 3) % 5);
+          rig.root.scale.setScalar(1.18);
+          group.add(rig.root);
+          npcs.push({ rig, trader });
         }
-        const y = tile.kind === 'water' ? -0.13 : 0;
-        const index = positions.length / 3;
-        positions.push(x, y, z, x + 1, y, z, x + 1, y, z + 1, x, y, z + 1);
-        indices.push(index, index + 2, index + 1, index, index + 3, index + 2);
-        const [u0, v0, u1, v1] = terrainUvs(tile);
-        uvs.push(u0, v0, u1, v0, u1, v1, u0, v1);
-        color.setRGB(1, 1, 1);
-        if (tile.biome === 'forest' && tile.kind === 'ground') color.multiplyScalar(0.91);
-        if (tile.biome === 'swamp' && tile.kind === 'ground') color.multiplyScalar(0.85);
-        color.multiplyScalar(Math.max(0.83, Math.min(1.1, tile.shade)));
-        for (let vertex = 0; vertex < 4; vertex++) colors.push(color.r, color.g, color.b);
-        if (tile.kind === 'water') {
-          const waterIndex = waterPositions.length / 3;
-          waterPositions.push(x, -0.115, z, x + 1, -0.115, z, x + 1, -0.115, z + 1, x, -0.115, z + 1);
-          waterIndices.push(waterIndex, waterIndex + 2, waterIndex + 1, waterIndex, waterIndex + 3, waterIndex + 2);
+        const s = tile.settlement;
+        for (const [dx, dz] of [[-2.7, -2.7], [2.7, -2.7], [-2.7, 2.7], [2.7, 2.7]]) this.kit.lamp(s.x + 0.5 + dx, height(s.x + 0.5 + dx, s.z + 0.5 + dz), s.z + 0.5 + dz, group);
+      }
+      if (tile.building) {
+        const key = `${tile.building.x},${tile.building.z}`;
+        if (!visitedBuildings.has(key) && x === tile.building.x && z === tile.building.z) {
+          this.kit.build(tile.building, group, height);
+          visitedBuildings.add(key);
         }
-        if (tile.kind === 'grass' && (x + z) % 2 === 0) {
-          const tufts = ['desert', 'savanna', 'coast'].includes(tile.biome) ? dryGrass : tile.biome === 'tundra' ? frostGrass : grass;
-          tufts.push([x + 0.3, z + 0.38], [x + 0.69, z + 0.68]);
+        continue;
+      }
+      if (tile.kind === 'bridge') { this.bridgeTile(x, z, bridgeParts); continue; }
+      if (info.water) {
+        if (tile.biome === 'swamp' && r1 < 0.08) reeds.push({ x: x + 0.5, y: height(x + 0.5, z + 0.5), z: z + 0.5, ry: r2 * 6, s: 0.9 });
+        continue;
+      }
+      const at = (ox: number, oz: number): [number, number, number] => [x + ox, height(x + ox, z + oz), z + oz];
+      if (tile.kind === 'grass') {
+        const count = high ? 5 : 2;
+        const base = TALL_GRASS_COLOURS[tile.biome];
+        for (let k = 0; k < count; k++) {
+          const ox = (k % 3 + 0.5) / 3 + (hash2(x, z, 520 + k) - 0.5) * 0.3;
+          const oz = (Math.floor(k / 3) * 0.5 + 0.28) + (hash2(x, z, 540 + k) - 0.5) * 0.35;
+          const [px, py, pz] = at(Math.min(0.95, Math.max(0.05, ox)), Math.min(0.95, Math.max(0.05, oz)));
+          colour.setHex(base).multiplyScalar(0.88 + hash2(x, z, 560 + k) * 0.24);
+          tufts.push({ x: px, y: py - 0.03, z: pz, ry: hash2(x, z, 580 + k) * 6.28, s: 0.85 + hash2(x, z, 600 + k) * 0.35, colour: colour.getHex() });
         }
-        if (tile.tree) (['mountain', 'tundra', 'forest'].includes(tile.biome) || (x * 13 + z * 17) % 3 === 0 ? pines : roundTrees).push([x + 0.5, z + 0.5]);
-        if (!tile.settlement && tile.kind === 'ground') {
-          const detailRoll = Math.abs(Math.sin(x * 127.1 + z * 311.7) * 43758.5453) % 1;
-          if (tile.biome === 'mountain' && detailRoll < 0.13) rocks.push([x + 0.5, z + 0.5]);
-          if (tile.biome === 'desert' && detailRoll < 0.025) cacti.push([x + 0.5, z + 0.5]);
+        continue;
+      }
+      if (tile.tree) {
+        const kind = treeKindFor(tile.biome, x, z);
+        const [px, py, pz] = at(0.5 + (r2 - 0.5) * 0.35, 0.5 + (r3 - 0.5) * 0.35);
+        colour.setRGB(0.92 + r1 * 0.16, 0.92 + r2 * 0.16, 0.9 + r3 * 0.1);
+        pushTree(kind, Math.floor(r1 * 7), { x: px, y: py - 0.06, z: pz, ry: r3 * 6.28, s: 0.85 + r2 * 0.35, colour: colour.getHex() });
+        continue;
+      }
+      if (tile.kind !== 'ground') continue;
+      if (!tile.settlement) {
+        const detailRoll = Math.abs(Math.sin(x * 127.1 + z * 311.7) * 43758.5453) % 1;
+        if (tile.biome === 'mountain' && detailRoll < 0.13) {
+          const [px, py, pz] = at(0.5, 0.5);
+          rocks[Math.floor(r1 * 3)].push({ x: px, y: py - 0.08, z: pz, ry: r2 * 6.28, s: 0.75 + r3 * 0.6 });
+          continue;
         }
-        if (tile.building) {
-          const key = `${tile.building.x},${tile.building.z}`;
-          if (!visitedBuildings.has(key) && x === tile.building.x && z === tile.building.z) {
-            this.makeBuilding(tile.building, group);
-            visitedBuildings.add(key);
-          }
+        if (tile.biome === 'desert' && detailRoll < 0.025) {
+          const [px, py, pz] = at(0.5, 0.5);
+          pushTree('cactus', Math.floor(r1 * 7), { x: px, y: py - 0.05, z: pz, ry: r2 * 6.28, s: 0.9 + r3 * 0.3, colour: 0xffffff });
+          continue;
+        }
+        if ((tile.biome === 'desert' || tile.biome === 'coast' || tile.biome === 'savanna') && r1 < 0.02) {
+          const [px, py, pz] = at(0.3 + r2 * 0.4, 0.3 + r3 * 0.4);
+          rocks[Math.floor(r2 * 3)].push({ x: px, y: py - 0.1, z: pz, ry: r3 * 6.28, s: 0.35 + r2 * 0.25 });
         }
       }
+      if (info.shore && (tile.biome === 'swamp' || tile.biome === 'grassland' || tile.biome === 'forest' || tile.biome === 'meadow') && r1 < 0.32) {
+        const [px, py, pz] = at(0.5 + (r2 - 0.5) * 0.6, 0.5 + (r3 - 0.5) * 0.6);
+        reeds.push({ x: px, y: py, z: pz, ry: r2 * 6.28, s: 0.8 + r3 * 0.4 });
+      }
+      if (info.path) continue;
+      const lush = tile.biome !== 'desert' && tile.biome !== 'tundra' && tile.biome !== 'coast';
+      if (lush && r2 < (high ? 0.55 : 0.25)) {
+        const [px, py, pz] = at(0.25 + r1 * 0.5, 0.25 + r3 * 0.5);
+        colour.setHex(GROUND_COLOURS[tile.biome]).multiplyScalar(0.86 + r3 * 0.18);
+        sprigs.push({ x: px, y: py - 0.02, z: pz, ry: r1 * 6.28, s: 0.8 + r2 * 0.6, colour: colour.getHex() });
+      }
+      const flowerChance = tile.biome === 'meadow' ? 0.2 : tile.biome === 'grassland' ? 0.08 : tile.settlement && lush ? 0.1 : tile.biome === 'jungle' || tile.biome === 'savanna' ? 0.04 : 0;
+      if (r3 < flowerChance) {
+        const [px, py, pz] = at(0.2 + r2 * 0.6, 0.2 + r1 * 0.6);
+        flowers.push({ x: px, y: py, z: pz, ry: r1 * 6.28, s: 0.9 + r2 * 0.4, colour: FLOWER_COLOURS[Math.floor(hash2(Math.floor(x / 5), Math.floor(z / 5), 9) * FLOWER_COLOURS.length + r1 * 1.5) % FLOWER_COLOURS.length] });
+      }
+      if ((tile.biome === 'mountain' || tile.biome === 'tundra' || tile.biome === 'desert') && r1 > 0.93) {
+        const [px, py, pz] = at(0.3 + r2 * 0.4, 0.3 + r3 * 0.4);
+        pebbles.push({ x: px, y: py, z: pz, ry: r2 * 6.28, s: 0.8 + r1 * 0.5 });
+      }
+      if ((tile.biome === 'forest' || tile.biome === 'jungle' || tile.biome === 'swamp') && r1 > 0.965) {
+        const [px, py, pz] = at(0.3 + r2 * 0.4, 0.3 + r3 * 0.4);
+        mushrooms.push({ x: px, y: py, z: pz, ry: r2 * 6.28, s: 0.9 + r3 * 0.5 });
+      }
     }
-    const terrain = new THREE.BufferGeometry();
-    terrain.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    terrain.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    terrain.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    terrain.setIndex(indices);
-    terrain.computeVertexNormals();
-    terrain.computeBoundingSphere();
-    group.add(new THREE.Mesh(terrain, this.groundMaterial));
-    let water: THREE.BufferGeometry | undefined;
-    if (waterPositions.length) {
-      water = new THREE.BufferGeometry();
-      water.setAttribute('position', new THREE.Float32BufferAttribute(waterPositions, 3));
-      water.setIndex(waterIndices);
-      water.computeBoundingSphere();
-      group.add(new THREE.Mesh(water, this.waveMaterial));
-    }
+
     const instances: THREE.InstancedMesh[] = [];
     const transform = new THREE.Object3D();
-    const addInstances = (locations: Array<[number, number]>, geometry: THREE.BufferGeometry, material: THREE.Material, height: number): void => {
-      if (!locations.length) return;
-      const mesh = new THREE.InstancedMesh(geometry, material, locations.length);
-      locations.forEach(([x, z], i) => {
-        transform.position.set(x, height, z);
-        transform.rotation.y = (x * 17 + z * 11) % (Math.PI * 2);
-        transform.scale.setScalar(0.78 + Math.abs(Math.floor(x * 7 + z * 13) % 7) * 0.055);
+    const add = (list: Placement[], geometry: THREE.BufferGeometry, material: THREE.Material, shadows: boolean): void => {
+      if (!list.length) return;
+      const mesh = new THREE.InstancedMesh(geometry, material, list.length);
+      list.forEach((p, i) => {
+        transform.position.set(p.x, p.y, p.z);
+        transform.rotation.set(0, p.ry, 0);
+        transform.scale.setScalar(p.s);
         transform.updateMatrix();
         mesh.setMatrixAt(i, transform.matrix);
+        if (p.colour !== undefined) mesh.setColorAt(i, colour.setHex(p.colour));
       });
       mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.castShadow = shadows;
+      mesh.receiveShadow = true;
+      mesh.computeBoundingSphere();
       group.add(mesh);
       instances.push(mesh);
     };
-    addInstances(grass, this.grassGeometry, this.grassMaterial, 0.27);
-    addInstances(dryGrass, this.grassGeometry, this.dryGrassMaterial, 0.27);
-    addInstances(frostGrass, this.grassGeometry, this.frostGrassMaterial, 0.27);
-    addInstances(pines, this.treeGeometry, this.treeMaterial, 1.48);
-    addInstances(pines, this.treeUpperGeometry, this.treeLightMaterial, 2.25);
-    addInstances(roundTrees, this.roundTreeGeometry, this.treeLightMaterial, 1.9);
-    addInstances([...pines, ...roundTrees], this.trunkGeometry, this.trunkMaterial, 0.4);
-    addInstances(rocks, this.rockGeometry, this.rockMaterial, 0.43);
-    addInstances(cacti, this.cactusGeometry, this.cactusMaterial, 0.75);
+    add(tufts, this.geometry.tuft, this.grassMaterial, false);
+    add(sprigs, this.geometry.sprig, this.sprigMaterial, false);
+    add(flowers, this.geometry.flower, this.propMaterial, false);
+    add(pebbles, this.geometry.pebble, this.propMaterial, false);
+    add(reeds, this.geometry.reed, this.sprigMaterial, false);
+    add(mushrooms, this.geometry.mushroom, this.propMaterial, false);
+    rocks.forEach((list, i) => add(list, this.geometry.rocks[i], this.propMaterial, true));
+    for (const [key, list] of trees) {
+      const [kind, variant] = key.split(':');
+      add(list, this.geometry.trees[kind as TreeKind][Number(variant)], this.treeMaterial, true);
+    }
+    if (bridgeParts.length) {
+      const bridge = mergeGeometries(bridgeParts)!;
+      bridgeParts.forEach((g) => g.dispose());
+      owned.push(bridge);
+      const mesh = new THREE.Mesh(bridge, this.woodMaterial);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
     this.scene.add(group);
-    this.chunks.set(`${cx},${cz}`, { group, terrain, water, instances, npcs, boats });
+    this.chunks.set(`${cx},${cz}`, { group, terrain, owned, instances, npcs, boats });
+  }
+
+  private bridgeTile(x: number, z: number, parts: THREE.BufferGeometry[]): void {
+    const isDeck = (tx: number, tz: number) => this.world.tile(tx, tz).kind === 'bridge' || this.world.tile(tx, tz).kind === 'road';
+    const alongX = isDeck(x - 1, z) || isDeck(x + 1, z);
+    const plankCount = 4;
+    for (let p = 0; p < plankCount; p++) {
+      const w = 1 / plankCount;
+      const g = alongX ? new THREE.BoxGeometry(w - 0.03, 0.1, 1.04) : new THREE.BoxGeometry(1.04, 0.1, w - 0.03);
+      const offset = -0.5 + w / 2 + p * w;
+      g.translate(x + 0.5 + (alongX ? offset : 0), 0.1, z + 0.5 + (alongX ? 0 : offset));
+      parts.push(this.tint(g, hash2(x * 4 + p, z, 77) < 0.5 ? 0xb48a5a : 0xa57c4f));
+    }
+    const sides: Array<[number, number]> = alongX ? [[0, -1], [0, 1]] : [[-1, 0], [1, 0]];
+    for (const [sx, sz] of sides) {
+      if (isDeck(x + sx, z + sz)) continue;
+      const rail = alongX ? new THREE.BoxGeometry(1.02, 0.07, 0.08) : new THREE.BoxGeometry(0.08, 0.07, 1.02);
+      rail.translate(x + 0.5 + sx * 0.48, 0.55, z + 0.5 + sz * 0.48);
+      parts.push(this.tint(rail, 0x8a623e));
+      const post = new THREE.BoxGeometry(0.1, 0.55, 0.1);
+      post.translate(x + 0.5 + sx * 0.48 + (alongX ? -0.45 : 0), 0.35, z + 0.5 + sz * 0.48 + (alongX ? 0 : -0.45));
+      parts.push(this.tint(post, 0x7a5434));
+    }
+    const pile = new THREE.CylinderGeometry(0.09, 0.09, 1.2, 6);
+    pile.translate(x + 0.5 + (alongX ? 0 : -0.42), -0.5, z + 0.5 + (alongX ? -0.42 : 0));
+    parts.push(this.tint(pile, 0x6a4a30));
+  }
+
+  private dropChunk(key: string): void {
+    const chunk = this.chunks.get(key);
+    if (!chunk) return;
+    this.scene.remove(chunk.group);
+    chunk.owned.forEach((g) => g.dispose());
+    for (const mesh of chunk.instances) mesh.dispose();
+    this.chunks.delete(key);
   }
 
   update(x: number, z: number, dt: number, running = false, pauseTraders = false): void {
-    if (!this.reducedMotion) this.waveMaterial.uniforms.time.value += dt;
-    this.raft.visible = this.world.tile(Math.floor(x), Math.floor(z)).kind === 'water';
-    this.player.position.set(x, this.raft.visible ? 0.18 : 0, z);
+    if (!this.reducedMotion) sharedUniforms.uTime.value += dt;
+    const onWater = this.world.tile(Math.floor(x), Math.floor(z)).kind === 'water';
+    this.raft.visible = onWater;
+    const groundY = this.groundHeight(x, z);
+    const bob = onWater && !this.reducedMotion ? Math.sin(sharedUniforms.uTime.value * 2.2) * 0.04 : 0;
+    const playerY = onWater ? WATER_LEVEL + 0.08 + bob : groundY;
+    this.player.position.set(x, this.lastPlayerX === null ? playerY : THREE.MathUtils.lerp(this.player.position.y, playerY, 1 - Math.exp(-14 * dt)), z);
+    if (onWater) this.raft.rotation.z = this.reducedMotion ? 0 : Math.sin(sharedUniforms.uTime.value * 1.7) * 0.04;
+    sharedUniforms.uPlayer.value.set(x, playerY, z);
     const firstFrame = this.lastPlayerX === null;
     const dx = this.lastPlayerX === null ? 0 : x - this.lastPlayerX;
     const dz = this.lastPlayerZ === null ? 0 : z - this.lastPlayerZ;
     const distance = Math.hypot(dx, dz);
     const walking = distance > 0.001 && distance <= dt * 10 + 0.05;
-    if (walking) {
-      this.playerWalkPhase += distance * 11;
-    }
+    if (walking) this.playerWalkPhase += distance * 9;
     const turn = Math.atan2(Math.sin(this.desiredCameraYaw - this.cameraYaw), Math.cos(this.desiredCameraYaw - this.cameraYaw));
-    this.cameraYaw += turn * (this.reducedMotion ? 1 : 1 - Math.exp(-8 * dt));
-    this.characters.pose(this.playerRig, this.playerWalkPhase, walking && !this.raft.visible && !this.reducedMotion ? 1 : 0);
+    this.cameraYaw += turn * (this.reducedMotion ? 1 : 1 - Math.exp(-5 * dt));
+    this.characters.pose(this.playerRig, this.playerWalkPhase, walking && !onWater && !this.reducedMotion ? (running ? 1.25 : 1) : 0);
     this.lastPlayerX = x;
     this.lastPlayerZ = z;
     if (!this.reducedMotion && !pauseTraders) {
@@ -436,39 +599,64 @@ export class WorldView {
       if (!talkingDistance) this.npcTime += dt;
     }
     for (const chunk of this.chunks.values()) for (const boat of chunk.boats) {
-      const nearby = Math.abs(boat.x - x) < 35 && Math.abs(boat.z - z) < 35;
+      const nearby = Math.abs(boat.x - x) < 40 && Math.abs(boat.z - z) < 40;
       boat.group.visible = nearby;
       if (!nearby) continue;
       const phase = this.npcTime * 0.65 + boat.phase;
-      boat.group.position.set(boat.x + (this.reducedMotion ? 0 : Math.sin(phase) * 0.12), 0.02 + (this.reducedMotion ? 0 : Math.sin(phase * 1.7) * 0.035), boat.z + (this.reducedMotion ? 0 : Math.cos(phase) * 0.12));
-      boat.group.rotation.y = boat.phase + (this.reducedMotion ? 0 : Math.sin(phase * 0.45) * 0.08);
-      this.characters.pose(boat.rig, phase, this.reducedMotion ? 0 : 0.18);
+      const still = this.reducedMotion;
+      boat.group.position.set(boat.x + (still ? 0 : Math.sin(phase) * 0.12), WATER_LEVEL - 0.08 + (still ? 0 : Math.sin(phase * 1.7) * 0.035), boat.z + (still ? 0 : Math.cos(phase) * 0.12));
+      boat.group.rotation.set(still ? 0 : Math.sin(phase * 1.3) * 0.04, boat.phase + (still ? 0 : Math.sin(phase * 0.45) * 0.08), still ? 0 : Math.cos(phase * 1.1) * 0.05);
+      this.characters.pose(boat.rig, phase, still ? 0 : 0.18);
     }
     for (const chunk of this.chunks.values()) for (const npc of chunk.npcs) {
       const position = traderPosition(npc.trader, this.npcTime);
-      npc.rig.root.visible = Math.abs(position.x - x) < 27 && Math.abs(position.z - z) < 27;
+      npc.rig.root.visible = Math.abs(position.x - x) < 32 && Math.abs(position.z - z) < 32;
       if (!npc.rig.root.visible) continue;
-      npc.rig.root.position.set(position.x, 0, position.z);
+      npc.rig.root.position.set(position.x, heightIn(chunk.terrain, position.x, position.z), position.z);
       npc.rig.root.rotation.y = position.heading;
-      this.characters.pose(npc.rig, this.npcTime * 8 + npc.trader.index, position.walking && !this.reducedMotion ? 0.55 : 0);
+      this.characters.pose(npc.rig, this.npcTime * 7 + npc.trader.index, position.walking && !this.reducedMotion ? 0.7 : 0);
     }
-    const target = new THREE.Vector3(x, 0, z);
-    const cameraHeight = this.reducedMotion || !walking ? 29 : running ? 14.5 : 21;
-    const cameraTarget = new THREE.Vector3(x - Math.sin(this.cameraYaw) * 18, cameraHeight, z - Math.cos(this.cameraYaw) * 18);
-    if (firstFrame || this.reducedMotion) this.camera.position.copy(cameraTarget);
-    else this.camera.position.lerp(cameraTarget, 1 - Math.exp(-7 * dt));
-    this.camera.lookAt(target);
+
+    // Camera: behind the facing direction, dipping lower while moving.
+    const pitchTarget = this.reducedMotion || !walking ? 0.84 : running ? 0.68 : 0.76;
+    this.cameraPitch += (pitchTarget - this.cameraPitch) * (this.reducedMotion ? 1 : 1 - Math.exp(-2.2 * dt));
+    const d = this.distance();
+    const lookAhead = 1.6;
+    this.cameraTarget.set(x + Math.sin(this.cameraYaw) * lookAhead, playerY + 0.6, z + Math.cos(this.cameraYaw) * lookAhead);
+    const horizontal = Math.cos(this.cameraPitch) * d;
+    const desired = new THREE.Vector3(
+      this.cameraTarget.x - Math.sin(this.cameraYaw) * horizontal,
+      this.cameraTarget.y + Math.sin(this.cameraPitch) * d,
+      this.cameraTarget.z - Math.cos(this.cameraYaw) * horizontal,
+    );
+    if (firstFrame || this.reducedMotion) this.camera.position.copy(desired);
+    else this.camera.position.lerp(desired, 1 - Math.exp(-8 * dt));
+    this.camera.lookAt(this.cameraTarget);
+    const fogNear = d * 1.05, fogFar = d * 2.4;
+    if (this.scene.fog instanceof THREE.Fog) { this.scene.fog.near = fogNear; this.scene.fog.far = fogFar; }
+
+    // The sun's shadow box follows the player in texel-sized steps to avoid shimmer.
+    const reach = Math.max(18, d * 0.75);
+    const step = (reach * 2) / this.sun.shadow.mapSize.x;
+    const sx = Math.round(x / step) * step, sz = Math.round(z / step) * step;
+    this.sun.target.position.set(sx, 0, sz);
+    this.sun.position.set(sx - 16, 28, sz + 13);
+    const cam = this.sun.shadow.camera;
+    if (cam.right !== reach) {
+      cam.left = -reach; cam.right = reach; cam.top = reach; cam.bottom = -reach;
+      cam.near = 1; cam.far = 90;
+      cam.updateProjectionMatrix();
+    }
+
     const cx = Math.floor(x / CHUNK_SIZE);
     const cz = Math.floor(z / CHUNK_SIZE);
     const needed = new Set<string>();
     const requested: Array<[number, number, number]> = [];
-    for (let dz = -2; dz <= 2; dz++) {
-      for (let dx = -2; dx <= 2; dx++) {
-        const qx = cx + dx;
-        const qz = cz + dz;
-        const key = `${qx},${qz}`;
+    for (let qz = -2; qz <= 2; qz++) {
+      for (let qx = -2; qx <= 2; qx++) {
+        const key = `${cx + qx},${cz + qz}`;
         needed.add(key);
-        if (!this.chunks.has(key) && !this.queued.has(key)) requested.push([qx, qz, dx * dx + dz * dz]);
+        if (!this.chunks.has(key) && !this.queued.has(key)) requested.push([cx + qx, cz + qz, qx * qx + qz * qz]);
       }
     }
     requested.sort((a, b) => a[2] - b[2]);
@@ -476,8 +664,10 @@ export class WorldView {
       this.queue.push([qx, qz]);
       this.queued.add(`${qx},${qz}`);
     }
+    // Build nearby chunks first; spread the rest over frames.
+    const budget = this.chunks.size < 9 ? 4 : 1;
     let generated = 0;
-    while (this.queue.length && generated < 2) {
+    while (this.queue.length && generated < budget) {
       const [qx, qz] = this.queue.shift()!;
       const key = `${qx},${qz}`;
       this.queued.delete(key);
@@ -485,15 +675,8 @@ export class WorldView {
       this.createChunk(qx, qz);
       generated++;
     }
-    for (const [key, chunk] of this.chunks) {
-      if (needed.has(key)) continue;
-      this.scene.remove(chunk.group);
-      chunk.terrain.dispose();
-      chunk.water?.dispose();
-      for (const mesh of chunk.instances) mesh.dispose();
-      this.chunks.delete(key);
-    }
-    this.renderer.render(this.scene, this.camera);
+    for (const key of [...this.chunks.keys()]) if (!needed.has(key)) this.dropChunk(key);
+    this.draw();
   }
 
   nearbyTrader(x: number, z: number): TraderSite | null {
@@ -509,34 +692,28 @@ export class WorldView {
     return nearest;
   }
 
+  /** Screen position of a world point, for HUD markers. */
+  project(x: number, y: number, z: number): { x: number; y: number; visible: boolean } {
+    const v = new THREE.Vector3(x, y, z).project(this.camera);
+    return { x: (v.x + 1) / 2 * this.width, y: (1 - v.y) / 2 * this.height, visible: v.z < 1 && Math.abs(v.x) < 1.2 && Math.abs(v.y) < 1.2 };
+  }
+
+  playerScreenPosition(): { x: number; y: number; visible: boolean } {
+    return this.project(this.player.position.x, this.player.position.y + 2.1, this.player.position.z);
+  }
+
   dispose(): void {
     this.exitBuilding();
     window.removeEventListener('resize', this.resize);
-    for (const chunk of this.chunks.values()) {
-      chunk.terrain.dispose();
-      chunk.water?.dispose();
-      for (const mesh of chunk.instances) mesh.dispose();
-    }
-    this.renderer.dispose();
-    this.terrainTexture.dispose();
-    this.roofMap.dispose();
-    Object.values(this.wallTextures).forEach((texture) => texture.dispose());
-    Object.values(this.signTextures).forEach((texture) => texture.dispose());
-    Object.values(this.serviceBoardTextures).forEach((texture) => texture.dispose());
-    Object.values(this.serviceBoardMaterials).forEach((material) => material.dispose());
-    this.serviceBoardGeometry.dispose();
-    this.serviceBoardFrameGeometry.dispose();
-    this.serviceBoardPostGeometry.dispose();
-    this.serviceBoardFrameMaterial.dispose();
-    this.serviceBoardPostMaterial.dispose();
-    this.waveMaterial.dispose();
-    this.boatHullGeometry.dispose();
-    this.boatBowGeometry.dispose();
-    this.boatSeatGeometry.dispose();
-    this.boatOarGeometry.dispose();
-    this.boatMaterials.forEach((material) => material.dispose());
-    this.boatWoodMaterial.dispose();
+    for (const key of [...this.chunks.keys()]) this.dropChunk(key);
+    const g = this.geometry;
+    [g.tuft, g.sprig, g.flower, g.pebble, g.reed, g.mushroom, ...g.rocks, ...Object.values(g.trees).flat(), ...this.boatParts.hull, this.boatParts.trim].forEach((geo) => geo.dispose());
+    [this.terrainMaterial, this.waterMat, this.grassMaterial, this.sprigMaterial, this.treeMaterial, this.propMaterial, this.woodMaterial].forEach((m) => m.dispose());
+    this.kit.dispose();
+    this.detail.dispose();
+    this.post.dispose();
     this.characters.dispose();
+    this.renderer.dispose();
     this.renderer.domElement.remove();
   }
 }

@@ -877,3 +877,22 @@ function frame(now: number): void {
 }
 if (starterOffer) renderPanel();
 requestAnimationFrame(frame);
+
+// Development-only hooks for automated screenshots and testing.
+if (import.meta.env.DEV) {
+  (window as unknown as { __debug: unknown }).__debug = {
+    game: () => game,
+    teleport(x: number, z: number, heading = Math.PI) {
+      view.exitBuilding();
+      game.data.inside = undefined;
+      game.data.x = x; game.data.z = z; game.data.heading = heading;
+      view.setFacing(heading, true);
+    },
+    encounter(habitat: 'grass' | 'water' = 'grass') {
+      const tile = world.tile(Math.floor(game.data.x), Math.floor(game.data.z));
+      if (game.beginEncounter(Math.round(game.data.x / 96), Math.round(game.data.z / 96), habitat, tile.biome)) renderBattle();
+    },
+    panel(name: Panel) { panel = name; renderPanel(); },
+    message: showMessage,
+  };
+}
