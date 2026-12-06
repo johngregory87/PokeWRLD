@@ -8,6 +8,7 @@ import { benchGeometry, berryBushGeometry, boulderGeometry, cliffGeometry, flowe
 import { BuildingKit } from './render/buildings';
 import { detailTexture, sharedUniforms, stylize, waterMaterial } from './render/shading';
 import { PostFX } from './render/post';
+import { lightingFor, Precipitation, type Environment, type Lighting } from './render/sky';
 import { hash2 } from './render/noise';
 
 export type GraphicsQuality = 'high' | 'low';
@@ -115,6 +116,12 @@ export class WorldView {
   private readonly hemi: THREE.HemisphereLight;
   private readonly sun: THREE.DirectionalLight;
   private readonly post: PostFX;
+  private readonly precipitation = new Precipitation();
+  private environment: Environment = { hour: 10, weather: 'clear', strength: 0 };
+  private lighting: Lighting = lightingFor({ hour: 10, weather: 'clear', strength: 0 });
+  private flash = 0;
+  /** Called when a lightning bolt strikes, so the app can play thunder. */
+  onThunder: ((delay: number) => void) | null = null;
   private readonly world: World;
   private viewHeight = 23;
   private reducedMotion = false;
@@ -166,6 +173,7 @@ export class WorldView {
       menhir: [menhirGeometry(5), menhirGeometry(9)], bench: [benchGeometry()], well: [wellGeometry()],
       signpost: signpostGeometry(), cliff: [cliffGeometry(41), cliffGeometry(77)],
     };
+    this.scene.add(this.precipitation.object);
     this.applyQuality();
     this.createPlayer();
     this.resize();
@@ -300,13 +308,19 @@ export class WorldView {
     this.interior = new InteriorScene(building, this.characters);
     for (const chunk of this.chunks.values()) chunk.group.visible = false;
     this.scene.add(this.interior.group);
+    this.precipitation.object.visible = false;
+    this.renderer.toneMappingExposure = 1.08;
+    sharedUniforms.uCloudStrength.value = 0;
     this.interiorLight = new THREE.PointLight(0xffe1b0, 18, 14, 1.6);
     this.interiorLight.position.set(0, 3.2, 0.5);
     this.scene.add(this.interiorLight);
     this.scene.background = new THREE.Color(0x2a2430);
     this.scene.fog = null;
     this.hemi.intensity = 1.3;
+    this.hemi.color.setHex(0xfff4e0);
+    this.hemi.groundColor.setHex(0x7a6448);
     this.sun.intensity = 1.2;
+    this.sun.color.setHex(0xfff0d6);
     this.raft.visible = false;
     this.lastPlayerX = null;
     this.lastPlayerZ = null;
@@ -320,6 +334,7 @@ export class WorldView {
     this.interior = null;
     if (this.interiorLight) { this.scene.remove(this.interiorLight); this.interiorLight.dispose(); this.interiorLight = null; }
     for (const chunk of this.chunks.values()) chunk.group.visible = true;
+    this.precipitation.object.visible = true;
     this.scene.background = new THREE.Color(HAZE);
     this.scene.fog = new THREE.Fog(HAZE, 55, 120);
     this.hemi.intensity = 1.55;
@@ -327,6 +342,35 @@ export class WorldView {
     this.lastPlayerX = null;
     this.lastPlayerZ = null;
     this.resize();
+  }
+
+  setEnvironment(environment: Environment): void { this.environment = environment; }
+
+  /** Apply the time of day and weather to lights, sky, water and materials. */
+  private applyEnvironment(dt: number): void {
+    const env = this.environment;
+    const light = lightingFor(env, this.lighting);
+    if (env.weather === 'storm' && env.strength > 0.6 && !this.reducedMotion && Math.random() < dt * 0.09) {
+      this.flash = 1;
+      this.onThunder?.(0.4 + Math.random() * 1.6);
+    }
+    this.flash = Math.max(0, this.flash - dt * 2.8);
+    const flicker = this.flash > 0 ? this.flash * (0.6 + 0.4 * Math.sin(this.flash * 40)) : 0;
+    if (this.scene.background instanceof THREE.Color) this.scene.background.copy(light.sky);
+    if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.copy(light.sky);
+    this.sun.color.copy(light.sunColour);
+    this.sun.intensity = light.sunIntensity + flicker * 1.5;
+    this.hemi.color.copy(light.hemiSky);
+    this.hemi.groundColor.copy(light.hemiGround);
+    this.hemi.intensity = light.hemiIntensity + flicker * 2.5;
+    this.renderer.toneMappingExposure = light.exposure;
+    sharedUniforms.uCloudStrength.value = light.clouds;
+    sharedUniforms.uWet.value += (light.wet - sharedUniforms.uWet.value) * Math.min(1, dt * 0.25);
+    const waterTint = sharedUniforms.uWaterLight.value.setRGB(1, 1, 1).lerp(new THREE.Color(0.32, 0.4, 0.66), light.night * 0.85);
+    waterTint.multiplyScalar(1 - (1 - light.fogScale) * 0.25 + flicker * 0.4);
+    this.waterMat.uniforms.uLight.value.copy(waterTint);
+    this.waterMat.uniforms.uSun.value.copy(light.sunDirection);
+    this.kit.setNight(light.night);
   }
 
   canWalkInside(x: number, z: number): boolean { return this.interior?.canWalk(x, z) ?? false; }
@@ -723,6 +767,8 @@ export class WorldView {
       this.characters.pose(npc.rig, this.npcTime * 7 + npc.trader.index, position.walking && !this.reducedMotion ? 0.7 : 0);
     }
 
+    this.applyEnvironment(dt);
+    this.precipitation.update(this.environment, this.cameraTarget, dt, this.reducedMotion);
     // Camera: behind the facing direction, dipping lower while moving.
     const pitchTarget = this.reducedMotion || !walking ? 0.78 : running ? 0.62 : 0.7;
     this.cameraPitch += (pitchTarget - this.cameraPitch) * (this.reducedMotion ? 1 : 1 - Math.exp(-2.2 * dt));
@@ -738,7 +784,7 @@ export class WorldView {
     if (firstFrame || this.reducedMotion) this.camera.position.copy(desired);
     else this.camera.position.lerp(desired, 1 - Math.exp(-8 * dt));
     this.camera.lookAt(this.cameraTarget);
-    const fogNear = d * 1.05, fogFar = d * 2.4;
+    const fogNear = d * (0.55 + 0.5 * this.lighting.fogScale), fogFar = d * (0.95 + 1.45 * this.lighting.fogScale);
     if (this.scene.fog instanceof THREE.Fog) { this.scene.fog.near = fogNear; this.scene.fog.far = fogFar; }
 
     // The sun's shadow box follows the player in texel-sized steps to avoid shimmer.
@@ -746,7 +792,8 @@ export class WorldView {
     const step = (reach * 2) / this.sun.shadow.mapSize.x;
     const sx = Math.round(x / step) * step, sz = Math.round(z / step) * step;
     this.sun.target.position.set(sx, 0, sz);
-    this.sun.position.set(sx - 16, 28, sz + 13);
+    const dir = this.lighting.sunDirection;
+    this.sun.position.set(sx + dir.x * 40, dir.y * 40, sz + dir.z * 40);
     const cam = this.sun.shadow.camera;
     if (cam.right !== reach) {
       cam.left = -reach; cam.right = reach; cam.top = reach; cam.bottom = -reach;
@@ -818,6 +865,7 @@ export class WorldView {
     [g.tuft, g.sprig, g.flower, g.pebble, g.reed, g.mushroom, ...g.rocks, ...Object.values(g.trees).flat(), ...this.boatParts.hull, this.boatParts.trim].forEach((geo) => geo.dispose());
     [this.terrainMaterial, this.waterMat, this.grassMaterial, this.sprigMaterial, this.treeMaterial, this.propMaterial, this.woodMaterial].forEach((m) => m.dispose());
     this.kit.dispose();
+    this.precipitation.dispose();
     this.detail.dispose();
     this.post.dispose();
     this.characters.dispose();

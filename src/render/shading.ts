@@ -8,6 +8,10 @@ export const sharedUniforms = {
   uCloudStrength: { value: 0.16 },
   /** See-through cutout around the player: centre (drawing-buffer px), radius px, window depth. */
   uCut: { value: new THREE.Vector4(-1e4, -1e4, 0, 0) },
+  /** 0 dry → 1 soaked; darkens and cools the ground in rain. */
+  uWet: { value: 0 },
+  /** Tint applied to unlit water so it follows the time of day. */
+  uWaterLight: { value: new THREE.Color(1, 1, 1) },
 };
 
 export interface StyleOptions {
@@ -38,6 +42,7 @@ uniform float uTime;
 uniform sampler2D uDetail;
 uniform float uCloudStrength;
 uniform vec4 uCut;
+uniform float uWet;
 varying vec3 vStWorld;
 #ifdef ST_DETAIL
 varying vec3 vSurface;
@@ -106,6 +111,8 @@ const colourFragment = /* glsl */`
   float stD = stDet.r * vSurface.x + stDet.g * vSurface.y + stDet.b * vSurface.z;
   diffuseColor.rgb *= 0.8 + 0.4 * stD;
   diffuseColor.rgb *= 0.92 + 0.16 * stMottle * vSurface.x;
+  diffuseColor.rgb *= 1.0 - uWet * 0.22;
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.92, 0.97, 1.05), uWet);
 #endif
 #ifdef ST_CLOUDS
   float stCloud = texture2D(uDetail, vStWorld.xz * 0.011 + uTime * vec2(0.0045, 0.0021)).r;
@@ -129,6 +136,7 @@ export function stylize<T extends THREE.Material>(material: T, options: StyleOpt
     shader.uniforms.uDetail = sharedUniforms.uDetail;
     shader.uniforms.uCloudStrength = sharedUniforms.uCloudStrength;
     shader.uniforms.uCut = sharedUniforms.uCut;
+    shader.uniforms.uWet = sharedUniforms.uWet;
     shader.vertexShader = vertexPars + shader.vertexShader
       .replace('#include <begin_vertex>', windVertex)
       .replace('#include <project_vertex>', worldVertex);
@@ -211,6 +219,7 @@ export function waterMaterial(): THREE.ShaderMaterial {
       uDeep: { value: new THREE.Color(0x2b78a8) },
       uFoam: { value: new THREE.Color(0xf4fbff) },
       uSun: { value: new THREE.Vector3(-0.45, 0.8, 0.4).normalize() },
+      uLight: { value: new THREE.Color(1, 1, 1) },
     }]) as Record<string, THREE.IUniform>,
     vertexShader: /* glsl */`
       attribute float depth;
@@ -235,6 +244,7 @@ export function waterMaterial(): THREE.ShaderMaterial {
       uniform vec3 uDeep;
       uniform vec3 uFoam;
       uniform vec3 uSun;
+      uniform vec3 uLight;
       varying float vDepth;
       varying vec3 vWorld;
       #include <fog_pars_fragment>
@@ -257,6 +267,7 @@ export function waterMaterial(): THREE.ShaderMaterial {
         colour = mix(colour, uFoam, foam * 0.9);
         float cloud = texture2D(uDetail, p * 0.011 + uTime * vec2(0.0045, 0.0021)).r;
         colour *= 1.0 - 0.1 * smoothstep(0.55, 0.78, cloud);
+        colour *= uLight;
         float alpha = mix(0.42, 0.9, smoothstep(0.0, 0.7, d));
         alpha = max(alpha, foam * 0.95);
         gl_FragColor = vec4(colour, alpha);

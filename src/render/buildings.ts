@@ -95,6 +95,7 @@ export class BuildingKit {
   readonly glassMaterial = new THREE.MeshLambertMaterial({ color: 0x9fd6ea, emissive: 0x24485a });
   readonly lampMaterial = stylize(new THREE.MeshLambertMaterial({ vertexColors: true }), { clouds: true });
   readonly glowMaterial = new THREE.MeshBasicMaterial({ color: 0xffe4a3 });
+  readonly haloMaterial: THREE.SpriteMaterial;
   private readonly cache = new Map<string, { body: THREE.BufferGeometry; glass: THREE.BufferGeometry; glow: THREE.BufferGeometry | null }>();
   private readonly signs: Record<'centre' | 'shop', THREE.MeshBasicMaterial>;
   private readonly boards: Record<'centre' | 'shop', THREE.MeshBasicMaterial>;
@@ -104,6 +105,18 @@ export class BuildingKit {
   private readonly lampGeometry: { body: THREE.BufferGeometry; glow: THREE.BufferGeometry };
 
   constructor() {
+    const halo = document.createElement('canvas');
+    halo.width = halo.height = 128;
+    const hctx = halo.getContext('2d')!;
+    const gradient = hctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gradient.addColorStop(0, 'rgba(255,228,160,1)');
+    gradient.addColorStop(0.25, 'rgba(255,200,120,0.45)');
+    gradient.addColorStop(1, 'rgba(255,180,90,0)');
+    hctx.fillStyle = gradient;
+    hctx.fillRect(0, 0, 128, 128);
+    const haloTexture = new THREE.CanvasTexture(halo);
+    haloTexture.colorSpace = THREE.SRGBColorSpace;
+    this.haloMaterial = new THREE.SpriteMaterial({ map: haloTexture, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 });
     this.signs = { centre: this.signMaterial('centre'), shop: this.signMaterial('shop') };
     this.boards = { centre: this.boardMaterial('centre'), shop: this.boardMaterial('shop') };
     this.boardFrame = mergeGeometries([
@@ -337,9 +350,24 @@ export class BuildingKit {
     const light = new THREE.Mesh(this.lampGeometry.glow, this.glowMaterial);
     light.position.copy(post.position);
     group.add(light);
+    const halo = new THREE.Sprite(this.haloMaterial);
+    halo.position.set(x, y + 2.23, z);
+    halo.scale.setScalar(2.5);
+    halo.renderOrder = 4;
+    group.add(halo);
+  }
+
+  /** Lamps and windows light up as night falls. */
+  setNight(night: number): void {
+    this.haloMaterial.opacity = night * 0.75;
+    this.glowMaterial.color.setHex(0xfff0c8).lerp(new THREE.Color(0xffd27a), 1 - night).multiplyScalar(0.75 + night * 0.6);
+    this.glassMaterial.emissive.setHex(0x24485a).lerp(new THREE.Color(0xffb35a), night * 0.85);
+    this.glassMaterial.color.setHex(0x9fd6ea).lerp(new THREE.Color(0xffe2a8), night * 0.7);
   }
 
   dispose(): void {
+    this.haloMaterial.map?.dispose();
+    this.haloMaterial.dispose();
     for (const entry of this.cache.values()) { entry.body.dispose(); entry.glass.dispose(); entry.glow?.dispose(); }
     this.cache.clear();
     this.bodyMaterial.dispose();

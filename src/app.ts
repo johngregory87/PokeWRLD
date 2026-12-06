@@ -3,6 +3,7 @@ import { BALLS, Game, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_
 import { dexNumber, displayName, encounterPool, habitat as speciesHabitat, minimumWildLevel, rarityOf, ROSTER_VERSION, SPECIES, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { World, type Biome, type Building, type TraderSite } from './world';
 import { WorldView, type GraphicsQuality } from './view';
+import { WEATHER_LABELS, weatherFor, type Weather } from './render/sky';
 import { bar, battleBackdrop, battleScene, biomeIcon, icon, sheet, statusChip, typeChip, typeColour } from './ui';
 import { hasSpriteCode, loadSpriteCode, portrait } from './portrait';
 import { GameAudio, type MusicScene } from './audio';
@@ -104,6 +105,7 @@ function parseSave(raw: string): SaveData | null {
   data.trainerName = data.trainerName.trim().slice(0, 14);
   if (!Number.isFinite(data.distance) || data.distance! < 0) data.distance = 0;
   if (!Number.isFinite(data.playTime) || data.playTime! < 0) data.playTime = 0;
+  if (!Number.isFinite(data.time) || data.time! < 0) data.time = 9;
   data.rosterVersion = ROSTER_VERSION;
   return data as SaveData;
 }
@@ -175,6 +177,7 @@ function applySettings(): void {
   view.setReducedMotion(settings.reducedMotion);
   view.setZoom(settings.zoom);
   audio.setOptions(settings.music, settings.effects, settings.volume);
+  view.onThunder = (delay) => audio.thunder(delay);
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* storage unavailable */ }
 }
 applySettings();
@@ -302,6 +305,12 @@ async function playBattleIntro(intro: NonNullable<typeof battleIntro>, lead: Pok
   renderBattle();
 }
 
+function battleClasses(): string {
+  const hour = (game.data.time ?? 9) % 24;
+  const tod = hour < 5.5 || hour >= 20 ? 'night' : hour < 7.5 || hour >= 17.5 ? 'dusk' : 'day';
+  return ` tod-${tod}${weatherStrength > 0.5 && weatherNow !== 'clear' ? ` wx-${weatherNow}` : ''}`;
+}
+
 function battleStyle(): string {
   const scene = battleScene(battleBiome, battleHabitat);
   return `--sky:${scene.sky};--far:${scene.far};--ground:${scene.ground};--platform:${scene.platform}`;
@@ -379,7 +388,7 @@ function renderBattle(): void {
   const foeArt = `<div class="${wild.shiny ? 'shiny-art' : ''}">${portrait(wild.speciesId, 'portrait', wild.shiny)}</div>`;
   if (phase === 'silhouette' || phase === 'reveal') {
     const banner = phase === 'silhouette' ? 'Something stirs…' : `${wild.shiny ? '✦ ' : ''}A wild ${monName(wild)} appeared!`;
-    dialogElement.innerHTML = `<div class="battle" style="${battleStyle()}">${backdropMarkup}
+    dialogElement.innerHTML = `<div class="battle${battleClasses()}" style="${battleStyle()}">${backdropMarkup}
       <div class="battle-field">
         <div class="battle-stage foe"><div class="platform"></div><div class="battle-mon ${phase === 'silhouette' ? 'enter-foe silhouette' : 'reveal'}">${foeArt}</div>${phase === 'reveal' && wild.shiny ? sparkleBurst(9) : ''}</div>
         <div class="battle-banner${wild.shiny && phase === 'reveal' ? ' shiny' : ''}" role="status" aria-live="polite">${banner}</div>
@@ -395,7 +404,7 @@ function renderBattle(): void {
   const allyClass = allyEnter ? 'enter-ally' : battleFx.allyLunge ? 'lunge' : allyHit ? 'hit' : 'idle';
   const foeClass = foeHit ? 'hit' : 'idle';
   const fromWild = shownHp?.wild, fromLead = sameLead ? shownHp!.lead : undefined;
-  dialogElement.innerHTML = `<div class="battle" style="${battleStyle()}">${backdropMarkup}
+  dialogElement.innerHTML = `<div class="battle${battleClasses()}" style="${battleStyle()}">${backdropMarkup}
     <div class="battle-field">
       ${foeCard(wild, fromWild)}
       <div class="battle-stage foe"><div class="platform"></div><div class="battle-mon ${foeClass}" ${foeHit && battleFx.allyLunge ? 'style="animation-delay:.25s"' : ''}>${foeArt}</div></div>
@@ -1222,6 +1231,46 @@ const fishButton = document.querySelector<HTMLButtonElement>('#fish-button')!;
 let placeKey = '';
 let stripKey = '';
 
+const clockElement = document.querySelector<HTMLDivElement>('#clock')!;
+let weatherNow: Weather = 'clear';
+let forcedWeather: Weather | null = null;
+let weatherStrength = 0;
+let clockKey = '';
+const GAME_HOURS_PER_SECOND = 1 / 60;
+
+function seedNumber(): number {
+  let hash = 2166136261;
+  for (const char of game.data.seed) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  return hash >>> 0;
+}
+
+/** Advance the clock and ease between weather fronts. */
+function updateEnvironment(dt: number, biome: Biome): void {
+  if (!starterOffer || starterOffer.replaceGame) game.data.time = (game.data.time ?? 9) + dt * GAME_HOURS_PER_SECOND;
+  const time = game.data.time ?? 9;
+  const target = forcedWeather ?? weatherFor(seedNumber(), Math.round(game.data.x / 96), Math.round(game.data.z / 96), Math.floor(time / 3), biome);
+  if (target !== weatherNow) {
+    weatherStrength -= dt / 12;
+    if (weatherStrength <= 0) { weatherStrength = 0; weatherNow = target; }
+  } else weatherStrength = Math.min(1, weatherStrength + dt / 18);
+  if (!clockKey) weatherStrength = weatherNow === target ? 1 : weatherStrength;
+  view.setEnvironment({ hour: time % 24, weather: weatherNow, strength: weatherStrength });
+  audio.setWeather(game.data.inside ? 'clear' : weatherNow, weatherStrength);
+  const h = time % 24;
+  audio.setNight(game.data.inside || game.battle ? 0 : h < 5 || h > 20.5 ? 1 : h < 6.5 ? (6.5 - h) / 1.5 : h > 19 ? (h - 19) / 1.5 : 0);
+  const hour = time % 24;
+  const label = `${String(Math.floor(hour)).padStart(2, '0')}:${String(Math.floor((hour % 1) * 6) * 10).padStart(2, '0')}`;
+  const night = hour < 6 || hour >= 20;
+  const glyph = weatherNow === 'clear' || weatherStrength < 0.5 ? (night ? 'moon' : 'sun') : weatherNow === 'cloudy' || weatherNow === 'fog' ? 'cloud' : weatherNow === 'snow' ? 'snow' : weatherNow === 'sandstorm' ? 'wind' : 'rain';
+  const text = weatherStrength < 0.5 ? (night ? 'Night' : hour < 8 ? 'Dawn' : hour >= 18 ? 'Dusk' : 'Clear') : WEATHER_LABELS[weatherNow];
+  const key = `${label}|${glyph}|${text}`;
+  if (key !== clockKey) {
+    clockKey = key;
+    clockElement.innerHTML = `${icon(glyph)}<strong>${label}</strong><span>${text}</span>`;
+    clockElement.classList.toggle('night', night);
+  }
+}
+
 function setPlace(name: string, sub: string, iconKey: Biome | 'town' | 'city' | 'inside' | 'centre' | 'shop', accent: string): void {
   const key = `${name}|${sub}|${iconKey}`;
   if (key === placeKey) return;
@@ -1304,6 +1353,7 @@ function frame(now: number): void {
     ? (world.buildingAt(game.data.inside.x, game.data.inside.z)?.kind ?? 'house')
     : (tile.settlement?.kind ?? tile.biome);
   audio.setScene(musicScene);
+  updateEnvironment(dt, tile.biome);
   audio.update();
   if (!game.data.inside && !game.battle && !panel && (tile.kind === 'grass' || tile.kind === 'water')) {
     encounterDistance += travelled;
@@ -1398,5 +1448,7 @@ if (import.meta.env.DEV) {
     },
     panel(name: Panel) { panel = name; renderPanel(); },
     message: showMessage,
+    time(hour: number) { game.data.time = Math.floor((game.data.time ?? 0) / 24) * 24 + hour; },
+    weather(kind: Weather | null) { forcedWeather = kind; weatherNow = kind ?? weatherNow; weatherStrength = 1; },
   };
 }

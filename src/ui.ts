@@ -33,6 +33,10 @@ const ICONS: Record<string, string> = {
   sun: '<circle cx="12" cy="12" r="4.5" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   snow: '<path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9 4l3 3 3-3M9 20l3-3 3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   palm: '<path d="M12 21c0-6 0-9-1-12M11 9c-3-3-7-2-8 0 3 0 5 0 8 0zm0 0c3-3 7-3 9-1-3 1-6 1-9 1zm0 0c-1-3-4-5-6-5 2 2 4 4 6 5zm0 0c1-3 4-5 6-5-2 2-4 4-6 5z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
+  moon: '<path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11z" fill="currentColor"/>',
+  cloud: '<path d="M7 18h10a4 4 0 0 0 .5-8 5.5 5.5 0 0 0-10.6 1.4A3.3 3.3 0 0 0 7 18z" fill="currentColor"/>',
+  rain: '<path d="M7 14h10a4 4 0 0 0 .5-8 5.5 5.5 0 0 0-10.6 1.4A3.3 3.3 0 0 0 7 14z" fill="currentColor"/><path d="M8 17l-1 3M12 17l-1 3M16 17l-1 3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  wind: '<path d="M3 9h11a3 3 0 1 0-3-3M3 14h15a3 3 0 1 1-3 3M3 19h8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
   swamp: '<path d="M3 16c2-2 4 2 6 0s4 2 6 0 4 2 6 0M7 14V5M11 13V7M7 5c-1 0-2 1-2 2M17 14V8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
 };
 

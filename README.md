@@ -31,9 +31,19 @@ On a phone, drag the virtual joystick to move and steer, hold Run to move faster
 
 This is a playable foundation. The pinned move import contains 938 moves, including status moves and their PP, accuracy, priority, ailments, stat changes, and other battle metadata. Some exceptional effects still need dedicated rules, especially moves requiring held items, abilities, weather, terrain, or multiple combatants; these may currently have no effect in the one-on-one battle system. Evolution uses imported level, item, and trade triggers; the shop sells a general Evolution Item and a Link Cable so no other player is needed. Special evolution conditions remain simplified. Numbered species art comes from a pinned [PokéAPI sprites commit](https://github.com/PokeAPI/sprites/tree/97d1af6e69e0ca7b988526c1722d4e7f63ab5790/sprites/pokemon), including its shiny directory. The import script converts pixels to grouped SVG paths in 48-species code chunks. These are the source sprites' likenesses rather than hand-drawn approximations; their original sprite creators retain their rights. Browt, Pombon, and Gecqua are [officially announced](https://windswaves.pokemon.com/en-us/) but have no published sprites or National Pokédex numbers, so they use generated preview art and temporary game stats. The numbered roster comes from a pinned [PokéAPI data commit](https://github.com/PokeAPI/pokeapi/tree/a0bad27a1c9d97667a3e7f863f55a6cb/data/v2/csv).
 
+## Trainer, saves and the world
+
+A new adventure starts by telling Professor Oak your name. There are three save slots: Settings lists them with each trainer's name, Pokédex count and play time, and lets you load, start a new game in, or delete a slot (overwriting or deleting asks you to tap twice). Settings also holds the world seed, New world, Save now, Export and Import. The Bag shows a trainer card — name, ID, Pokédex caught/seen, shiny count, money, distance travelled, play time and start date — above every item you own.
+
+The world keeps its own clock: a full day passes in 24 real minutes, with sunrise, golden evenings and blue nights where windows and street lamps glow. Weather fronts drift across regions every few in-game hours and depend on the biome — rain, thunderstorms with lightning and rolling thunder, snow in the cold, fog in swamps and forests, sandstorms in deserts. Day, night and weather also tint battles. They are visual and audible only; they do not change encounters.
+
+Beyond tall grass, rivers, lakes and the sea, the countryside has ponds (some fed by waterfalls), a second set of east–west rivers, boulders, fallen logs, hay bales and standing stones you have to walk around, plus stumps and berry bushes. Towns have benches, a well and signposts on each road in.
+
+Music is synthesised live: each place has its own key, tempo, chord progression, instruments and drum style, with melodies that answer each other and a softer mood at night.
+
 ## Interface
 
-The HUD shows where you are, your party with HP at a glance, money, balls and Pokédex count, a compass, and a floating prompt above the trainer when someone can be talked to. Menus are themed sheets: Party (moves, XP, evolution), Pokédex (search, silhouettes for species you have not seen, base stats, tracking), Poké Mart, Pokémon Centre and PC, wandering traders, and Settings. Battles are full screen with a painted backdrop for the biome or water, animated entrances, hits, faints and ball throws, and Fight / Bag / Party / Run tabs.
+The HUD shows where you are with your party listed beneath (tap it for the Party screen), the time and weather, money, balls and Pokédex count, a compass, and a floating prompt above the trainer when someone can be talked to. Menus are themed sheets: Bag (trainer card and items), Party (moves, XP, evolution), Pokédex (search, silhouettes for species you have not seen, base stats, tracking), Poké Mart, Pokémon Centre and PC, wandering traders, and Settings. Battles are full screen with a painted backdrop for the biome or water, animated entrances, hits, faints and ball throws, and Fight / Bag / Party / Run tabs.
 
 ## Checks
 
