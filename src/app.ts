@@ -1,8 +1,9 @@
 import './style.css';
 import { BALLS, Game, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData } from './game';
-import { dexNumber, displayName, encounterPool, minimumWildLevel, rarityOf, ROSTER_VERSION, SPECIES, SPECIES_COUNT, species, STARTER_IDS } from './species';
-import { World, type Building, type TraderSite } from './world';
-import { WorldView } from './view';
+import { dexNumber, displayName, encounterPool, habitat as speciesHabitat, minimumWildLevel, rarityOf, ROSTER_VERSION, SPECIES, SPECIES_COUNT, species, STARTER_IDS } from './species';
+import { World, type Biome, type Building, type TraderSite } from './world';
+import { WorldView, type GraphicsQuality } from './view';
+import { bar, battleBackdrop, battleScene, biomeIcon, icon, sheet, statusChip, typeChip, typeColour } from './ui';
 import { hasSpriteCode, loadSpriteCode, portrait } from './portrait';
 import { GameAudio, type MusicScene } from './audio';
 import { itemArt, type ItemKind } from './items';
@@ -26,7 +27,7 @@ const keys = new Set<string>();
 
 type Panel = 'starter' | 'party' | 'dex' | 'centre' | 'pc' | 'shop' | 'house' | 'trader' | 'settings' | null;
 interface StarterOffer { seed: string; speciesId: number | null; generation: number; shiny: boolean; replaceGame: boolean }
-interface UiSettings { largeText: boolean; highContrast: boolean; reducedMotion: boolean; zoom: number; music: boolean; effects: boolean; volume: number }
+interface UiSettings { largeText: boolean; highContrast: boolean; reducedMotion: boolean; zoom: number; music: boolean; effects: boolean; volume: number; quality: GraphicsQuality }
 const SETTINGS_KEY = 'pokewrld.settings.v1';
 let panel: Panel = null;
 let starterOffer: StarterOffer | null = null;
@@ -46,7 +47,7 @@ let lastTime = performance.now();
 function randomSeed(): string { return Math.random().toString(36).slice(2, 10).toUpperCase(); }
 
 function loadSettings(): UiSettings {
-  const defaults = { largeText: false, highContrast: false, reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches, zoom: 23, music: true, effects: true, volume: 0.55 };
+  const defaults = { largeText: false, highContrast: false, reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches, zoom: 23, music: true, effects: true, volume: 0.55, quality: (window.matchMedia('(pointer: coarse)').matches ? 'low' : 'high') as GraphicsQuality };
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return defaults;
@@ -59,6 +60,7 @@ function loadSettings(): UiSettings {
       music: typeof value.music === 'boolean' ? value.music : defaults.music,
       effects: typeof value.effects === 'boolean' ? value.effects : defaults.effects,
       volume: Number.isFinite(value.volume) ? Math.max(0, Math.min(1, value.volume!)) : defaults.volume,
+      quality: value.quality === 'high' || value.quality === 'low' ? value.quality : defaults.quality,
     };
   } catch { return defaults; }
 }
@@ -143,6 +145,8 @@ seedElement.value = game.data.seed;
 function applySettings(): void {
   document.body.classList.toggle('large-text', settings.largeText);
   document.body.classList.toggle('high-contrast', settings.highContrast);
+  document.body.classList.toggle('reduced-motion', settings.reducedMotion);
+  view.setQuality(settings.quality);
   view.setReducedMotion(settings.reducedMotion);
   view.setZoom(settings.zoom);
   audio.setOptions(settings.music, settings.effects, settings.volume);
@@ -152,7 +156,8 @@ applySettings();
 
 function showMessage(text: string): void {
   messageElement.textContent = text;
-  messageTimer = 5;
+  messageElement.classList.toggle('show', Boolean(text));
+  messageTimer = Math.min(7, 3 + text.length / 30);
 }
 
 function save(announce = false): void {
@@ -179,17 +184,16 @@ if (loadedGame && !game.data.surf && !game.data.inside && world.tile(Math.floor(
   save();
 }
 
-function health(mon: Pokemon): string {
-  return `<div class="meter"><span style="width:${Math.max(0, Math.min(100, mon.hp / maxHp(mon) * 100))}%"></span></div>`;
-}
+function health(mon: Pokemon): string { return bar(mon.hp, maxHp(mon), 'hp'); }
 
 function experience(mon: Pokemon): string {
   const xp = xpProgress(mon);
-  return `<small>XP ${xp.earned}/${xp.needed} to Lv ${mon.level + 1}</small><div class="meter xp-meter"><span style="width:${xp.percent}%"></span></div>`;
+  return bar(xp.earned, xp.needed, 'xp');
 }
 
+function shinyMark(shiny: boolean): string { return shiny ? `<span class="shiny-mark" title="Shiny">${icon('sparkle')}</span>` : ''; }
 function closePanel(): void {
-  if (game.battle) return;
+  if (game.battle || battleBusy) return;
   if (panel === 'starter' && starterOffer && !starterOffer.replaceGame) return;
   if (panel === 'starter') starterOffer = null;
   panel = null;
@@ -198,77 +202,252 @@ function closePanel(): void {
   overlayElement.hidden = true;
 }
 
-function spiralPaths(): string {
-  return Array.from({ length: 4 }, (_, arm) => {
-    const points = Array.from({ length: 65 }, (_, step) => {
-      const angle = step * 0.22 + arm * Math.PI / 2;
-      const radius = 7 + step * 3.7;
-      return `${step ? 'L' : 'M'}${(200 + Math.cos(angle) * radius).toFixed(1)} ${(200 + Math.sin(angle) * radius).toFixed(1)}`;
-    }).join(' ');
-    return `<path d="${points}"/>`;
-  }).join('');
-}
-const encounterSpiral = spiralPaths();
 
 function delay(ms: number): Promise<void> { return new Promise((resolve) => window.setTimeout(resolve, ms)); }
+
+type BattleTab = 'fight' | 'bag' | 'party';
+let battleTab: BattleTab = 'fight';
+let battleBusy = false;
+let battleFx: { allyLunge?: boolean; allyEnter?: boolean } = {};
+let shownHp: { wild: number; lead: number; leadUid: string } | null = null;
+let battleBiome: Biome = 'grassland';
+let battleHabitat: 'grass' | 'water' = 'grass';
+let backdropMarkup = '';
+
+/** After markup is inserted, slide every bar from its starting width to its target. */
+function animateBars(): void {
+  const fills = Array.from(dialogElement.querySelectorAll<HTMLSpanElement>('.bar-fill[data-target]'));
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    for (const fill of fills) fill.style.width = `${fill.dataset.target}%`;
+  }));
+}
+
+function sparkleBurst(count = 7): string {
+  return `<div class="sparkles" aria-hidden="true">${Array.from({ length: count }, (_, i) => {
+    const angle = (i / count) * Math.PI * 2;
+    return `<i style="left:${50 + Math.cos(angle) * 34}%;top:${50 + Math.sin(angle) * 34}%;animation-delay:${i * 70}ms">${icon('sparkle')}</i>`;
+  }).join('')}</div>`;
+}
 
 async function playBattleIntro(intro: NonNullable<typeof battleIntro>, lead: Pokemon, wild: Pokemon): Promise<void> {
   let spritesLoaded = true;
   try {
-    await Promise.all([loadSpriteCode([lead.speciesId], lead.shiny), loadSpriteCode([wild.speciesId], wild.shiny), delay(settings.reducedMotion ? 0 : 900)]);
+    await Promise.all([loadSpriteCode([lead.speciesId], lead.shiny), loadSpriteCode([wild.speciesId], wild.shiny), delay(settings.reducedMotion ? 0 : 750)]);
   } catch { spritesLoaded = false; }
   if (battleIntro !== intro || game.battle !== intro.battle) return;
   intro.phase = settings.reducedMotion || !spritesLoaded ? 'ready' : 'silhouette';
+  if (intro.phase === 'ready') battleFx.allyEnter = true;
   renderBattle();
   if (intro.phase === 'ready') return;
-  await delay(700);
+  await delay(900);
   if (battleIntro !== intro || game.battle !== intro.battle) return;
   intro.phase = 'reveal';
   audio.play(intro.battle.wild.shiny ? 'shiny' : 'reveal');
   renderBattle();
-  await delay(750);
+  await delay(intro.battle.wild.shiny ? 1400 : 1000);
   if (battleIntro !== intro || game.battle !== intro.battle) return;
   intro.phase = 'ready';
+  battleFx.allyEnter = true;
   renderBattle();
+}
+
+function battleStyle(): string {
+  const scene = battleScene(battleBiome, battleHabitat);
+  return `--sky:${scene.sky};--far:${scene.far};--ground:${scene.ground};--platform:${scene.platform}`;
+}
+
+function foeCard(wild: Pokemon, fromHp?: number): string {
+  const entry = species(wild.speciesId);
+  return `<div class="info-card foe">
+    <div class="row1">${shinyMark(wild.shiny)}<span>${displayName(entry.name)}</span>${statusChip(wild.status)}<span class="lv">Lv ${wild.level}</span></div>
+    <div class="types">${entry.types.map(typeChip).join('')}</div>
+    <div class="hp-line"><span>HP</span>${bar(wild.hp, maxHp(wild), 'hp', fromHp)}</div>
+  </div>`;
+}
+
+function allyCard(lead: Pokemon, fromHp?: number): string {
+  const xp = xpProgress(lead);
+  return `<div class="info-card ally">
+    <div class="row1">${shinyMark(lead.shiny)}<span>${displayName(species(lead.speciesId).name)}</span>${statusChip(lead.status)}<span class="lv">Lv ${lead.level}</span></div>
+    <div class="hp-line"><span>HP</span>${bar(lead.hp, maxHp(lead), 'hp', fromHp)}</div>
+    <div class="hp-num">${lead.hp} / ${maxHp(lead)}</div>
+    ${bar(xp.earned, xp.needed, 'xp')}
+  </div>`;
+}
+
+function battleTabBody(lead: Pokemon): string {
+  if (battleTab === 'bag') {
+    const balls = (Object.keys(BALLS) as BallKind[]).map((kind) => `<button class="tile-button" data-action="ball" data-kind="${kind}" ${game.data[BALLS[kind].inventory] <= 0 ? 'disabled' : ''}>${itemArt(kind)}<span>${BALLS[kind].name}<small>× ${game.data[BALLS[kind].inventory]}</small></span></button>`).join('');
+    return `<div class="bag-grid">${balls}<button class="tile-button" data-action="potion" ${game.data.potions <= 0 || lead.hp >= maxHp(lead) ? 'disabled' : ''}>${itemArt('potion')}<span>Potion<small>× ${game.data.potions} · +20 HP</small></span></button></div>`;
+  }
+  if (battleTab === 'party') {
+    return `<div class="switch-grid">${game.data.party.map((mon, i) => `<button class="party-switch${mon === lead ? ' current' : ''}" data-action="switch" data-index="${i}" ${mon.hp <= 0 || mon === lead ? 'disabled' : ''}>${portrait(mon.speciesId, 'mini', mon.shiny)}<span>${displayName(species(mon.speciesId).name)} <small>Lv ${mon.level}</small>${bar(mon.hp, maxHp(mon))}</span></button>`).join('')}</div>`;
+  }
+  return `<div class="move-grid">${game.movesFor(lead).map((entry, index) => {
+    const pp = game.ppFor(lead, entry);
+    const power = entry.damageClass === 'status' ? 'Status' : entry.power ? `Pow ${entry.power}` : 'Varies';
+    return `<button class="move" style="--type:${typeColour(entry.type)}" data-action="attack" data-move="${entry.id}" data-move-slot="${index + 1}" aria-keyshortcuts="${index + 1}" ${pp <= 0 ? 'disabled' : ''}>
+      <span class="key">${index + 1}</span><span><span class="move-name">${displayName(entry.name)}</span><span class="move-meta">${displayName(entry.type)} · ${power}</span></span><span class="pp">${pp}/${entry.pp}</span></button>`;
+  }).join('')}</div>`;
 }
 
 function renderBattle(): void {
   const battle = game.battle;
-  if (!battle) { battleIntro = null; overlayElement.classList.remove('encounter-spiral-active'); overlayElement.hidden = true; return; }
+  if (!battle) {
+    if (battleBusy) return;
+    battleIntro = null;
+    overlayElement.classList.remove('battle-mode', 'battle-wipe');
+    overlayElement.hidden = true;
+    return;
+  }
   overlayElement.hidden = false;
+  overlayElement.classList.add('battle-mode');
+  dialogElement.className = 'battle-host';
   const lead = game.lead;
   const wild = battle.wild;
   if (battleIntro?.battle !== battle) {
     battleIntro = { battle, phase: 'spiral' };
+    battleTab = 'fight';
+    shownHp = null;
+    battleFx = {};
+    const tile = world.tile(Math.floor(game.data.x), Math.floor(game.data.z));
+    battleBiome = tile.biome;
+    battleHabitat = tile.kind === 'water' || speciesHabitat(wild.speciesId) === 'water' ? 'water' : 'grass';
+    backdropMarkup = battleBackdrop(battleBiome, battleHabitat, Math.floor(game.data.x) * 31 + Math.floor(game.data.z) * 17);
     audio.play('encounter');
     void playBattleIntro(battleIntro, lead, wild);
   }
-  overlayElement.classList.toggle('encounter-spiral-active', battleIntro.phase === 'spiral');
-  if (battleIntro.phase === 'spiral') {
-    dialogElement.innerHTML = `<div class="encounter-spiral" role="status" aria-label="A wild Pokémon is appearing"><svg viewBox="0 0 400 400" aria-hidden="true">${encounterSpiral}</svg><span>Something is stirring nearby...</span></div>`;
-    return;
-  }
-  if (battleIntro.phase === 'silhouette' || battleIntro.phase === 'reveal') {
-    const phase = battleIntro.phase;
-    dialogElement.innerHTML = `<div class="encounter-stage${wild.shiny && phase === 'reveal' ? ' shiny-reveal' : ''}" role="status" aria-live="polite"><p>${phase === 'silhouette' ? 'A shape emerges...' : `${wild.shiny ? '✦ ' : ''}A wild ${monName(wild)} appeared!${wild.shiny ? ' ✦' : ''}`}</p><div class="encounter-portrait ${phase}" ${phase === 'silhouette' ? 'aria-hidden="true"' : ''}>${portrait(wild.speciesId, 'portrait', wild.shiny)}</div></div>`;
+  const phase = battleIntro.phase;
+  overlayElement.classList.toggle('battle-wipe', phase === 'spiral');
+  if (phase === 'spiral') {
+    dialogElement.innerHTML = `<div class="encounter-wipe" role="status" aria-label="A wild Pokémon is appearing">${Array.from({ length: 8 }, (_, i) => `<span style="top:${i * 12.5 - 0.5}%;animation-delay:${i * 45}ms"></span>`).join('')}</div>`;
     return;
   }
   if (!hasSpriteCode(lead.speciesId, lead.shiny)) void loadSpriteCode([lead.speciesId], lead.shiny).then(() => { if (game.battle === battle) renderBattle(); });
   if (!hasSpriteCode(wild.speciesId, wild.shiny)) void loadSpriteCode([wild.speciesId], wild.shiny).then(() => { if (game.battle === battle) renderBattle(); });
-  dialogElement.innerHTML = `<div class="arena"><div>${portrait(lead.speciesId, 'portrait', lead.shiny)}<small>Your ${monName(lead)}</small></div><div class="${wild.shiny ? 'shiny-art' : ''}">${portrait(wild.speciesId, 'portrait', wild.shiny)}<small>Wild ${monName(wild)}</small></div></div><h2>${wild.shiny ? '✦ ' : ''}Wild ${monName(wild)} · Lv ${wild.level}</h2>
-    <div>HP ${wild.hp}/${maxHp(wild)}${wild.status ? ` · ${displayName(wild.status)}` : ''}</div>${health(wild)}
-    <h3>${monName(lead)} · Lv ${lead.level}</h3><div>HP ${lead.hp}/${maxHp(lead)}${lead.status ? ` · ${displayName(lead.status)}` : ''}</div>${health(lead)}
-    <p class="log">${battle.log}</p>
-    <div class="actions">
-      ${game.movesFor(lead).map((move, index) => `<button data-action="attack" data-move="${move.id}" data-move-slot="${index + 1}" aria-keyshortcuts="${index + 1}" ${game.ppFor(lead, move) <= 0 ? 'disabled' : ''}>${index + 1} · ${displayName(move.name)} · ${displayName(move.type)} · ${move.damageClass === 'status' ? 'Status' : move.power ? move.power : 'Varies'} · ${game.ppFor(lead, move)}/${move.pp} PP</button>`).join('')}
-      ${(Object.keys(BALLS) as BallKind[]).map((kind) => `<button data-action="ball" data-kind="${kind}" ${game.data[BALLS[kind].inventory] <= 0 ? 'disabled' : ''}>${BALLS[kind].name} (${game.data[BALLS[kind].inventory]})</button>`).join('')}
-      <button data-action="potion">Potion (${game.data.potions})</button>
-      <button data-action="run">Run (R)</button>
-    </div><h3>Switch Pokémon</h3><div class="actions">${game.data.party.map((mon, i) => `<button data-action="switch" data-index="${i}" ${mon.hp <= 0 || mon === lead ? 'disabled' : ''}>${monName(mon)} ${mon.hp}/${maxHp(mon)}</button>`).join('')}</div>`;
+  const foeArt = `<div class="${wild.shiny ? 'shiny-art' : ''}">${portrait(wild.speciesId, 'portrait', wild.shiny)}</div>`;
+  if (phase === 'silhouette' || phase === 'reveal') {
+    const banner = phase === 'silhouette' ? 'Something stirs…' : `${wild.shiny ? '✦ ' : ''}A wild ${monName(wild)} appeared!`;
+    dialogElement.innerHTML = `<div class="battle" style="${battleStyle()}">${backdropMarkup}
+      <div class="battle-field">
+        <div class="battle-stage foe"><div class="platform"></div><div class="battle-mon ${phase === 'silhouette' ? 'enter-foe silhouette' : 'reveal'}">${foeArt}</div>${phase === 'reveal' && wild.shiny ? sparkleBurst(9) : ''}</div>
+        <div class="battle-banner${wild.shiny && phase === 'reveal' ? ' shiny' : ''}" role="status" aria-live="polite">${banner}</div>
+      </div>
+      ${phase === 'silhouette' ? `<div class="encounter-wipe out">${Array.from({ length: 8 }, (_, i) => `<span style="top:${i * 12.5 - 0.5}%;animation-delay:${i * 40}ms"></span>`).join('')}</div><div class="encounter-flash"></div>` : ''}
+    </div>`;
+    return;
+  }
+  const foeHit = shownHp !== null && wild.hp < shownHp.wild;
+  const sameLead = shownHp !== null && shownHp.leadUid === lead.uid;
+  const allyHit = sameLead && lead.hp < shownHp!.lead;
+  const allyEnter = battleFx.allyEnter || (shownHp !== null && !sameLead);
+  const allyClass = allyEnter ? 'enter-ally' : battleFx.allyLunge ? 'lunge' : allyHit ? 'hit' : 'idle';
+  const foeClass = foeHit ? 'hit' : 'idle';
+  const fromWild = shownHp?.wild, fromLead = sameLead ? shownHp!.lead : undefined;
+  dialogElement.innerHTML = `<div class="battle" style="${battleStyle()}">${backdropMarkup}
+    <div class="battle-field">
+      ${foeCard(wild, fromWild)}
+      <div class="battle-stage foe"><div class="platform"></div><div class="battle-mon ${foeClass}" ${foeHit && battleFx.allyLunge ? 'style="animation-delay:.25s"' : ''}>${foeArt}</div></div>
+      <div class="battle-stage ally"><div class="platform"></div><div class="battle-mon ${allyClass}" ${allyHit && !battleFx.allyLunge ? 'style="animation-delay:.5s"' : ''}>${portrait(lead.speciesId, 'portrait', lead.shiny)}</div></div>
+      ${allyCard(lead, fromLead)}
+    </div>
+    <div class="battle-panel">
+      <div class="battle-log" aria-live="polite">${battle.log || `What will ${displayName(species(lead.speciesId).name)} do?`}</div>
+      <div class="battle-actions">
+        <div class="battle-tabs" role="tablist">
+          <button class="tab" data-action="battle-tab" data-tab="fight" aria-pressed="${battleTab === 'fight'}">${icon('sword')}Fight</button>
+          <button class="tab" data-action="battle-tab" data-tab="bag" aria-pressed="${battleTab === 'bag'}">${icon('bag')}Bag</button>
+          <button class="tab" data-action="battle-tab" data-tab="party" aria-pressed="${battleTab === 'party'}">${icon('swap')}Party</button>
+          <button class="tab run-tab" data-action="run" aria-keyshortcuts="R">${icon('run')}Run</button>
+        </div>
+        <div class="battle-tab-body">${battleTabBody(lead)}</div>
+      </div>
+    </div>
+  </div>`;
+  shownHp = { wild: wild.hp, lead: lead.hp, leadUid: lead.uid };
+  battleFx = {};
+  animateBars();
+}
+
+function closeBattleOverlay(): void {
+  battleBusy = false;
+  battleIntro = null;
+  overlayElement.classList.remove('battle-mode', 'battle-wipe');
+  overlayElement.hidden = true;
+}
+
+/** Wild Pokémon fainted or the player's team was defeated: let the moment land. */
+async function endBattleSequence(result: string, foeFainted: boolean): Promise<void> {
+  battleBusy = true;
+  const log = dialogElement.querySelector<HTMLDivElement>('.battle-log');
+  if (log) log.textContent = result;
+  const actions = dialogElement.querySelector<HTMLDivElement>('.battle-actions');
+  if (actions) actions.style.visibility = 'hidden';
+  const foe = dialogElement.querySelector<HTMLDivElement>('.battle-stage.foe .battle-mon');
+  const ally = dialogElement.querySelector<HTMLDivElement>('.battle-stage.ally .battle-mon');
+  if (foeFainted) {
+    ally?.classList.replace('idle', 'lunge');
+    const fill = dialogElement.querySelector<HTMLSpanElement>('.info-card.foe .bar-fill');
+    if (fill) { fill.style.width = '0%'; fill.className = 'bar-fill bad'; }
+    window.setTimeout(() => { foe?.classList.remove('idle', 'hit'); foe?.classList.add('faint'); }, settings.reducedMotion ? 0 : 450);
+  } else ally?.classList.add('faint');
+  await delay(settings.reducedMotion ? 300 : 1900);
+  closeBattleOverlay();
+  showMessage(result);
+}
+
+async function playThrow(kind: BallKind, caught: boolean, result: string, wild: Pokemon): Promise<void> {
+  battleBusy = true;
+  const battleRoot = dialogElement.querySelector<HTMLDivElement>('.battle');
+  const foeStage = dialogElement.querySelector<HTMLDivElement>('.battle-stage.foe');
+  const foeMon = foeStage?.querySelector<HTMLDivElement>('.battle-mon');
+  const actions = dialogElement.querySelector<HTMLDivElement>('.battle-actions');
+  if (actions) actions.style.visibility = 'hidden';
+  const log = dialogElement.querySelector<HTMLDivElement>('.battle-log');
+  if (log) log.textContent = `You threw a ${BALLS[kind].name}!`;
+  if (!battleRoot || !foeStage || !foeMon || settings.reducedMotion) {
+    if (caught) { closeBattleOverlay(); showMessage(result); } else { battleBusy = false; renderBattle(); }
+    return;
+  }
+  const rootRect = battleRoot.getBoundingClientRect();
+  const foeRect = foeMon.getBoundingClientRect();
+  const startX = rootRect.left + rootRect.width * 0.18 + 22, startY = rootRect.bottom - rootRect.height * 0.22 - 22;
+  const ball = document.createElement('div');
+  ball.className = 'thrown-ball';
+  ball.innerHTML = itemArt(kind);
+  ball.style.setProperty('--tx', `${foeRect.left + foeRect.width / 2 - startX}px`);
+  ball.style.setProperty('--ty', `${foeRect.top + foeRect.height * 0.55 - startY}px`);
+  battleRoot.appendChild(ball);
+  await delay(650);
+  foeMon.classList.remove('idle', 'hit');
+  foeMon.classList.add('captured');
+  await delay(450);
+  const wobbles = caught ? 3 : 1 + Math.floor(Math.random() * 3);
+  ball.style.setProperty('--wobbles', String(wobbles));
+  ball.className = 'thrown-ball wobble';
+  await delay(wobbles * 500 + 250);
+  if (caught) {
+    ball.className = 'thrown-ball caught';
+    audio.play('catch');
+    foeStage.insertAdjacentHTML('beforeend', sparkleBurst(8));
+    battleRoot.insertAdjacentHTML('beforeend', `<div class="battle-banner">Gotcha! ${monName(wild)} was caught!</div>`);
+    if (log) log.textContent = result;
+    await delay(1800);
+    closeBattleOverlay();
+    showMessage(result);
+  } else {
+    ball.className = 'thrown-ball burst';
+    foeMon.classList.remove('captured');
+    foeMon.classList.add('enter-foe');
+    await delay(350);
+    battleBusy = false;
+    if (game.battle) renderBattle();
+    else { closeBattleOverlay(); showMessage(result); }
+  }
 }
 
 function runFromBattle(): void {
-  if (!game.battle) return;
+  if (!game.battle || battleBusy || battleIntro?.phase !== 'ready') return;
   const result = game.run();
   audio.play('run');
   renderBattle();
@@ -278,12 +457,45 @@ function runFromBattle(): void {
 
 function evolutionButtons(mon: Pokemon, availableOnly = false): string {
   const available = new Set(game.evolutionOptions(mon).map((entry) => entry.id));
-  return game.evolutionCandidates(mon).filter((entry) => !availableOnly || available.has(entry.id)).map((entry) => `<button data-action="evolve" data-uid="${mon.uid}" data-target="${entry.id}" ${available.has(entry.id) ? '' : 'disabled'}>Evolve to ${displayName(entry.name)} · ${game.evolutionRequirement(mon, entry)}</button>`).join('');
+  return game.evolutionCandidates(mon).filter((entry) => !availableOnly || available.has(entry.id)).map((entry) => `<button class="btn-small ${available.has(entry.id) ? 'btn-primary' : ''}" data-action="evolve" data-uid="${mon.uid}" data-target="${entry.id}" ${available.has(entry.id) ? '' : 'disabled'} title="${game.evolutionRequirement(mon, entry)}">${icon('sparkle')}Evolve → ${displayName(entry.name)}<small style="font-weight:700;opacity:.8">&nbsp;${game.evolutionRequirement(mon, entry)}</small></button>`).join('');
 }
 
-function shopRow(kind: ItemKind, name: string, price: number, detail: string, action: string, stock?: number, owned = false): string {
-  return `<div class="shop-item">${itemArt(kind)}<div class="shop-item-info"><strong>${name}</strong><span>₽${price}${stock === undefined ? '' : ` · In bag: ${stock}`}</span><small>${detail}</small></div>${owned ? '<strong class="shop-owned">Owned</strong>' : `<button data-action="${action}"${kind === 'poke' || kind === 'great' || kind === 'ultra' ? ` data-kind="${kind}"` : ''}>Buy one</button>`}</div>`;
+function artBackground(speciesId: number): string { return `--art-bg:${typeColour(species(speciesId).types[0])}38`; }
+
+function monCard(mon: Pokemon, actions: string, options: { moves?: boolean; lead?: boolean } = {}): string {
+  const entry = species(mon.speciesId);
+  if (!hasSpriteCode(mon.speciesId, mon.shiny)) void loadSpriteCode([mon.speciesId], mon.shiny).then(() => { if (panel === 'party' || panel === 'pc') renderPanel(); });
+  return `<article class="mon-card${mon.hp <= 0 ? ' fainted' : ''}">
+    <div class="mon-art" style="${artBackground(mon.speciesId)}">${portrait(mon.speciesId, 'portrait', mon.shiny)}</div>
+    <div class="mon-info">
+      <div class="mon-name">${shinyMark(mon.shiny)}${displayName(entry.name)}${options.lead ? '<span class="lead-badge">Lead</span>' : ''}${statusChip(mon.status)}<span class="mon-level">Lv ${mon.level}</span></div>
+      <div class="types">${entry.types.map(typeChip).join('')}</div>
+      <div class="mon-stat"><span>HP</span><span>${mon.hp} / ${maxHp(mon)}</span></div>${health(mon)}
+      <div class="mon-stat"><span>XP</span><span>${xpProgress(mon).earned} / ${xpProgress(mon).needed} to Lv ${mon.level + 1}</span></div>${experience(mon)}
+      ${options.moves ? `<div class="move-list">${game.movesFor(mon).map((m) => `<span class="move-pill" style="--type:${typeColour(m.type)}">${displayName(m.name)} <small>${game.ppFor(mon, m)}/${m.pp}</small></span>`).join('')}</div>` : ''}
+    </div>
+    ${actions ? `<div class="mon-actions">${actions}</div>` : ''}
+  </article>`;
 }
+
+function bagChips(): string {
+  const chip = (kind: ItemKind, label: string, count: number | boolean) => `<span class="bag-chip${count === false || count === 0 ? ' owned-off' : ''}">${itemArt(kind)}${label}${typeof count === 'number' ? ` × ${count}` : ''}</span>`;
+  return `<div class="bag-row">
+    <span class="bag-chip">${icon('coin')}₽${game.data.money.toLocaleString()}</span>
+    ${chip('poke', 'Poké', game.data.balls)}${chip('great', 'Great', game.data.greatBalls)}${chip('ultra', 'Ultra', game.data.ultraBalls)}
+    ${chip('potion', 'Potion', game.data.potions)}${chip('stone', 'Evo item', game.data.stones)}${chip('cable', 'Link Cable', game.data.linkCables)}
+    ${chip('rod', 'Rod', game.data.rod)}${chip('tracker', 'Tracker', game.data.tracker)}${chip('raft', 'Raft', game.data.surf)}
+  </div>`;
+}
+
+function shopCard(kind: ItemKind, name: string, price: number, detail: string, action: string, stock?: number, owned = false): string {
+  return `<article class="shop-card">${itemArt(kind)}<strong>${name}</strong><small>${detail}</small>
+    <div class="price-row"><span class="price">${icon('coin')}${price.toLocaleString()}</span>${owned ? '<span class="owned-tag">Owned</span>' : `<button class="btn-small ${game.data.money >= price ? 'btn-blue' : ''}" data-action="${action}"${kind === 'poke' || kind === 'great' || kind === 'ultra' ? ` data-kind="${kind}"` : ''}>Buy</button>`}</div>
+    ${stock === undefined ? '' : `<span class="in-bag">In bag: ${stock}</span>`}</article>`;
+}
+
+const STAT_LABELS = ['HP', 'Atk', 'Def', 'SpA', 'SpD', 'Spe'];
+const STAT_COLOURS = ['#ff5959', '#f5ac78', '#fae078', '#9db7f5', '#a7db8d', '#fa92b2'];
 
 function renderDexList(): void {
   const list = dialogElement.querySelector<HTMLDivElement>('#dex-list');
@@ -298,15 +510,29 @@ function renderDexList(): void {
   const portraitIds = [selected.id, ...visible.map((entry) => entry.id)];
   if (portraitIds.some((id) => !hasSpriteCode(id))) void loadSpriteCode(portraitIds).then(() => { if (panel === 'dex') renderDexList(); });
   if (selectedShiny && !hasSpriteCode(selected.id, true)) void loadSpriteCode([selected.id], true).then(() => { if (panel === 'dex') renderDexList(); });
+  const caught = game.data.caught.includes(selected.id);
+  const seen = caught || game.data.seen.includes(selected.id);
+  const tracked = game.data.trackedSpeciesId === selected.id;
   const preview = dialogElement.querySelector<HTMLDivElement>('#dex-preview');
-  if (preview) preview.innerHTML = `<div class="dex-feature-art">${portrait(selected.id, 'portrait', selectedShiny)}</div><div><strong>${dexNumber(selected)} ${displayName(selected.name)}</strong>${selected.provisional ? ' · Preview species' : ''}<br><small>${selected.types.map(displayName).join(' / ')} · ${displayName(rarityOf(selected))} · ${game.data.caught.includes(selected.id) ? 'Caught' : game.data.seen.includes(selected.id) ? 'Seen' : 'Not caught'}${selectedShiny ? ' · ✦ Shiny caught' : game.data.shinySeen.includes(selected.id) ? ' · ✦ Shiny seen' : ''}</small><br><small>HP ${selected.stats[0]} · Atk ${selected.stats[1]} · Def ${selected.stats[2]} · SpA ${selected.stats[3]} · SpD ${selected.stats[4]} · Spe ${selected.stats[5]}</small><br><small>${game.data.trackedSpeciesId === selected.id ? game.locationHint(selected.id) : game.data.tracker ? 'Track this Pokémon to find its location' : 'Buy a tracker at a Poké Mart to find its location'}</small>${minimumWildLevel(selected) > 1 ? `<br><small>Wild Lv ${minimumWildLevel(selected)}+ · appears from party Lv ${Math.max(1, minimumWildLevel(selected) - 2)}</small>` : ''}</div>`;
+  if (preview) {
+    preview.className = `dex-detail${seen ? '' : ' unseen'}`;
+    preview.innerHTML = `<div class="dex-feature-art" style="${artBackground(selected.id)}">${portrait(selected.id, 'portrait', selectedShiny)}</div>
+      <div><span class="dex-no">${dexNumber(selected)}${selected.provisional ? ' · Preview species' : ''}</span><h4>${shinyMark(selectedShiny)}${displayName(selected.name)}</h4></div>
+      <div class="types">${selected.types.map(typeChip).join('')}<span class="rarity rarity-${rarityOf(selected).replace(' ', '.')}">${rarityOf(selected)}</span></div>
+      <div class="hint-text">${caught ? 'Caught' : seen ? 'Seen in the wild' : 'Not yet seen'}${selectedShiny ? ' · ✦ Shiny caught' : game.data.shinySeen.includes(selected.id) ? ' · ✦ Shiny seen' : ''}</div>
+      <div class="stat-rows">${selected.stats.map((value, i) => `<div class="stat-row"><span>${STAT_LABELS[i]}</span><b>${value}</b><div class="stat-track"><span style="width:${Math.min(100, value / 1.6)}%;--stat:${STAT_COLOURS[i]}"></span></div></div>`).join('')}</div>
+      <div class="dex-note">${tracked ? game.locationHint(selected.id) : game.data.tracker ? 'Track this Pokémon to find where it lives.' : 'Buy a Tracker at a Poké Mart to locate Pokémon.'}${minimumWildLevel(selected) > 1 ? `<br>Wild from Lv ${minimumWildLevel(selected)} · appears once your party reaches Lv ${Math.max(1, minimumWildLevel(selected) - 2)}` : ''}</div>
+      <button class="${tracked ? '' : 'btn-primary'} btn-wide" data-action="track" data-species="${selected.id}" ${game.data.tracker ? '' : 'disabled'}>${icon('target')}${tracked ? 'Stop tracking' : 'Track'}</button>`;
+  }
   list.innerHTML = visible.map((entry) => {
-    const caught = game.data.caught.includes(entry.id);
-    const seen = game.data.seen.includes(entry.id);
-    return `<div class="dex-card">${portrait(entry.id, 'dex-thumb')}<strong>${dexNumber(entry)} ${displayName(entry.name)}</strong><small>${displayName(rarityOf(entry))} · ${caught ? 'Caught' : seen ? 'Seen' : 'Not caught'}${game.data.shinyCaught.includes(entry.id) ? ' · ✦ Shiny' : game.data.shinySeen.includes(entry.id) ? ' · ✦ Shiny seen' : ''}${entry.provisional ? ' · Preview' : ''}</small><div class="dex-card-actions"><button data-action="dex-view" data-species="${entry.id}">View</button><button data-action="track" data-species="${entry.id}" ${game.data.tracker ? '' : 'disabled title="Buy a tracker at a Poké Mart"'}>${game.data.trackedSpeciesId === entry.id ? 'Untrack' : 'Track'}</button></div></div>`;
-  }).join('') || '<p>No species found.</p>';
+    const isCaught = game.data.caught.includes(entry.id);
+    const isSeen = isCaught || game.data.seen.includes(entry.id);
+    return `<button class="dex-card ${isCaught ? 'caught' : isSeen ? 'seen' : 'unseen'}" data-action="dex-view" data-species="${entry.id}" aria-pressed="${entry.id === dexSelected}">
+      ${isCaught ? icon('ball', 'caught-dot') : ''}${game.data.trackedSpeciesId === entry.id ? icon('target', 'tracked-dot') : ''}
+      ${portrait(entry.id, 'dex-thumb')}<small>${dexNumber(entry)}</small><span>${displayName(entry.name)}</span></button>`;
+  }).join('') || '<p class="muted">No species found.</p>';
   const paging = dialogElement.querySelector<HTMLDivElement>('#dex-paging');
-  if (paging) paging.innerHTML = `<button data-action="dex-prev" ${dexPage === 0 ? 'disabled' : ''}>Previous</button><span>Page ${dexPage + 1}/${pageCount} · ${matches.length} species</span><button data-action="dex-next" ${dexPage + 1 >= pageCount ? 'disabled' : ''}>Next</button>`;
+  if (paging) paging.innerHTML = `<button class="icon-button" data-action="dex-prev" aria-label="Previous page" ${dexPage === 0 ? 'disabled' : ''}>${icon('arrowLeft')}</button><span>Page ${dexPage + 1} / ${pageCount} · ${matches.length} species</span><button class="icon-button" data-action="dex-next" aria-label="Next page" ${dexPage + 1 >= pageCount ? 'disabled' : ''}>${icon('arrowRight')}</button>`;
 }
 
 function tradeOffer(trader: TraderSite): { request: number; offer: number; key: string } {
@@ -329,85 +555,122 @@ function ownedPokemon(speciesId: number): { party: number; storage: number; shin
 function tradeCard(speciesId: number, heading: string): string {
   const entry = species(speciesId);
   const owned = ownedPokemon(speciesId);
-  return `<div class="trade-card"><span class="trade-role">${heading}</span><div class="trade-art">${portrait(speciesId)}</div><strong>${displayName(entry.name)}</strong><p class="trade-count ${owned.total ? 'trade-owned' : 'trade-missing'}">You own ${owned.total}</p><small>${owned.party} in party · ${owned.storage} in storage${owned.shiny ? ` · ✦ ${owned.shiny} shiny` : ''}</small></div>`;
+  return `<div class="trade-card"><span class="trade-role">${heading}</span><div class="mon-art" style="${artBackground(speciesId)};width:140px;height:120px">${portrait(speciesId)}</div><strong>${displayName(entry.name)}</strong><div class="types">${entry.types.map(typeChip).join('')}</div><span class="${owned.total ? 'trade-owned' : 'trade-missing'}">You own ${owned.total}</span><small class="hint-text">${owned.party} in party · ${owned.storage} in storage${owned.shiny ? ` · ✦ ${owned.shiny} shiny` : ''}</small></div>`;
+}
+
+function toggle(action: string, label: string, detail: string, on: boolean): string {
+  return `<div class="setting"><span>${label}<small>${detail}</small></span><button class="switch" role="switch" aria-checked="${on}" aria-label="${label}" data-action="${action}"></button></div>`;
 }
 
 function renderPanel(): void {
   if (game.battle) { renderBattle(); return; }
-  overlayElement.classList.remove('encounter-spiral-active');
+  overlayElement.classList.remove('battle-mode', 'battle-wipe');
   if (!panel) { overlayElement.hidden = true; return; }
   overlayElement.hidden = false;
-  const close = '<button data-action="close">Close (Esc)</button>';
+  dialogElement.className = `sheet-${panel}`;
   if (panel === 'starter' && starterOffer) {
-    const choices = STARTER_IDS.slice((starterOffer.generation - 1) * 3, starterOffer.generation * 3).map(species);
-    const selected = starterOffer.speciesId ? species(starterOffer.speciesId) : null;
+    const offer = starterOffer;
+    const choices = STARTER_IDS.slice((offer.generation - 1) * 3, offer.generation * 3).map(species);
+    const selected = offer.speciesId ? species(offer.speciesId) : null;
     const missing = choices.filter((entry) => !hasSpriteCode(entry.id)).map((entry) => entry.id);
     if (missing.length) void loadSpriteCode(missing).then(() => { if (panel === 'starter') renderPanel(); });
-    if (selected && !hasSpriteCode(selected.id, starterOffer.shiny)) void loadSpriteCode([selected.id], starterOffer.shiny).then(() => { if (panel === 'starter' && starterOffer?.speciesId === selected.id) renderPanel(); });
-    dialogElement.innerHTML = `<h2>Professor Oak</h2><p>Choose your first Pokémon. Pick a generation, then choose one of its three starters.</p>
-      <div class="starter-generation-tabs" role="group" aria-label="Choose a Pokémon generation">${Array.from({ length: STARTER_IDS.length / 3 }, (_, i) => `<button data-action="starter-generation" data-generation="${i + 1}" aria-pressed="${starterOffer!.generation === i + 1}">Gen ${i + 1}</button>`).join('')}</div>
-      <h3>Generation ${starterOffer.generation}${starterOffer.generation === 10 ? ' · Preview' : ''}</h3>
-      <div class="starter-options">${choices.map((entry) => `<button class="starter-option" data-action="select-starter" data-species="${entry.id}" aria-pressed="${starterOffer!.speciesId === entry.id}">${portrait(entry.id, 'starter-option-art')}<strong>${displayName(entry.name)}</strong><small>${entry.types.map(displayName).join(' / ')}</small></button>`).join('')}</div>
-      <div class="starter-card">${selected ? `${portrait(selected.id, 'portrait', starterOffer.shiny)}<div><strong>${starterOffer.shiny ? '✦ Shiny ' : ''}${displayName(selected.name)}</strong><small>Generation ${starterOffer.generation} · ${selected.types.map(displayName).join(' / ')} · Lv 5</small></div>` : '<p>Select a starter to see it here.</p>'}</div>
-      <div class="starter-actions"><button data-action="accept-starter" ${selected ? '' : 'disabled'}>${selected ? `Start with ${starterOffer.shiny ? 'Shiny ' : ''}${displayName(selected.name)}` : 'Choose a starter'}</button>${starterOffer.replaceGame ? '<button data-action="cancel-starter">Keep current game</button>' : ''}</div>`;
+    if (selected && !hasSpriteCode(selected.id, offer.shiny)) void loadSpriteCode([selected.id], offer.shiny).then(() => { if (panel === 'starter' && starterOffer?.speciesId === selected.id) renderPanel(); });
+    const body = `<div class="speech">Welcome to the world of Pokémon! This land stretches on forever — towns, forests, deserts and seas, with every species out there somewhere. Pick a generation, then choose your first partner.</div>
+      <div class="gen-tabs" role="group" aria-label="Choose a Pokémon generation">${Array.from({ length: STARTER_IDS.length / 3 }, (_, i) => `<button class="gen-tab" data-action="starter-generation" data-generation="${i + 1}" aria-pressed="${offer.generation === i + 1}">Gen ${i + 1}</button>`).join('')}</div>
+      <div class="starter-options">${choices.map((entry) => {
+        const chosen = offer.speciesId === entry.id;
+        return `<button class="starter-option" style="--type:${typeColour(entry.types[0])}" data-action="select-starter" data-species="${entry.id}" aria-pressed="${chosen}">${chosen && offer.shiny ? sparkleBurst(5) : ''}${portrait(entry.id, 'starter-option-art', chosen && offer.shiny)}<strong>${chosen && offer.shiny ? '✦ ' : ''}${displayName(entry.name)}</strong><span class="types">${entry.types.map(typeChip).join('')}</span></button>`;
+      }).join('')}</div>`;
+    const footer = `<div class="starter-foot" style="width:100%"><span class="hint-text">${selected ? `${offer.shiny ? '✦ A rare shiny! ' : ''}${displayName(selected.name)} · Lv 5 · Generation ${offer.generation}${offer.generation === 10 ? ' preview' : ''}` : 'Select a Pokémon to continue.'}</span>
+      ${offer.replaceGame ? '<button data-action="cancel-starter">Keep current game</button>' : ''}<button class="btn-primary" data-action="accept-starter" ${selected ? '' : 'disabled'}>${selected ? `Start with ${displayName(selected.name)}` : 'Choose a partner'}</button></div>`;
+    dialogElement.innerHTML = sheet({ theme: 'starter', icon: 'oak', title: 'Professor Oak', subtitle: offer.replaceGame ? `New world · seed ${offer.seed}` : 'Choose your first partner', body, footer, closable: offer.replaceGame });
   } else if (panel === 'party') {
-    dialogElement.innerHTML = `<h2>Your party</h2><p>Money: ₽${game.data.money} · Poké Balls: ${game.data.balls} · Great Balls: ${game.data.greatBalls} · Ultra Balls: ${game.data.ultraBalls} · Potions: ${game.data.potions} · Evolution Items: ${game.data.stones} · Link Cables: ${game.data.linkCables} · ${game.data.rod ? 'Fishing rod owned' : 'No fishing rod'}</p>
-      ${game.data.party.map((mon) => `<div class="row"><div class="party-status"><strong>${monName(mon)} · Lv ${mon.level}</strong><br><small>HP ${mon.hp}/${maxHp(mon)} · ${species(mon.speciesId).types.join(' / ')}${mon.status ? ` · ${displayName(mon.status)}` : ''}</small>${health(mon)}${experience(mon)}<small>${game.movesFor(mon).map((entry) => `${displayName(entry.name)} ${game.ppFor(mon, entry)}/${entry.pp}`).join(' · ')}</small></div><div class="actions">${evolutionButtons(mon, true)}</div></div>`).join('')}
-      <p class="muted">Defeat wild Pokémon for XP. Evolve eligible Pokémon here; visit a Centre to change your party. Storage: ${game.data.storage.length} Pokémon.</p>${close}`;
+    const lead = game.lead;
+    dialogElement.innerHTML = sheet({ theme: 'party', icon: 'party', title: 'Your party', subtitle: `${game.data.party.length} of 6 · ${game.data.storage.length} in storage`,
+      body: `${bagChips()}<div class="mon-grid">${game.data.party.map((mon) => monCard(mon, evolutionButtons(mon, true), { moves: true, lead: mon === lead })).join('')}</div>
+        <p class="muted">Win battles to earn XP. Evolve here when ready, or visit a Pokémon Centre PC to change your team.</p>` });
   } else if (panel === 'dex') {
-    dialogElement.innerHTML = `<h2>Pokédex</h2><p>${game.data.caught.length}/${SPECIES_COUNT} caught · ${game.data.seen.length} seen · ✦ ${game.data.shinyCaught.length} shiny species caught · Roster ${ROSTER_VERSION}${game.data.tracker ? '' : ' · Buy a tracker at a Poké Mart to track Pokémon'}</p>
-      ${game.data.caught.length === SPECIES_COUNT ? '<p class="victory">Pokédex complete! You caught every species in this roster.</p>' : ''}
-      <input id="dex-search" aria-label="Search Pokédex" placeholder="Search name or number" style="width:100%;margin:0 0 12px" />
-      <div id="dex-preview" class="dex-preview"></div><div id="dex-list" class="dex-list"></div><div id="dex-paging" class="dex-paging"></div>${close}`;
+    const caughtCount = game.data.caught.length;
+    dialogElement.innerHTML = sheet({ theme: 'dex', icon: 'dex', title: 'Pokédex', subtitle: `${caughtCount} caught · ${game.data.seen.length} seen · ✦ ${game.data.shinyCaught.length} shiny`,
+      body: `${caughtCount === SPECIES_COUNT ? '<p class="victory">Pokédex complete! You caught every species in this roster.</p>' : ''}
+        <div class="dex-top"><div class="dex-progress"><strong>${caughtCount} / ${SPECIES_COUNT} caught</strong>${bar(caughtCount, SPECIES_COUNT, 'hp')}</div>
+        <label class="search">${icon('search')}<input id="dex-search" aria-label="Search Pokédex" placeholder="Name or number" /></label></div>
+        <div class="dex-layout"><div><div id="dex-list" class="dex-list"></div><div id="dex-paging" class="pager"></div></div><aside id="dex-preview" class="dex-detail"></aside></div>
+        <p class="muted">Roster ${ROSTER_VERSION}${game.data.tracker ? '' : ' · Buy a Tracker at a Poké Mart to locate Pokémon.'}</p>` });
     dialogElement.querySelector<HTMLInputElement>('#dex-search')!.value = dexQuery;
+    dialogElement.querySelector('.dex-progress .bar-fill')?.classList.remove('good', 'warn', 'bad');
     renderDexList();
   } else if (panel === 'centre') {
-    dialogElement.innerHTML = `<h2>Pokémon Centre · Nurse</h2><p>Welcome! I can heal your party.</p>
-      <div class="actions"><button data-action="heal">Heal party</button>${game.data.balls + game.data.greatBalls + game.data.ultraBalls === 0 ? '<button data-action="emergency-balls">Collect 3 basic balls</button>' : ''}</div>
-      <p class="muted">Use the PC on the right to arrange your party, access storage, or sell Pokémon.</p>${close}`;
+    const noBalls = game.data.balls + game.data.greatBalls + game.data.ultraBalls === 0;
+    const hurt = game.data.party.some((mon) => mon.hp < maxHp(mon) || mon.status);
+    dialogElement.innerHTML = sheet({ theme: 'centre', icon: 'heart', title: 'Pokémon Centre', subtitle: 'Nurse',
+      body: `<div class="speech">Welcome to the Pokémon Centre! ${hurt ? 'Your Pokémon look tired — shall I restore them to full health?' : 'Your Pokémon are in perfect health.'}</div>
+        <div class="party-heal-preview">${game.data.party.map((mon) => `<div class="mini-mon${mon.hp <= 0 ? ' fainted' : ''}">${portrait(mon.speciesId, 'mini', mon.shiny)}<small>Lv ${mon.level}</small>${health(mon)}</div>`).join('')}</div>
+        <div class="heal-row"><button class="btn-primary" data-action="heal">${icon('heart')}Heal my party</button>${noBalls ? '<button data-action="emergency-balls">Collect 3 basic balls</button>' : ''}</div>
+        <p class="muted">The PC on the right manages your party and storage, and lets you sell Pokémon.</p>` });
   } else if (panel === 'pc') {
     const pageCount = Math.max(1, Math.ceil(game.data.storage.length / 30));
     storagePage = Math.min(storagePage, pageCount - 1);
-    dialogElement.innerHTML = `<h2>Pokémon Centre · PC</h2><p>Arrange your party, access storage, or sell Pokémon.</p>
-      <h3>Party (${game.data.party.length}/6)</h3>
-      ${game.data.party.map((mon) => `<div class="row"><div class="party-status">${monName(mon)} · Lv ${mon.level}<br><small>HP ${mon.hp}/${maxHp(mon)}</small>${experience(mon)}</div><div class="actions">${evolutionButtons(mon)}<button data-action="store" data-uid="${mon.uid}">Store</button><button data-action="sell" data-uid="${mon.uid}">Sell</button></div></div>`).join('')}
-      <h3>Storage (${game.data.storage.length})</h3>
-      ${game.data.storage.slice(storagePage * 30, storagePage * 30 + 30).map((mon) => `<div class="row"><div>${monName(mon)} · Lv ${mon.level}</div><div class="actions">${evolutionButtons(mon)}<button data-action="withdraw" data-uid="${mon.uid}">Add to party</button><button data-action="sell" data-uid="${mon.uid}">Sell</button></div></div>`).join('') || '<p class="muted">No stored Pokémon.</p>'}
-      <div class="actions"><button data-action="storage-prev" ${storagePage === 0 ? 'disabled' : ''}>Previous</button><span>Page ${storagePage + 1}/${pageCount}</span><button data-action="storage-next" ${storagePage + 1 >= pageCount ? 'disabled' : ''}>Next</button></div>${close}`;
+    const stored = game.data.storage.slice(storagePage * 30, storagePage * 30 + 30);
+    if (stored.some((mon) => !hasSpriteCode(mon.speciesId, mon.shiny))) void Promise.all([loadSpriteCode(stored.filter((m) => !m.shiny).map((m) => m.speciesId)), loadSpriteCode(stored.filter((m) => m.shiny).map((m) => m.speciesId), true)]).then(() => { if (panel === 'pc') renderPanel(); });
+    dialogElement.innerHTML = sheet({ theme: 'pc', icon: 'pc', title: 'Storage PC', subtitle: 'Arrange your party, store or sell Pokémon',
+      body: `<h3>Party · ${game.data.party.length}/6</h3>
+        <div class="mon-grid">${game.data.party.map((mon) => monCard(mon, `${evolutionButtons(mon)}<button class="btn-small" data-action="store" data-uid="${mon.uid}">Store</button><button class="btn-small" data-action="sell" data-uid="${mon.uid}">Sell</button>`)).join('')}</div>
+        <h3>Storage · ${game.data.storage.length}</h3>
+        <div class="storage-list">${stored.map((mon) => `<div class="storage-item">${portrait(mon.speciesId, 'mini', mon.shiny)}<div><strong>${shinyMark(mon.shiny)}${displayName(species(mon.speciesId).name)}</strong><small>Lv ${mon.level}</small><div class="mon-actions">${evolutionButtons(mon)}<button class="btn-small" data-action="withdraw" data-uid="${mon.uid}">To party</button><button class="btn-small" data-action="sell" data-uid="${mon.uid}">Sell</button></div></div></div>`).join('') || '<p class="muted">No stored Pokémon yet.</p>'}</div>
+        ${pageCount > 1 ? `<div class="pager"><button class="icon-button" data-action="storage-prev" aria-label="Previous page" ${storagePage === 0 ? 'disabled' : ''}>${icon('arrowLeft')}</button><span>Page ${storagePage + 1} / ${pageCount}</span><button class="icon-button" data-action="storage-next" aria-label="Next page" ${storagePage + 1 >= pageCount ? 'disabled' : ''}>${icon('arrowRight')}</button></div>` : ''}` });
   } else if (panel === 'shop') {
-    dialogElement.innerHTML = `<h2>Poké Mart</h2><p>Money: ₽${game.data.money}</p>
-      ${shopRow('poke', BALLS.poke.name, BALLS.poke.price, 'Standard catch chance', 'buy-ball', game.data.balls)}
-      ${shopRow('great', BALLS.great.name, BALLS.great.price, '1.5× catch chance', 'buy-ball', game.data.greatBalls)}
-      ${shopRow('ultra', BALLS.ultra.name, BALLS.ultra.price, '2× catch chance', 'buy-ball', game.data.ultraBalls)}
-      ${shopRow('potion', 'Potion', 300, 'Restore 20 HP in battle', 'buy-potion', game.data.potions)}
-      ${shopRow('stone', 'Evolution Item', 500, 'Evolve eligible Pokémon', 'buy-stone', game.data.stones)}
-      ${shopRow('cable', 'Link Cable', 500, 'Evolve Pokémon that need a trade', 'buy-cable', game.data.linkCables)}
-      ${shopRow('rod', 'Fishing Rod', ROD_PRICE, 'Fish from shore for common water Pokémon', 'buy-rod', undefined, game.data.rod)}
-      ${shopRow('tracker', 'Pokémon Tracker', TRACKER_PRICE, 'Locate a species from the Pokédex', 'buy-tracker', undefined, game.data.tracker)}
-      ${shopRow('raft', 'Raft', RAFT_PRICE, 'Travel across rivers and oceans', 'buy-raft', undefined, game.data.surf)}${close}`;
+    dialogElement.innerHTML = sheet({ theme: 'shop', icon: 'shop', title: 'Poké Mart', subtitle: 'Supplies for every trainer',
+      body: `<div class="speech">Welcome! What can I get you today?</div>
+        <div class="shop-grid">
+        ${shopCard('poke', BALLS.poke.name, BALLS.poke.price, 'Standard catch rate', 'buy-ball', game.data.balls)}
+        ${shopCard('great', BALLS.great.name, BALLS.great.price, '1.5× catch rate', 'buy-ball', game.data.greatBalls)}
+        ${shopCard('ultra', BALLS.ultra.name, BALLS.ultra.price, '2× catch rate', 'buy-ball', game.data.ultraBalls)}
+        ${shopCard('potion', 'Potion', 300, 'Restores 20 HP in battle', 'buy-potion', game.data.potions)}
+        ${shopCard('stone', 'Evolution Item', 500, 'Evolves item-triggered Pokémon', 'buy-stone', game.data.stones)}
+        ${shopCard('cable', 'Link Cable', 500, 'Evolves trade-triggered Pokémon', 'buy-cable', game.data.linkCables)}
+        ${shopCard('rod', 'Fishing Rod', ROD_PRICE, 'Fish from the shore (F)', 'buy-rod', undefined, game.data.rod)}
+        ${shopCard('tracker', 'Pokémon Tracker', TRACKER_PRICE, 'Locate any species from the Pokédex', 'buy-tracker', undefined, game.data.tracker)}
+        ${shopCard('raft', 'Raft', RAFT_PRICE, 'Sail rivers, lakes and oceans', 'buy-raft', undefined, game.data.surf)}
+        </div>`,
+      footer: `<span class="money-banner" style="margin-right:auto">${icon('coin')}₽${game.data.money.toLocaleString()}</span>` });
   } else if (panel === 'settings') {
-    dialogElement.innerHTML = `<h2>Settings</h2><p>Adjust the view and interface.</p>
-      <div class="row"><span>Large text</span><button data-action="large-text">${settings.largeText ? 'On' : 'Off'}</button></div>
-      <div class="row"><span>High contrast interface</span><button data-action="high-contrast">${settings.highContrast ? 'On' : 'Off'}</button></div>
-      <div class="row"><span>Reduced camera motion</span><button data-action="reduced-motion">${settings.reducedMotion ? 'On' : 'Off'}</button></div>
-      <div class="row"><span>Biome music</span><button data-action="toggle-music">${settings.music ? 'On' : 'Off'}</button></div>
-      <div class="row"><span>Sound effects</span><button data-action="toggle-effects">${settings.effects ? 'On' : 'Off'}</button></div>
-      <div class="row"><span>Audio volume</span><div class="actions"><button data-action="volume-down" aria-label="Lower audio volume">−</button><strong>${Math.round(settings.volume * 100)}%</strong><button data-action="volume-up" aria-label="Raise audio volume">+</button></div></div>
-      <div class="row"><span>Camera zoom</span><div class="actions"><button data-action="zoom-out">−</button><strong>${settings.zoom}</strong><button data-action="zoom-in">+</button></div></div>
-      <p class="muted">Audio begins after your first tap or key press. Each biome creates a fresh melody as you explore.</p>
-      <p class="muted">Up/W moves forward, Down/S backs up, and Left/Right or A/D steers. Hold Shift to run. In battle, keys 1–4 choose the matching move and R escapes. Talk to walking traders in towns to see their offers. Walk into a building door, then approach the shopkeeper or Centre nurse and press E or tap Talk. Use the Centre PC for storage and sales. Leave through the south doorway. Esc closes a panel.</p>${close}`;
+    dialogElement.innerHTML = sheet({ theme: 'settings', icon: 'settings', title: 'Settings', subtitle: 'Display, sound and controls',
+      body: `<div class="setting-list">
+        <div class="setting"><span>Graphics<small>High adds shadows, depth of field and denser grass</small></span><div class="segmented"><button data-action="quality" data-value="high" aria-pressed="${settings.quality === 'high'}">High</button><button data-action="quality" data-value="low" aria-pressed="${settings.quality === 'low'}">Low</button></div></div>
+        <div class="setting"><span>Camera zoom<small>How much of the world you can see</small></span><div class="stepper"><button class="icon-button" data-action="zoom-in" aria-label="Zoom in">+</button><strong>${settings.zoom}</strong><button class="icon-button" data-action="zoom-out" aria-label="Zoom out">−</button></div></div>
+        ${toggle('reduced-motion', 'Reduced motion', 'Steady camera and fewer animations', settings.reducedMotion)}
+        ${toggle('large-text', 'Large text', 'Bigger interface text', settings.largeText)}
+        ${toggle('high-contrast', 'High contrast', 'Stronger outlines and text', settings.highContrast)}
+        ${toggle('toggle-music', 'Music', 'A fresh melody for every biome', settings.music)}
+        ${toggle('toggle-effects', 'Sound effects', 'Footsteps, battles and menus', settings.effects)}
+        <div class="setting"><span>Volume<small>Music and effects</small></span><div class="stepper"><button class="icon-button" data-action="volume-down" aria-label="Lower volume">−</button><strong>${Math.round(settings.volume * 100)}%</strong><button class="icon-button" data-action="volume-up" aria-label="Raise volume">+</button></div></div>
+        </div>
+        <h3 style="margin-top:20px">Controls</h3>
+        <p class="muted"><kbd>W</kbd>/<kbd>↑</kbd> forward · <kbd>S</kbd>/<kbd>↓</kbd> back · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>Shift</kbd> run · <kbd>E</kbd> talk / interact · <kbd>F</kbd> fish · <kbd>Esc</kbd> close. In battle, <kbd>1</kbd>–<kbd>4</kbd> pick moves and <kbd>R</kbd> runs. Walk through a door to go inside; leave through the doorway at the bottom of the room.</p>` });
   } else if (panel === 'house' && activeBuilding) {
-    dialogElement.innerHTML = `<h2>Resident</h2><p>It's good to meet another trainer. The wandering traders near the town centre sometimes have interesting Pokémon to offer.</p>${close}`;
+    const lines = [
+      'It\'s good to meet another trainer! The wandering traders near the town centre sometimes have interesting Pokémon to offer.',
+      'Tall grass is where wild Pokémon hide. The deeper you go into new biomes, the stranger the Pokémon become.',
+      'With a raft you can cross the open sea. I\'ve heard of tiny islands out there where rare water Pokémon gather.',
+      'A Pokémon Tracker from the Mart can point you to any species. Very handy for filling a Pokédex!',
+      'Some Pokémon only evolve with an item or a trade. The Mart sells Evolution Items and Link Cables for exactly that.',
+    ];
+    const line = lines[Math.abs(activeBuilding.x * 7 + activeBuilding.z * 13) % lines.length];
+    dialogElement.innerHTML = sheet({ theme: 'house', icon: 'home', title: 'Resident', subtitle: world.settlementNear(activeBuilding.x, activeBuilding.z)?.name ?? 'Local', body: `<div class="speech">${line}</div>` });
   } else if (panel === 'trader' && activeTrader) {
     const trade = tradeOffer(activeTrader);
     const traded = game.data.trades.includes(trade.key);
     const missing = [trade.request, trade.offer].filter((id) => !hasSpriteCode(id));
     if (missing.length) void loadSpriteCode(missing).then(() => { if (panel === 'trader' && activeTrader?.key === trade.key) renderPanel(); });
     const requested = ownedPokemon(trade.request);
-    dialogElement.innerHTML = `<h2>Wandering trader</h2><p>${traded ? 'Thanks for the trade!' : `I'll trade my ${displayName(species(trade.offer).name)} for your ${displayName(species(trade.request).name)}.`}</p>
-      <div class="trade-grid">${tradeCard(trade.request, 'They want')}${tradeCard(trade.offer, 'They offer')}</div>
-      ${traded ? '<p class="trade-note">You have already made this trade.</p>' : `<p class="trade-note">${requested.total ? 'You have the Pokémon this trainer wants.' : `Catch or trade for ${displayName(species(trade.request).name)} first.`}</p><button data-action="trade" ${requested.total ? '' : 'disabled'}>Trade Pokémon</button>`} ${close}`;
+    dialogElement.innerHTML = sheet({ theme: 'trader', icon: 'trade', title: 'Wandering trader', subtitle: 'One trade per trainer',
+      body: `<div class="speech">${traded ? 'Thanks again for the trade — take good care of it!' : `I'll trade my ${displayName(species(trade.offer).name)} for your ${displayName(species(trade.request).name)}. Deal?`}</div>
+        <div class="trade-grid">${tradeCard(trade.request, 'They want')}<div class="trade-arrow">${icon('trade')}</div>${tradeCard(trade.offer, 'They offer')}</div>
+        ${traded ? '<p class="trade-note">You have already made this trade.</p>' : `<p class="trade-note">${requested.total ? 'You have the Pokémon this trainer wants.' : `Catch or trade for ${displayName(species(trade.request).name)} first.`}</p>`}`,
+      footer: traded ? undefined : `<button class="btn-primary" data-action="trade" ${requested.total ? '' : 'disabled'}>${icon('trade')}Trade Pokémon</button>` });
   }
+  animateBars();
 }
 
 function nearbyBuilding(): Building | null {
@@ -532,24 +795,38 @@ dialogElement.addEventListener('click', (event) => {
     return;
   }
   if (action === 'close') { closePanel(); return; }
-  if (game.battle) {
-    if (battleIntro?.phase !== 'ready') return;
+  if (game.battle || battleBusy) {
+    if (battleBusy || !game.battle || battleIntro?.phase !== 'ready') return;
+    if (action === 'battle-tab') {
+      const tab = target.dataset.tab;
+      if (tab === 'fight' || tab === 'bag' || tab === 'party') { battleTab = tab; audio.play('menu'); renderBattle(); }
+      return;
+    }
     if (action === 'run') { runFromBattle(); return; }
+    const wildBefore = game.battle.wild;
+    const ballKind: BallKind = target.dataset.kind === 'great' || target.dataset.kind === 'ultra' ? target.dataset.kind : 'poke';
     let result = '';
     if (action === 'attack') result = game.attack(Number(target.dataset.move));
-    if (action === 'ball') result = game.throwBall(target.dataset.kind === 'great' || target.dataset.kind === 'ultra' ? target.dataset.kind : 'poke');
+    if (action === 'ball') result = game.throwBall(ballKind);
     if (action === 'potion') result = game.potion();
     if (action === 'switch') result = game.switchTo(Number(target.dataset.index));
-    if (action === 'attack') audio.play('attack');
-    if (action === 'ball') audio.play(result.startsWith('Caught ') ? 'catch' : 'ball');
+    if (action === 'attack') { audio.play('attack'); battleFx.allyLunge = true; }
     if (action === 'potion') audio.play('heal');
-    if (action === 'switch') audio.play('menu');
-    if (!game.battle) { overlayElement.classList.remove('encounter-spiral-active'); overlayElement.hidden = true; showMessage(result); }
-    else { game.battle.log = result; renderBattle(); }
+    if (action === 'switch') { audio.play('menu'); battleTab = 'fight'; }
+    if (action === 'ball') {
+      audio.play('ball');
+      if (game.battle) game.battle.log = result;
+      void playThrow(ballKind, result.startsWith('Caught '), result, wildBefore);
+      save();
+      return;
+    }
+    if (!game.battle) void endBattleSequence(result, wildBefore.hp <= 0);
+    else { game.battle.log = result; if (action === 'potion') battleTab = 'fight'; renderBattle(); }
     save();
     return;
   }
   if (action === 'heal') { game.heal(); audio.play('heal'); showMessage('Your party is fully healed.'); }
+  if (action === 'quality' && (target.dataset.value === 'high' || target.dataset.value === 'low')) { settings.quality = target.dataset.value; applySettings(); }
   if (action === 'large-text') { settings.largeText = !settings.largeText; applySettings(); }
   if (action === 'high-contrast') { settings.highContrast = !settings.highContrast; applySettings(); }
   if (action === 'reduced-motion') { settings.reducedMotion = !settings.reducedMotion; applySettings(); }
@@ -637,6 +914,11 @@ document.querySelector<HTMLButtonElement>('#party-button')!.addEventListener('cl
 document.querySelector<HTMLButtonElement>('#dex-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { audio.play('menu'); panel = 'dex'; renderPanel(); } });
 document.querySelector<HTMLButtonElement>('#settings-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { audio.play('menu'); panel = 'settings'; renderPanel(); } });
 document.querySelector<HTMLButtonElement>('#fish-button')!.addEventListener('click', fish);
+for (const [selector, name] of [['#party-button', 'party'], ['#dex-button', 'dex'], ['#fish-button', 'fish'], ['#settings-button', 'settings']] as const) {
+  document.querySelector(`${selector} .hud-button-icon`)!.innerHTML = icon(name);
+}
+document.querySelector('#toolbar .toolbar-icon')!.innerHTML = icon('menu');
+document.querySelector<HTMLDivElement>('#party-strip')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { audio.play('menu'); panel = 'party'; renderPanel(); } });
 document.querySelector<HTMLButtonElement>('#save')!.addEventListener('click', () => save(true));
 document.querySelector<HTMLButtonElement>('#export-save')!.addEventListener('click', () => {
   save();
@@ -773,6 +1055,46 @@ for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>('[d
 }
 touchInteractButton.addEventListener('click', interact);
 
+const BIOME_NAMES: Record<Biome, string> = {
+  grassland: 'Grassland', meadow: 'Meadow', forest: 'Forest', jungle: 'Jungle', mountain: 'Mountains', desert: 'Desert',
+  swamp: 'Swamp', tundra: 'Tundra', savanna: 'Savanna', river: 'River', coast: 'Coast', ocean: 'Open sea',
+};
+const BIOME_ACCENTS: Record<Biome, string> = {
+  grassland: '#4caf50', meadow: '#7cbf3a', forest: '#2f7a45', jungle: '#2c8a5a', mountain: '#7d8a8f', desert: '#d9a23a',
+  swamp: '#6a7f3f', tundra: '#6fa8c9', savanna: '#c9a23a', river: '#2f8fcf', coast: '#d9b45a', ocean: '#2f6fcf',
+};
+const placeIconElement = document.querySelector<HTMLDivElement>('#place-icon')!;
+const placeSubElement = document.querySelector<HTMLDivElement>('#place-sub')!;
+const partyStripElement = document.querySelector<HTMLDivElement>('#party-strip')!;
+const walletElement = document.querySelector<HTMLDivElement>('#wallet')!;
+const worldPositionElement = document.querySelector<HTMLDivElement>('#world-position')!;
+const controlsHintElement = document.querySelector<HTMLDivElement>('#controls-hint')!;
+const fishButton = document.querySelector<HTMLButtonElement>('#fish-button')!;
+let placeKey = '';
+let stripKey = '';
+
+function setPlace(name: string, sub: string, iconKey: Biome | 'town' | 'city' | 'inside', accent: string): void {
+  const key = `${name}|${sub}|${iconKey}`;
+  if (key === placeKey) return;
+  placeKey = key;
+  placeElement.textContent = name;
+  placeSubElement.textContent = sub;
+  placeIconElement.innerHTML = biomeIcon(iconKey);
+  document.documentElement.style.setProperty('--hud-accent', accent);
+}
+
+function updatePartyStrip(): void {
+  const key = game.data.party.map((mon) => `${mon.uid}:${mon.speciesId}:${mon.level}:${mon.hp}:${mon.shiny}`).join('|') + `|${game.data.money}|${game.data.balls}|${game.data.greatBalls}|${game.data.ultraBalls}|${game.data.caught.length}|${game.data.party.map((m) => hasSpriteCode(m.speciesId, m.shiny)).join('')}`;
+  if (key === stripKey) return;
+  stripKey = key;
+  const missing = game.data.party.filter((mon) => !hasSpriteCode(mon.speciesId, mon.shiny));
+  if (missing.length) void Promise.all([loadSpriteCode(missing.filter((m) => !m.shiny).map((m) => m.speciesId)), loadSpriteCode(missing.filter((m) => m.shiny).map((m) => m.speciesId), true)]).then(() => { stripKey = ''; });
+  const lead = game.lead;
+  partyStripElement.innerHTML = game.data.party.map((mon) => `<div class="mini-mon${mon === lead ? ' lead' : ''}${mon.hp <= 0 ? ' fainted' : ''}" title="${monName(mon)} · Lv ${mon.level} · ${mon.hp}/${maxHp(mon)} HP">${mon.shiny ? icon('sparkle', 'shiny-dot') : ''}${portrait(mon.speciesId, 'mini', mon.shiny)}<small>Lv ${mon.level}</small>${health(mon)}</div>`).join('');
+  const balls = game.data.balls + game.data.greatBalls + game.data.ultraBalls;
+  walletElement.innerHTML = `<span class="wallet-chip dex">${icon('dex')}${game.data.caught.length}</span><span class="wallet-chip">${icon('ball')}${balls}</span><span class="wallet-chip">${icon('coin')}${game.data.money.toLocaleString()}</span>`;
+}
+
 function frame(now: number): void {
   const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
@@ -840,37 +1162,62 @@ function frame(now: number): void {
       }
     }
   } else if (tile.kind !== 'grass' && tile.kind !== 'water') encounterDistance = 0;
+  let hintLabel = '';
   if (game.data.inside) {
     const inside = game.data.inside;
     view.updateInterior(inside.px, inside.pz, dt);
     const kind = world.buildingAt(inside.x, inside.z)?.kind;
-    placeElement.textContent = kind === 'centre' ? 'Pokémon Centre · inside' : kind === 'shop' ? 'Poké Mart · inside' : 'House · inside';
+    const town = world.settlementNear(inside.x, inside.z)?.name ?? '';
+    setPlace(kind === 'centre' ? 'Pokémon Centre' : kind === 'shop' ? 'Poké Mart' : 'House', town ? `${town} · indoors` : 'Indoors', 'inside', kind === 'centre' ? '#e2463f' : kind === 'shop' ? '#2f6fcf' : '#8a6a4a');
     const interaction = view.interiorInteractionAt(inside.px, inside.pz);
-    const label = interaction === 'nurse' ? 'Nurse' : interaction === 'pc' ? 'PC' : interaction === 'shop' ? 'Shopkeeper' : interaction === 'house' ? 'Resident' : '';
-    interactionHintElement.textContent = label ? `Press E or tap Talk · ${label}` : '';
-    touchInteractButton.textContent = interaction === 'pc' ? 'Use PC' : interaction === 'nurse' ? 'Talk to nurse' : interaction === 'shop' ? 'Shop' : 'Talk';
+    hintLabel = interaction === 'nurse' ? 'Talk to the nurse' : interaction === 'pc' ? 'Use the PC' : interaction === 'shop' ? 'Shop' : interaction === 'house' ? 'Chat' : '';
+    touchInteractButton.textContent = interaction === 'pc' ? 'Use PC' : interaction === 'nurse' ? 'Nurse' : interaction === 'shop' ? 'Shop' : 'Talk';
+    fishButton.classList.remove('ready');
   } else {
     view.update(game.data.x, game.data.z, dt, keys.has('shift'), panel !== null);
-    placeElement.textContent = tile.settlement ? `${tile.settlement.name} · ${tile.settlement.kind}` : tile.kind === 'grass' ? `Tall grass · ${tile.biome}` : tile.kind === 'water' ? `Rafting · ${tile.biome}` : tile.biome[0].toUpperCase() + tile.biome.slice(1);
+    const biomeName = BIOME_NAMES[tile.biome];
+    if (tile.settlement) setPlace(tile.settlement.name, `${tile.settlement.kind === 'city' ? 'City' : 'Town'} · ${biomeName}`, tile.settlement.kind, '#d08a3a');
+    else setPlace(biomeName, tile.kind === 'grass' ? 'Tall grass — wild Pokémon!' : tile.kind === 'water' ? 'Rafting' : tile.kind === 'road' ? 'Route' : tile.kind === 'bridge' ? 'Bridge' : 'Wilds', tile.biome, BIOME_ACCENTS[tile.biome]);
     const trader = view.nearbyTrader(game.data.x, game.data.z);
-    interactionHintElement.textContent = trader ? 'Press E or tap Talk · Wandering trader' : '';
-    touchInteractButton.textContent = trader ? 'Talk to trader' : 'Talk / Enter';
+    hintLabel = trader ? 'Talk to trader' : '';
+    touchInteractButton.textContent = trader ? 'Trade' : 'Talk';
+    fishButton.classList.toggle('ready', game.data.rod && world.isWaterEdge(game.data.x, game.data.z));
   }
+  if (hintLabel && !panel && !game.battle) {
+    const point = view.playerScreenPosition();
+    interactionHintElement.style.left = `${point.x}px`;
+    interactionHintElement.style.top = `${point.y - 8}px`;
+    if (interactionHintElement.dataset.label !== hintLabel) {
+      interactionHintElement.dataset.label = hintLabel;
+      interactionHintElement.innerHTML = `<kbd>E</kbd>${hintLabel}`;
+    }
+    interactionHintElement.classList.add('show');
+  } else interactionHintElement.classList.remove('show');
   compassDialElement.style.transform = `rotate(${view.compassRotation()}rad)`;
-  positionElement.textContent = `X ${Math.floor(game.data.x)} · Z ${Math.floor(game.data.z)} · Seed ${game.data.seed}`;
+  const positionText = `X ${Math.floor(game.data.x)} · Z ${Math.floor(game.data.z)} · Seed ${game.data.seed}`;
+  if (positionElement.textContent !== positionText) { positionElement.textContent = positionText; worldPositionElement.textContent = positionText; }
   progressElement.textContent = `Pokédex ${game.data.caught.length}/${SPECIES_COUNT} · ₽${game.data.money} · ${game.data.balls + game.data.greatBalls + game.data.ultraBalls} balls`;
+  updatePartyStrip();
   if (game.data.tracker && game.data.trackedSpeciesId) {
     const target = game.locationCoordinates(game.data.trackedSpeciesId);
     const dx = target.x - game.data.x;
     const dz = target.z - game.data.z;
     const directions = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-    const heading = directions[(Math.round(Math.atan2(dx, -dz) / (Math.PI / 4)) + 8) % 8];
+    const bearing = Math.atan2(dx, -dz);
+    const heading = directions[(Math.round(bearing / (Math.PI / 4)) + 8) % 8];
     const trackedEntry = species(game.data.trackedSpeciesId);
     const unlockLevel = Math.max(1, minimumWildLevel(trackedEntry) - 2);
     const highestLevel = Math.max(...game.data.party.map((mon) => mon.level));
-    trackingElement.textContent = `Tracking ${dexNumber(trackedEntry)} · ${Math.round(Math.hypot(dx, dz))}m ${heading} · ${target.habitat}${highestLevel < unlockLevel ? ` · Needs party Lv ${unlockLevel}` : ''}`;
-  } else trackingElement.textContent = '';
-  if (messageTimer > 0) { messageTimer -= dt; if (messageTimer <= 0) messageElement.textContent = ''; }
+    const text = `${displayName(trackedEntry.name)} · ${Math.round(Math.hypot(dx, dz))}m ${heading} · ${target.habitat}${highestLevel < unlockLevel ? ` · needs party Lv ${unlockLevel}` : ''}`;
+    if (trackingElement.dataset.text !== text) {
+      trackingElement.dataset.text = text;
+      trackingElement.innerHTML = `<span class="arrow">↑</span>${icon('target')}<span>${text}</span>`;
+    }
+    trackingElement.querySelector<HTMLSpanElement>('.arrow')!.style.transform = `rotate(${bearing + view.compassRotation()}rad)`;
+    trackingElement.hidden = false;
+  } else trackingElement.hidden = true;
+  if (!controlsHintElement.classList.contains('gone') && (travelled > 0.01 || now > 20000)) window.setTimeout(() => controlsHintElement.classList.add('gone'), 2500);
+  if (messageTimer > 0) { messageTimer -= dt; if (messageTimer <= 0) messageElement.classList.remove('show'); }
   autosaveTimer += dt;
   if (autosaveTimer > 10) { autosaveTimer = 0; save(); }
   requestAnimationFrame(frame);

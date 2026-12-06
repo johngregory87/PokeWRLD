@@ -2,53 +2,68 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#2b2a33" />
     <title>Pokéwrld</title>
   </head>
   <body>
     <div id="game"></div>
-    <div id="hud">
-      <div class="brand">POKÉWRLD <span>exploration prototype</span></div>
-      <div id="place">Countryside</div>
-      <div id="position"></div>
-      <div id="progress"></div>
-      <div id="tracking"></div>
-      <div class="hint">Up/W forward · Left/Right or A/D steer · Down/S back · E to talk · F to fish</div>
-      <div class="hint" id="interaction-hint"></div>
-      <div class="hint" id="message"></div>
+
+    <div id="hud" aria-live="polite">
+      <div class="place-card">
+        <div class="place-icon" id="place-icon" aria-hidden="true"></div>
+        <div class="place-text">
+          <div id="place">Countryside</div>
+          <div id="place-sub"></div>
+        </div>
+      </div>
+      <div id="tracking" class="tracking-pill" hidden></div>
     </div>
-    <div id="menu">
-      <button id="party-button">Party</button>
-      <button id="dex-button">Pokédex</button>
-      <button id="settings-button">Settings</button>
-      <button id="fish-button">Fish</button>
+
+    <div id="menu" role="toolbar" aria-label="Game menu">
+      <button id="party-button" class="hud-button" aria-label="Party"><span class="hud-button-icon"></span><span class="hud-button-label">Party</span></button>
+      <button id="dex-button" class="hud-button" aria-label="Pokédex"><span class="hud-button-icon"></span><span class="hud-button-label">Pokédex</span></button>
+      <button id="fish-button" class="hud-button" aria-label="Fish (F)"><span class="hud-button-icon"></span><span class="hud-button-label">Fish</span></button>
+      <button id="settings-button" class="hud-button" aria-label="Settings"><span class="hud-button-icon"></span><span class="hud-button-label">Settings</span></button>
     </div>
+
     <div id="compass" role="img" aria-label="Compass: red needle points north">
       <svg id="compass-dial" viewBox="0 0 80 80" aria-hidden="true">
-        <circle cx="40" cy="40" r="35" fill="#14231de6" stroke="#e0e9c6" stroke-width="2" />
-        <circle cx="40" cy="40" r="25" fill="none" stroke="#d3dec688" stroke-width="1" />
-        <path d="M40 17l7 23-7-4-7 4z" fill="#e95e56" stroke="#ffe4be" stroke-width="1" />
-        <path d="M40 63l-7-23 7 4 7-4z" fill="#d5e4d1" stroke="#768a83" stroke-width="1" />
-        <circle cx="40" cy="40" r="4" fill="#f7e8ad" />
-        <text x="40" y="13" text-anchor="middle">N</text><text x="68" y="44" text-anchor="middle">E</text>
-        <text x="40" y="75" text-anchor="middle">S</text><text x="12" y="44" text-anchor="middle">W</text>
+        <circle cx="40" cy="40" r="36" fill="#fff9ef" stroke="#2b2a33" stroke-width="3" />
+        <circle cx="40" cy="40" r="27" fill="none" stroke="#2b2a3322" stroke-width="1.5" stroke-dasharray="2 4" />
+        <path d="M40 15l7.5 25h-15z" fill="#e2463f" />
+        <path d="M40 65l-7.5-25h15z" fill="#c9c3b5" />
+        <circle cx="40" cy="40" r="4.5" fill="#2b2a33" />
+        <text x="40" y="13.5" text-anchor="middle" class="north">N</text>
+        <text x="69" y="43.5" text-anchor="middle">E</text>
+        <text x="40" y="73.5" text-anchor="middle">S</text>
+        <text x="11" y="43.5" text-anchor="middle">W</text>
       </svg>
     </div>
+
+    <div id="party-strip" aria-label="Party summary"></div>
+    <div id="wallet" aria-label="Money and items"></div>
+
+    <div id="interaction-hint" aria-live="polite"></div>
+    <div id="message" role="status" aria-live="polite"></div>
+    <div id="position" class="sr-only"></div>
+    <div id="progress" class="sr-only"></div>
+    <div id="controls-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move · <kbd>Shift</kbd> run · <kbd>E</kbd> talk · <kbd>F</kbd> fish</div>
+
     <div id="touch-controls" aria-label="Touch movement controls">
       <div id="joystick" role="group" aria-label="Movement joystick: up moves forward, down moves backward, left and right steer">
-        <span class="joystick-direction joystick-up" aria-hidden="true">▲</span>
-        <span class="joystick-direction joystick-left" aria-hidden="true">◀</span>
-        <span class="joystick-direction joystick-down" aria-hidden="true">▼</span>
-        <span class="joystick-direction joystick-right" aria-hidden="true">▶</span>
         <div id="joystick-thumb" aria-hidden="true"></div>
       </div>
-      <div class="touch-actions"><button type="button" data-touch-key="shift" aria-label="Hold to run">Run</button><button type="button" id="touch-interact">Talk / Enter</button></div>
+      <div class="touch-actions"><button type="button" data-touch-key="shift" aria-label="Hold to run">Run</button><button type="button" id="touch-interact">Talk</button></div>
     </div>
-    <div id="overlay" hidden><div id="dialog"></div></div>
-    <details id="toolbar"><summary>World / Save</summary><div class="toolbar-content">
+
+    <div id="overlay" hidden><div id="dialog" role="dialog" aria-modal="true"></div></div>
+
+    <details id="toolbar"><summary aria-label="World and save options"><span class="toolbar-icon"></span><span>World</span></summary><div class="toolbar-content">
       <label>World seed <input id="seed" aria-label="World seed" /></label>
-      <button id="new-world">New world</button><button id="save">Save</button>
-      <button id="export-save">Export</button><button id="import-save">Import</button>
+      <div class="toolbar-row"><button id="new-world">New world</button><button id="save">Save</button></div>
+      <div class="toolbar-row"><button id="export-save">Export</button><button id="import-save">Import</button></div>
+      <div id="world-position" class="toolbar-meta"></div>
       <input id="import-file" type="file" accept="application/json,.json" hidden />
     </div></details>
     <script type="module" src="/src/app.ts"></script>

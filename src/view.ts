@@ -57,7 +57,7 @@ export class WorldView {
   private playerWalkPhase = 0;
   private cameraYaw = Math.PI;
   private desiredCameraYaw = Math.PI;
-  private cameraPitch = 0.84;
+  private cameraPitch = 0.78;
   private readonly cameraTarget = new THREE.Vector3();
   private readonly compassDirection = new THREE.Vector3();
   private npcTime = 0;
@@ -203,7 +203,7 @@ export class WorldView {
     this.sun.shadow.mapSize.set(2048, 2048);
     this.renderer.shadowMap.needsUpdate = true;
     // Materials must recompile when shadows toggle.
-    for (const m of [this.terrainMaterial, this.grassMaterial, this.sprigMaterial, this.treeMaterial, this.propMaterial, this.woodMaterial, this.kit.bodyMaterial]) m.needsUpdate = true;
+    for (const m of [this.terrainMaterial, this.grassMaterial, this.sprigMaterial, this.treeMaterial, this.propMaterial, this.woodMaterial, this.kit.bodyMaterial, this.kit.lampMaterial]) m.needsUpdate = true;
   }
 
   setQuality(quality: GraphicsQuality): void {
@@ -299,7 +299,7 @@ export class WorldView {
   private updateCutout(): void {
     const p = this.cutScratch.set(this.player.position.x, this.player.position.y + 0.9, this.player.position.z).project(this.camera);
     this.renderer.getDrawingBufferSize(this.bufferSize);
-    const radius = this.bufferSize.y * (this.interior ? 0.0 : 0.11) * (23 / Math.max(16, this.viewHeight));
+    const radius = this.bufferSize.y * (this.interior ? 0.0 : 0.085) * (23 / Math.max(16, this.viewHeight));
     sharedUniforms.uCut.value.set((p.x * 0.5 + 0.5) * this.bufferSize.x, (p.y * 0.5 + 0.5) * this.bufferSize.y, radius, p.z * 0.5 + 0.5 - 0.0004);
   }
 
@@ -327,7 +327,7 @@ export class WorldView {
     this.lastPlayerZ = z;
     const focusX = x * 0.35;
     const focusZ = z * 0.2 - 0.3;
-    const d = this.distance() * 0.62;
+    const d = this.distance() * 0.84;
     this.camera.position.set(focusX, Math.sin(1.0) * d, focusZ + Math.cos(1.0) * d);
     this.camera.lookAt(focusX, 0.4, focusZ);
     this.sun.position.set(-6, 12, 8);
@@ -618,7 +618,7 @@ export class WorldView {
     }
 
     // Camera: behind the facing direction, dipping lower while moving.
-    const pitchTarget = this.reducedMotion || !walking ? 0.84 : running ? 0.68 : 0.76;
+    const pitchTarget = this.reducedMotion || !walking ? 0.78 : running ? 0.62 : 0.7;
     this.cameraPitch += (pitchTarget - this.cameraPitch) * (this.reducedMotion ? 1 : 1 - Math.exp(-2.2 * dt));
     const d = this.distance();
     const lookAhead = 1.6;

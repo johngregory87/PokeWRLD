@@ -93,6 +93,7 @@ const FLOWERS = [0xf25c7a, 0xffd34d, 0xf2f2ff, 0xff8f4d, 0xb07cff];
 export class BuildingKit {
   readonly bodyMaterial = stylize(new THREE.MeshLambertMaterial({ vertexColors: true }), { clouds: true, cutout: true });
   readonly glassMaterial = new THREE.MeshLambertMaterial({ color: 0x9fd6ea, emissive: 0x24485a });
+  readonly lampMaterial = stylize(new THREE.MeshLambertMaterial({ vertexColors: true }), { clouds: true });
   readonly glowMaterial = new THREE.MeshBasicMaterial({ color: 0xffe4a3 });
   private readonly cache = new Map<string, { body: THREE.BufferGeometry; glass: THREE.BufferGeometry; glow: THREE.BufferGeometry | null }>();
   private readonly signs: Record<'centre' | 'shop', THREE.MeshBasicMaterial>;
@@ -329,7 +330,7 @@ export class BuildingKit {
   }
 
   lamp(x: number, y: number, z: number, group: THREE.Group): void {
-    const post = new THREE.Mesh(this.lampGeometry.body, this.bodyMaterial);
+    const post = new THREE.Mesh(this.lampGeometry.body, this.lampMaterial);
     post.position.set(x, y, z);
     post.castShadow = true;
     group.add(post);
@@ -344,6 +345,7 @@ export class BuildingKit {
     this.bodyMaterial.dispose();
     this.glassMaterial.dispose();
     this.glowMaterial.dispose();
+    this.lampMaterial.dispose();
     for (const m of [...Object.values(this.signs), ...Object.values(this.boards)]) { m.map?.dispose(); m.dispose(); }
     this.signGeometry.dispose();
     this.boardGeometry.dispose();
