@@ -85,6 +85,22 @@ function gableRoof(width: number, depth: number, rise: number, y: number, z: num
   return parts;
 }
 
+type SignKind = 'centre' | 'shop' | 'bnb' | 'hotel' | 'casino';
+interface BuildingGeometry {
+  body: THREE.BufferGeometry;
+  glass: THREE.BufferGeometry;
+  glow: THREE.BufferGeometry | null;
+  /** Where the facade sign sits, if any. */
+  sign?: { kind: SignKind; y: number; z: number; scale: number };
+}
+const SIGN_STYLE: Record<SignKind, { bg: string; fg: string; text: string; board: [string, string]; detail: string }> = {
+  centre: { bg: '#e2463f', fg: '#ffffff', text: 'POKéMON CENTRE', board: ['Pokémon', 'Centre'], detail: 'Heal · PC · Storage' },
+  shop: { bg: '#2f6fcf', fg: '#ffffff', text: 'POKé MART', board: ['Poké', 'Mart'], detail: 'Balls · Items · Gear' },
+  bnb: { bg: '#5f7f3a', fg: '#fff6dc', text: 'BED & BREAKFAST', board: ['Bed &', 'Breakfast'], detail: 'Rest till morning' },
+  hotel: { bg: '#1f2d4f', fg: '#f2d27a', text: 'GRAND HOTEL', board: ['Grand', 'Hotel'], detail: 'Rooms · Rest · Laptop' },
+  casino: { bg: '#3a1a4a', fg: '#ffd94a', text: '★ CASINO ★', board: ['Lucky', 'Casino'], detail: 'Slots · Blackjack' },
+};
+
 const ROOFS = [0xc4553f, 0x4f78b0, 0x6f8f45, 0x8d5a8a, 0xd08a3a, 0x5a6a7a];
 const WALLS = [0xf3e6cc, 0xf6eee2, 0xe9d7bd, 0xdfe7e2, 0xf1dccf];
 const DOORS = [0x7a4b30, 0x3e6f8f, 0x9b3d3d, 0x4f7a45, 0x5b4a7a];
@@ -96,9 +112,9 @@ export class BuildingKit {
   readonly lampMaterial = stylize(new THREE.MeshLambertMaterial({ vertexColors: true }), { clouds: true });
   readonly glowMaterial = new THREE.MeshBasicMaterial({ color: 0xffe4a3 });
   readonly haloMaterial: THREE.SpriteMaterial;
-  private readonly cache = new Map<string, { body: THREE.BufferGeometry; glass: THREE.BufferGeometry; glow: THREE.BufferGeometry | null }>();
-  private readonly signs: Record<'centre' | 'shop', THREE.MeshBasicMaterial>;
-  private readonly boards: Record<'centre' | 'shop', THREE.MeshBasicMaterial>;
+  private readonly cache = new Map<string, BuildingGeometry>();
+  private readonly signs: Record<SignKind, THREE.MeshBasicMaterial>;
+  private readonly boards: Record<SignKind, THREE.MeshBasicMaterial>;
   private readonly signGeometry = new THREE.PlaneGeometry(1.5, 0.42);
   private readonly boardGeometry = new THREE.PlaneGeometry(1.7, 0.62);
   private readonly boardFrame: THREE.BufferGeometry;
@@ -117,8 +133,9 @@ export class BuildingKit {
     const haloTexture = new THREE.CanvasTexture(halo);
     haloTexture.colorSpace = THREE.SRGBColorSpace;
     this.haloMaterial = new THREE.SpriteMaterial({ map: haloTexture, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 });
-    this.signs = { centre: this.signMaterial('centre'), shop: this.signMaterial('shop') };
-    this.boards = { centre: this.boardMaterial('centre'), shop: this.boardMaterial('shop') };
+    const kinds: SignKind[] = ['centre', 'shop', 'bnb', 'hotel', 'casino'];
+    this.signs = Object.fromEntries(kinds.map((k) => [k, this.signMaterial(k)])) as Record<SignKind, THREE.MeshBasicMaterial>;
+    this.boards = Object.fromEntries(kinds.map((k) => [k, this.boardMaterial(k)])) as Record<SignKind, THREE.MeshBasicMaterial>;
     this.boardFrame = mergeGeometries([
       box(1.86, 0.78, 0.1, 0, 1.25, 0, 0xf4ead2),
       box(0.12, 1.25, 0.12, -0.72, 0.62, -0.02, 0x6d5039),
@@ -146,48 +163,44 @@ export class BuildingKit {
     return texture;
   }
 
-  private signMaterial(kind: 'centre' | 'shop'): THREE.MeshBasicMaterial {
+  private signMaterial(kind: SignKind): THREE.MeshBasicMaterial {
+    const style = SIGN_STYLE[kind];
     const map = this.canvas(512, 144, (ctx) => {
-      const bg = kind === 'centre' ? '#e2463f' : '#2f6fcf';
-      ctx.fillStyle = bg;
+      ctx.fillStyle = style.bg;
       ctx.beginPath(); ctx.roundRect(4, 4, 504, 136, 26); ctx.fill();
-      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 8; ctx.beginPath(); ctx.roundRect(14, 14, 484, 116, 20); ctx.stroke();
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '900 64px system-ui, "Segoe UI", sans-serif';
+      ctx.strokeStyle = style.fg; ctx.lineWidth = 8; ctx.beginPath(); ctx.roundRect(14, 14, 484, 116, 20); ctx.stroke();
+      ctx.fillStyle = style.fg;
+      ctx.font = '900 62px system-ui, "Segoe UI", sans-serif';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(kind === 'centre' ? 'POKéMON CENTRE' : 'POKé MART', 256, 76, 440);
+      ctx.fillText(style.text, 256, 76, 450);
     });
     return new THREE.MeshBasicMaterial({ map, toneMapped: false });
   }
 
-  private boardMaterial(kind: 'centre' | 'shop'): THREE.MeshBasicMaterial {
+  private boardMaterial(kind: SignKind): THREE.MeshBasicMaterial {
+    const style = SIGN_STYLE[kind];
     const map = this.canvas(512, 188, (ctx) => {
       ctx.fillStyle = '#fbf4e2'; ctx.fillRect(0, 0, 512, 188);
-      const accent = kind === 'centre' ? '#e2463f' : '#2f6fcf';
-      ctx.fillStyle = accent;
+      ctx.fillStyle = style.bg;
       ctx.beginPath(); ctx.arc(86, 94, 58, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      if (kind === 'centre') {
-        ctx.beginPath();
-        ctx.moveTo(86, 128); ctx.bezierCurveTo(30, 92, 52, 50, 86, 74); ctx.bezierCurveTo(120, 50, 142, 92, 86, 128); ctx.fill();
-      } else {
-        ctx.fillRect(56, 82, 60, 40); ctx.fillRect(66, 64, 40, 22);
-        ctx.fillStyle = accent; ctx.fillRect(72, 70, 28, 14);
-      }
+      ctx.fillStyle = style.fg;
+      ctx.font = '900 64px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const glyph = { centre: '♥', shop: '◆', bnb: '☾', hotel: 'H', casino: '7' }[kind];
+      ctx.fillText(glyph, 86, 98);
+      ctx.textAlign = 'left';
       ctx.fillStyle = '#2b2a33';
       ctx.font = '900 46px system-ui, "Segoe UI", sans-serif';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(kind === 'centre' ? 'Pokémon' : 'Poké', 164, 70, 330);
-      ctx.fillText(kind === 'centre' ? 'Centre' : 'Mart', 164, 122, 330);
+      ctx.fillText(style.board[0], 164, 70, 330);
+      ctx.fillText(style.board[1], 164, 122, 330);
       ctx.fillStyle = '#6b6a72'; ctx.font = '700 22px system-ui, sans-serif';
-      ctx.fillText(kind === 'centre' ? 'Heal · PC · Storage' : 'Balls · Items · Gear', 164, 162, 330);
+      ctx.fillText(style.detail, 164, 162, 330);
     });
     return new THREE.MeshBasicMaterial({ map, toneMapped: false });
   }
 
-  private geometryFor(building: Building): { body: THREE.BufferGeometry; glass: THREE.BufferGeometry; glow: THREE.BufferGeometry | null } {
+  private geometryFor(building: Building): BuildingGeometry {
     const variant = Math.floor(hash2(building.x, building.z, 401) * 997);
-    const key = building.kind === 'house' ? `house:${variant % 90}` : building.kind;
+    const key = building.kind === 'house' ? `${building.city ? 'city' : 'house'}:${variant % 90}` : building.kind === 'inn' ? (building.city ? 'hotel' : 'bnb') : building.kind;
     const cached = this.cache.get(key);
     if (cached) return cached;
     const body: THREE.BufferGeometry[] = [];
@@ -213,7 +226,140 @@ export class BuildingKit {
       }
     };
 
-    if (building.kind === 'house') {
+    let sign: BuildingGeometry['sign'];
+    // Floors of ribbon windows wrapped around a block.
+    const ribbons = (W: number, D: number, z0: number, base: number, floors: number, floorH: number, from = 1, inset = 0.02) => {
+      for (let f = from; f < floors; f++) glass.push(box(W + inset, floorH * 0.42, D + inset, 0, base + f * floorH + floorH * 0.55, z0, 0));
+    };
+    const cityDoor = (front: number, base: number, colour: number) => {
+      body.push(box(1.0, 1.15, 0.1, 0, base + 0.57, front + 0.03, colour));
+      glass.push(box(0.8, 1.0, 0.12, 0, base + 0.52, front + 0.04, 0));
+      body.push(box(1.3, 0.1, 0.6, 0, 0.12, front + 0.3, 0xb5b1a8));
+      body.push(box(1.4, 0.08, 0.5, 0, base + 1.3, front + 0.2, colour));
+    };
+    if (building.kind === 'house' && building.city) {
+      const style = variant % 10 < 4 ? 'tower' : variant % 10 < 6 ? 'apartments' : variant % 10 < 8 ? 'office' : 'shopfront';
+      const base = 0.18, W = 2.7, D = 2.5, z0 = -0.1, front = z0 + D / 2;
+      body.push(box(2.95, base, 2.8, 0, base / 2, z0, 0xb5b1a8));
+      if (style === 'tower') {
+        const H = 7 + (variant % 7);
+        const frame = [0x8e99a8, 0x9aa6b8, 0x7f8a99, 0xb8b2a6][variant % 4];
+        glass.push(box(W - 0.1, H, D - 0.1, 0, base + H / 2, z0, 0));
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) body.push(box(0.18, H + 0.1, 0.18, sx * (W / 2 - 0.05), base + H / 2, z0 + sz * (D / 2 - 0.05), frame));
+        for (const sx of [-0.45, 0.45]) { body.push(box(0.08, H, 0.06, sx, base + H / 2, front - 0.02, frame)); body.push(box(0.08, H, 0.06, sx, base + H / 2, z0 - D / 2 + 0.02, frame)); }
+        for (let f = 1; f * 0.75 < H; f++) body.push(box(W + 0.02, 0.07, D + 0.02, 0, base + f * 0.75, z0, frame));
+        body.push(box(W * 0.7, 0.8, D * 0.7, 0, base + H + 0.4, z0, frame));
+        body.push(cyl(0.04, 0.06, 1.6, 0.3, base + H + 1.6, z0, 0x6a7280, 6));
+        body.push(box(W + 0.1, 1.4, D + 0.1, 0, base + 0.7, z0, 0xd8d4cc));
+        cityDoor(front + 0.05, base, frame);
+      } else if (style === 'apartments') {
+        const floors = 5 + (variant % 3), floorH = 0.82, H = floors * floorH;
+        const brick = [0xb8664a, 0xc9a07a, 0xa85a4a, 0xd8c8a8][variant % 4];
+        body.push(box(W, H, D, 0, base + H / 2, z0, brick));
+        for (let f = 1; f < floors; f++) {
+          for (const x of [-0.85, 0, 0.85]) {
+            glass.push(box(0.42, 0.45, 0.06, x, base + f * floorH + 0.42, front + 0.01, 0));
+            glass.push(box(0.42, 0.45, 0.06, x, base + f * floorH + 0.42, z0 - D / 2 - 0.01, 0));
+          }
+          for (const sx of [-1, 1]) for (const z of [-0.6, 0.5]) glass.push(box(0.06, 0.45, 0.42, sx * (W / 2 + 0.01), base + f * floorH + 0.42, z0 + z, 0));
+          if (f % 2 === 0) {
+            body.push(box(W * 0.55, 0.06, 0.4, 0.4, base + f * floorH + 0.08, front + 0.2, 0xe8e4dc));
+            body.push(box(W * 0.55, 0.3, 0.03, 0.4, base + f * floorH + 0.24, front + 0.39, 0x4a4f58));
+          }
+        }
+        body.push(box(W + 0.12, 0.2, D + 0.12, 0, base + H + 0.1, z0, 0xe8e4dc));
+        body.push(cyl(0.3, 0.3, 0.6, -0.7, base + H + 0.5, z0 - 0.4, 0x8a8f98, 10));
+        cityDoor(front, base, 0x5a4a40);
+      } else if (style === 'office') {
+        const floors = 4 + (variant % 3), floorH = 0.85, H = floors * floorH;
+        const concrete = [0xe8e4dc, 0xd8dce2, 0xe2d8c8][variant % 3];
+        body.push(box(W, H, D, 0, base + H / 2, z0, concrete));
+        ribbons(W, D, z0, base, floors, floorH);
+        body.push(box(W + 0.14, 0.18, D + 0.14, 0, base + H + 0.09, z0, 0x8a8f98));
+        for (const [x, z] of [[-0.6, -0.4], [0.5, 0.2]]) { body.push(box(0.6, 0.4, 0.5, x, base + H + 0.38, z0 + z, 0xa8adb5)); body.push(cyl(0.18, 0.18, 0.05, x, base + H + 0.6, z0 + z, 0x5a5f68, 10)); }
+        cityDoor(front, base, 0x3f5f8a);
+      } else {
+        const H = 2.5 + (variant % 2) * 0.8;
+        const paint = [0xf2c4a0, 0xa8d4c8, 0xf0d890, 0xd4b8e8][variant % 4];
+        const awning = [0xe2463f, 0x2f6fcf, 0x3f9a4a, 0x9b6bb5][variant % 4];
+        body.push(box(W, H, D, 0, base + H / 2, z0, paint));
+        glass.push(box(W - 0.5, 1.0, 0.08, -0.15, base + 0.75, front + 0.02, 0));
+        body.push(box(0.8, 1.2, 0.1, 0.85, base + 0.6, front + 0.04, 0x5a4a40));
+        for (let s2 = 0; s2 < 6; s2++) {
+          const g = new THREE.BoxGeometry(W / 6 + 0.01, 0.06, 0.6);
+          g.rotateX(0.4);
+          g.translate(-W / 2 + W / 12 + s2 * W / 6, base + 1.5, front + 0.25);
+          body.push(coloured(g, s2 % 2 ? 0xffffff : awning));
+        }
+        for (const x of [-0.75, 0.75]) glass.push(box(0.6, 0.5, 0.06, x, base + H - 0.6, front + 0.01, 0));
+        body.push(box(W + 0.1, 0.25, D + 0.1, 0, base + H + 0.12, z0, awning));
+        body.push(box(1.4, 0.35, 0.08, 0, base + 1.95, front + 0.04, 0xfbf6ec));
+        body.push(box(1.1, 0.12, 0.09, 0, base + 1.95, front + 0.05, awning));
+        body.push(box(1.3, 0.1, 0.6, 0, 0.12, front + 0.3, 0xb5b1a8));
+      }
+    } else if (building.kind === 'inn' && building.city) {
+      // Grand hotel: a stone podium and a tall slab with a gold crown.
+      const base = 0.2, W = 2.8, D = 2.5, z0 = -0.1, front = z0 + D / 2, H = 8.5, podium = 1.9;
+      body.push(box(3.0, base, 2.85, 0, base / 2, z0, 0xc9c3b5));
+      body.push(box(W, podium, D, 0, base + podium / 2, z0, 0xe8dcc4));
+      body.push(box(W * 0.86, H - podium, D * 0.86, 0, base + podium + (H - podium) / 2, z0, 0x2a3a5a));
+      for (let f = 0; f * 0.7 < H - podium - 0.4; f++) for (const x of [-0.8, -0.27, 0.27, 0.8]) {
+        glass.push(box(0.36, 0.38, 0.06, x, base + podium + 0.5 + f * 0.7, z0 + D * 0.43 + 0.01, 0));
+        glass.push(box(0.36, 0.38, 0.06, x, base + podium + 0.5 + f * 0.7, z0 - D * 0.43 - 0.01, 0));
+      }
+      body.push(box(W * 0.9, 0.3, D * 0.9, 0, base + H + 0.15, z0, 0xc9a24a));
+      body.push(box(W * 0.5, 0.5, D * 0.5, 0, base + H + 0.55, z0, 0xc9a24a));
+      for (const x of [-1.1, -0.45, 0.45, 1.1]) body.push(cyl(0.09, 0.1, podium - 0.2, x, base + (podium - 0.2) / 2, front + 0.15, 0xf4ece0, 8));
+      body.push(box(W + 0.1, 0.12, 0.5, 0, base + podium - 0.1, front + 0.15, 0xc9a24a));
+      glass.push(box(1.1, 1.3, 0.08, 0, base + 0.7, front + 0.02, 0));
+      body.push(box(1.8, 0.1, 0.8, 0, 0.12, front + 0.4, 0x8a1f2f));
+      sign = { kind: 'hotel', y: base + podium + 0.45, z: z0 + D * 0.43 + 0.05, scale: 1.1 };
+    } else if (building.kind === 'inn') {
+      // Bed & breakfast: a timbered cottage with a wide porch.
+      const H = 1.85, W = 2.6, D = 2.2, z0 = -0.15, base = 0.22, rise = 1.05;
+      body.push(box(2.85, base, 2.55, 0, base / 2, z0, 0xb7ad9c));
+      body.push(box(W, H, D, 0, base + H / 2, z0, 0xf6ead2));
+      for (const x of [-1.25, -0.42, 0.42, 1.25]) body.push(box(0.1, H, 0.06, x, base + H / 2, z0 + D / 2 + 0.01, 0x5a3f2c));
+      body.push(box(W + 0.02, 0.1, 0.06, 0, base + H * 0.55, z0 + D / 2 + 0.01, 0x5a3f2c));
+      body.push(gable(W, D, rise, base + H + 0.04, z0, 0xf6ead2));
+      body.push(...gableRoof(W, D, rise, base + H + 0.04, z0, 0x5f7f3a));
+      body.push(box(0.36, 1.1, 0.36, 0.8, base + H + rise * 0.5 + 0.35, z0 - 0.45, 0xa95f48));
+      const front = z0 + D / 2;
+      body.push(box(0.66, 1.06, 0.08, 0, base + 0.53, front + 0.08, 0x3f6f4f));
+      glass.push(box(0.3, 0.22, 0.09, 0, base + 0.82, front + 0.085, 0));
+      for (const side of [-1, 1]) window(side * 0.85, base + H * 0.3, front + 0.02, 0, 0.42, 0.42, 0xfbf6ec, 0x5f7f3a, true);
+      for (const side of [-1, 1]) window(side * 0.85, base + H * 0.78, front + 0.02, 0, 0.38, 0.32, 0xfbf6ec);
+      // Porch with posts and roof.
+      body.push(box(2.6, 0.12, 0.75, 0, 0.14, front + 0.38, 0xa07a52));
+      for (const x of [-1.2, 1.2]) body.push(box(0.1, 1.35, 0.1, x, base + 0.67, front + 0.68, 0x6b4b34));
+      body.push(box(2.75, 0.08, 0.9, 0, base + 1.4, front + 0.4, 0x5f7f3a, 0, 0.25));
+      glow.push(box(0.16, 0.22, 0.16, 1.0, base + 1.15, front + 0.6, 0xffffff));
+      body.push(box(0.04, 0.2, 0.04, 1.0, base + 1.33, front + 0.6, 0x2e3540));
+      for (const side of [-1, 1]) body.push(sphere(0.3, side * 1.3, 0.3, front + 0.95, 0x4f9a43, 0.85));
+      sign = { kind: 'bnb', y: base + H + 0.2, z: front + 0.12, scale: 0.85 };
+    } else if (building.kind === 'casino') {
+      const base = 0.22, W = 2.85, D = 2.5, z0 = -0.1, front = z0 + D / 2, H = 2.6;
+      body.push(box(3.0, base, 2.85, 0, base / 2, z0, 0x2a1636));
+      body.push(box(W, H, D, 0, base + H / 2, z0, 0x5a2a6a));
+      body.push(box(W + 0.06, 0.25, D + 0.06, 0, base + H, z0, 0xe8b830));
+      body.push(box(W + 0.04, 0.35, D + 0.04, 0, base + 0.17, z0, 0xe8b830));
+      for (const x of [-1.15, -0.55, 0.55, 1.15]) {
+        body.push(cyl(0.11, 0.13, H - 0.4, x, base + (H - 0.4) / 2 + 0.3, front + 0.12, 0xf4e6c0, 10));
+        body.push(box(0.32, 0.12, 0.32, x, base + H - 0.15, front + 0.12, 0xe8b830));
+      }
+      glass.push(box(1.0, 1.5, 0.08, 0, base + 0.85, front + 0.02, 0));
+      body.push(box(1.2, 0.1, 0.9, 0, 0.12, front + 0.45, 0x8a1f2f));
+      // Marquee with chasing bulbs.
+      body.push(box(2.4, 0.5, 0.25, 0, base + 1.85, front + 0.35, 0x2a1636));
+      for (let i = 0; i < 12; i++) glow.push(box(0.08, 0.08, 0.06, -1.1 + i * 0.2, base + 2.13, front + 0.48, 0xffffff));
+      for (let i = 0; i < 12; i++) glow.push(box(0.08, 0.08, 0.06, -1.1 + i * 0.2, base + 1.6, front + 0.48, 0xffffff));
+      // Rooftop neon frame.
+      body.push(box(2.2, 0.9, 0.12, 0, base + H + 0.6, z0 + 0.3, 0x2a1636));
+      glow.push(box(2.3, 0.06, 0.14, 0, base + H + 1.08, z0 + 0.3, 0xffffff));
+      glow.push(box(2.3, 0.06, 0.14, 0, base + H + 0.12, z0 + 0.3, 0xffffff));
+      for (const side of [-1, 1]) body.push(sphere(0.3, side * 1.35, 0.3, front + 0.4, 0x3f8a3a, 0.9));
+      sign = { kind: 'casino', y: base + H + 0.6, z: z0 + 0.37, scale: 1.25 };
+    } else if (building.kind === 'house') {
       const wall = WALLS[variant % WALLS.length];
       const roof = ROOFS[(variant >> 2) % ROOFS.length];
       const door = DOORS[(variant >> 4) % DOORS.length];
@@ -300,10 +446,13 @@ export class BuildingKit {
       body.push(box(0.5, 0.36, 0.36, -1.15, 0.4, front + 0.35, 0x8a5a3a));
       for (let f = 0; f < 3; f++) body.push(sphere(0.1, -1.3 + f * 0.15, 0.65, front + 0.35, FLOWERS[f], 1, 0));
     }
-    const result = {
+    if (building.kind === 'centre') sign = { kind: 'centre', y: 2.02, z: 1.13, scale: 1 };
+    if (building.kind === 'shop') sign = { kind: 'shop', y: 2.08, z: 1.06, scale: 1 };
+    const result: BuildingGeometry = {
       body: mergeGeometries(body)!,
       glass: mergeGeometries(glass)!,
       glow: glow.length ? mergeGeometries(glow)! : null,
+      sign,
     };
     [...body, ...glass, ...glow].forEach((g) => g.dispose());
     result.body.computeVertexNormals();
@@ -312,7 +461,7 @@ export class BuildingKit {
   }
 
   build(building: Building, group: THREE.Group, heightAt: (x: number, z: number) => number): void {
-    const { body, glass } = this.geometryFor(building);
+    const { body, glass, glow, sign: facade } = this.geometryFor(building);
     const ox = building.x + 0.5, oz = building.z + 0.5;
     const y = Math.max(0, heightAt(ox, oz)) - 0.04;
     const mesh = new THREE.Mesh(body, this.bodyMaterial);
@@ -323,19 +472,25 @@ export class BuildingKit {
     const glassMesh = new THREE.Mesh(glass, this.glassMaterial);
     glassMesh.position.copy(mesh.position);
     group.add(glassMesh);
-    if (building.kind !== 'house') {
-      const kind = building.kind;
-      const sign = new THREE.Mesh(this.signGeometry, this.signs[kind]);
-      sign.position.set(ox, y + (kind === 'centre' ? 2.02 : 1.98), oz + (kind === 'centre' ? 1.13 : 1.06));
-      if (kind === 'shop') sign.position.y = y + 2.08;
+    if (glow) {
+      const bulbs = new THREE.Mesh(glow, this.glowMaterial);
+      bulbs.position.copy(mesh.position);
+      group.add(bulbs);
+    }
+    if (facade) {
+      const sign = new THREE.Mesh(this.signGeometry, this.signs[facade.kind]);
+      sign.position.set(ox, y + facade.y, oz + facade.z);
+      sign.scale.setScalar(facade.scale);
       group.add(sign);
+      const side = facade.kind === 'centre' || facade.kind === 'bnb' || facade.kind === 'hotel' ? 1 : -1;
+      const boardX = ox + side * 2.2, boardZ = building.z + 3.35;
       const board = new THREE.Group();
-      board.position.set(ox + (kind === 'centre' ? 2.2 : -2.2), heightAt(ox + (kind === 'centre' ? 2.2 : -2.2), building.z + 3.35), building.z + 3.35);
-      board.rotation.y = kind === 'centre' ? -0.35 : 0.35;
+      board.position.set(boardX, heightAt(boardX, boardZ), boardZ);
+      board.rotation.y = -side * 0.35;
       const frame = new THREE.Mesh(this.boardFrame, this.bodyMaterial);
       frame.castShadow = true;
       board.add(frame);
-      const face = new THREE.Mesh(this.boardGeometry, this.boards[kind]);
+      const face = new THREE.Mesh(this.boardGeometry, this.boards[facade.kind]);
       face.position.set(0, 1.25, 0.056);
       board.add(face);
       group.add(board);

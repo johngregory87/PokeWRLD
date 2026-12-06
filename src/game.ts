@@ -51,6 +51,9 @@ export interface SaveData {
   savedAt?: number;
   /** Game hours elapsed since the adventure began (the clock reads time % 24). */
   time?: number;
+  berries?: number;
+  /** Berry bush key → game time it was last picked. */
+  harvested?: Record<string, number>;
 }
 
 export interface Battle {
@@ -80,6 +83,16 @@ export const RAFT_PRICE = 1000;
 export const SHINY_ODDS = 4096;
 export const ROD_PRICE = 300;
 export const TRACKER_PRICE = 750;
+export const BERRY_HEAL_FRACTION = 0.1;
+export const BERRY_REGROW_HOURS = 24 * 7;
+/** Night-active lines beyond the Ghost and Dark types. */
+const NOCTURNAL_IDS = new Set([
+  41, 42, 169, 43, 44, 45, 182, 92, 93, 94, 163, 164, 167, 168, 197, 198, 200, 215, 228, 229, 302, 353, 354, 355, 356, 477,
+  401, 402, 425, 426, 429, 430, 491, 509, 510, 527, 528, 607, 608, 609, 714, 715, 734, 735, 821, 822, 823, 885, 886, 887,
+]);
+export function isNocturnal(entry: Species): boolean {
+  return entry.types.includes('ghost') || entry.types.includes('dark') || NOCTURNAL_IDS.has(entry.id);
+}
 export const FISHING_SPECIES_IDS = [129, 60, 118, 72, 194, 270] as const;
 export type BallKind = 'poke' | 'great' | 'ultra';
 export const BALLS = {
@@ -128,7 +141,7 @@ export class Game {
 
   static fresh(seed: string, starterId = randomStarter(), starterShiny = false, trainerName = 'Trainer'): Game {
     if (!(STARTER_IDS as readonly number[]).includes(starterId)) throw new Error(`Invalid starter ${starterId}`);
-    return new Game({ version: 2, rosterVersion: ROSTER_VERSION, seed, x: 1.5, z: 1.5, heading: Math.PI, money: 500, balls: 8, greatBalls: 0, ultraBalls: 0, potions: 3, stones: 0, linkCables: 0, surf: false, rod: false, tracker: false, party: [makePokemon(starterId, 5, starterShiny)], storage: [], seen: [starterId], caught: [starterId], shinySeen: starterShiny ? [starterId] : [], shinyCaught: starterShiny ? [starterId] : [], trades: [], trackedSpeciesId: null, trackedMisses: 0, trackedLocationIndex: 0 , trainerName: trainerName.trim().slice(0, 14) || 'Trainer', distance: 0, playTime: 0, createdAt: Date.now(), time: 8 });
+    return new Game({ version: 2, rosterVersion: ROSTER_VERSION, seed, x: 1.5, z: 1.5, heading: Math.PI, money: 500, balls: 8, greatBalls: 0, ultraBalls: 0, potions: 3, stones: 0, linkCables: 0, surf: false, rod: false, tracker: false, party: [makePokemon(starterId, 5, starterShiny)], storage: [], seen: [starterId], caught: [starterId], shinySeen: starterShiny ? [starterId] : [], shinyCaught: starterShiny ? [starterId] : [], trades: [], trackedSpeciesId: null, trackedMisses: 0, trackedLocationIndex: 0 , trainerName: trainerName.trim().slice(0, 14) || 'Trainer', distance: 0, playTime: 0, createdAt: Date.now(), time: 8, berries: 0, harvested: {} });
   }
 
   get lead(): Pokemon { return this.data.party.find((mon) => mon.hp > 0) ?? this.data.party[0]; }
@@ -419,7 +432,7 @@ export class Game {
     return log;
   }
 
-  beginEncounter(rx: number, rz: number, habitat: 'grass' | 'water', biome: Biome = 'grassland'): boolean {
+  beginEncounter(rx: number, rz: number, habitat: 'grass' | 'water', biome: Biome = 'grassland', night = false): boolean {
     if (this.battle) return false;
     const highestLevel = Math.max(...this.data.party.map((mon) => mon.level));
     const highestWildLevel = highestLevel + 2;
@@ -429,8 +442,16 @@ export class Game {
     const trackedHome = tracked ? this.trackedRegion(tracked) : null;
     const trackingHere = tracked !== null && trackedHome?.[0] === rx && trackedHome?.[1] === rz && speciesHabitat(tracked) === habitat && minimumWildLevel(species(tracked)) <= highestWildLevel;
     if (trackingHere && !pool.some((entry) => entry.id === tracked)) pool.push(species(tracked));
+    if (night) {
+      // A couple of nocturnal visitors join each area after dark.
+      const visitors = SPECIES.filter((entry) => isNocturnal(entry) && !entry.legendary && !entry.mythical && !entry.provisional && speciesHabitat(entry.id) === habitat && minimumWildLevel(entry) <= highestWildLevel);
+      for (let i = 0; i < 2 && visitors.length; i++) {
+        const pick = visitors[Math.abs(rx * 73 + rz * 151 + i * 37) % visitors.length];
+        if (!pool.some((entry) => entry.id === pick.id)) pool.push(pick);
+      }
+    }
     const weights = pool.map((entry) => {
-      const base = RARITY_WEIGHT[rarityOf(entry)] * (favouredBiomes[entry.types[0]]?.includes(biome) ? 1.5 : 0.8) * (regionalIds.has(entry.id) ? 1.5 : 1);
+      const base = RARITY_WEIGHT[rarityOf(entry)] * (favouredBiomes[entry.types[0]]?.includes(biome) ? 1.5 : 0.8) * (regionalIds.has(entry.id) ? 1.5 : 1) * (night && isNocturnal(entry) ? 3 : 1);
       return base * (trackingHere && entry.id === tracked ? 8 : 1);
     });
     const total = weights.reduce((sum, weight) => sum + weight, 0);
@@ -528,6 +549,47 @@ export class Game {
     const log = this.endTurn(`${monName(wild)} broke free! ${this.enemyTurn()}`);
     if (this.battle) this.battle.log = log;
     return log;
+  }
+
+  berryHeal(mon: Pokemon): number { return Math.max(1, Math.ceil(maxHp(mon) * BERRY_HEAL_FRACTION)); }
+
+  /** Eat a berry in battle: restores 10% of the lead's max HP, then the wild Pokémon acts. */
+  berry(): string {
+    if (!this.battle) return '';
+    const lead = this.lead;
+    if (!this.data.berries || lead.hp === maxHp(lead)) return 'No berry needed or available.';
+    this.data.berries--;
+    const healed = Math.min(maxHp(lead) - lead.hp, this.berryHeal(lead));
+    lead.hp += healed;
+    const log = this.endTurn(`${monName(lead)} ate a berry and recovered ${healed} HP. ${this.enemyTurn()}`);
+    if (this.battle) this.battle.log = log;
+    return log;
+  }
+
+  /** Feed a berry outside battle. Fainted Pokémon need a Centre or a rest instead. */
+  feedBerry(uid: string): string {
+    const mon = [...this.data.party, ...this.data.storage].find((entry) => entry.uid === uid);
+    if (!mon) return 'That Pokémon is not here.';
+    if (!this.data.berries) return 'You have no berries.';
+    if (mon.hp <= 0) return `${monName(mon)} has fainted — rest at a Centre or an inn.`;
+    if (mon.hp >= maxHp(mon)) return `${monName(mon)} is already at full health.`;
+    this.data.berries--;
+    const healed = Math.min(maxHp(mon) - mon.hp, this.berryHeal(mon));
+    mon.hp += healed;
+    return `${monName(mon)} ate a berry and recovered ${healed} HP.`;
+  }
+
+  /** Pick a bush if it has regrown. Returns berries gained, or 0 if still bare. */
+  harvest(key: string, now: number): number {
+    this.data.harvested ??= {};
+    const last = this.data.harvested[key];
+    if (last !== undefined && now - last < BERRY_REGROW_HOURS) return 0;
+    const count = 1 + Math.floor(Math.random() * 3);
+    this.data.harvested[key] = now;
+    this.data.berries = (this.data.berries ?? 0) + count;
+    // Forget long-regrown bushes so saves stay small.
+    for (const [bush, time] of Object.entries(this.data.harvested)) if (now - time >= BERRY_REGROW_HOURS) delete this.data.harvested[bush];
+    return count;
   }
 
   potion(): string {

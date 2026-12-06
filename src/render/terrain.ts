@@ -65,7 +65,8 @@ function tileColour(info: TileInfo, out: THREE.Color, x: number, z: number): THR
     return out;
   }
   if (tile.kind === 'road') return out.setHex(0xd2b07c);
-  if (tile.kind === 'plaza' || info.path) return out.setHex(0xdcd0b6);
+  if (tile.kind === 'plaza' || info.path) return out.setHex(tile.settlement?.kind === 'city' ? 0xb9b6b0 : 0xdcd0b6);
+  if (tile.settlement?.kind === 'city' && tile.kind === 'ground') return out.setHex(0xd6d2ca);
   out.setHex(GROUND_COLOURS[tile.biome]);
   if (tile.kind === 'grass') out.multiplyScalar(0.72).lerp(mixColour.setHex(TALL_GRASS_COLOURS[tile.biome]), 0.35);
   if (tile.settlement && tile.kind === 'ground' && tile.biome !== 'desert' && tile.biome !== 'tundra') out.lerp(mixColour.setHex(0x9fd46c), 0.4);
@@ -146,7 +147,7 @@ export function buildTerrain(world: World, cx: number, cz: number): ChunkTerrain
       flat += t.settlement || t.kind === 'road' ? 1 : 0;
       tileColour(tileInfo, scratch, tx, tz);
       sum.r += scratch.r; sum.g += scratch.g; sum.b += scratch.b;
-      if (t.kind === 'road') dirt++; else if (t.kind === 'plaza' || tileInfo.path) cobble++; else natural++;
+      if (t.kind === 'road') dirt++; else if (t.kind === 'plaza' || tileInfo.path || (t.settlement?.kind === 'city' && t.kind === 'ground')) cobble++; else natural++;
       n++;
     }
     base /= n; relief /= n; flat /= n;

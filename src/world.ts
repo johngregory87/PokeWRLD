@@ -4,14 +4,14 @@ const BIOME_SIZE = 480;
 
 export type TileKind = 'water' | 'grass' | 'ground' | 'road' | 'bridge' | 'plaza';
 export type Biome = 'grassland' | 'meadow' | 'forest' | 'jungle' | 'mountain' | 'desert' | 'swamp' | 'tundra' | 'savanna' | 'river' | 'coast' | 'ocean';
-export type BuildingKind = 'centre' | 'shop' | 'house';
+export type BuildingKind = 'centre' | 'shop' | 'house' | 'inn' | 'casino';
 /** Scenery placed by the world generator. Obstacles block walking; the rest are decoration. */
 export type Feature = 'boulder' | 'log' | 'stump' | 'berry' | 'haybale' | 'menhir' | 'bench' | 'well' | 'signpost' | 'falls';
 const OBSTACLES: ReadonlySet<Feature> = new Set(['boulder', 'log', 'haybale', 'menhir', 'bench', 'well']);
 const FEATURE_TABLE: Partial<Record<Biome, Array<[Feature, number]>>> = {
-  grassland: [['boulder', 0.006], ['log', 0.004], ['stump', 0.006], ['berry', 0.012], ['menhir', 0.0015]],
-  meadow: [['berry', 0.015], ['haybale', 0.008], ['stump', 0.004], ['menhir', 0.002]],
-  forest: [['log', 0.02], ['stump', 0.025], ['boulder', 0.006], ['berry', 0.008]],
+  grassland: [['boulder', 0.006], ['log', 0.004], ['stump', 0.006], ['berry', 0.004], ['menhir', 0.0015]],
+  meadow: [['berry', 0.005], ['haybale', 0.008], ['stump', 0.004], ['menhir', 0.002]],
+  forest: [['log', 0.02], ['stump', 0.025], ['boulder', 0.006], ['berry', 0.003]],
   jungle: [['log', 0.025], ['boulder', 0.008], ['stump', 0.01]],
   mountain: [['boulder', 0.05], ['menhir', 0.004]],
   desert: [['boulder', 0.02]],
@@ -35,6 +35,8 @@ export interface Building {
   kind: BuildingKind;
   width: number;
   depth: number;
+  /** Built in a city (hotel, towers) rather than a town (B&B, cottages). */
+  city?: boolean;
 }
 
 export interface TraderSite { x: number; z: number; index: number; extent: number; key: string }
@@ -206,10 +208,13 @@ export class World {
       for (const dz of coordinates) {
         if (Math.hypot(dx, dz) > settlement.radius - 1) continue;
         if (Math.abs(dx) < 4 || Math.abs(dz) < 4) continue;
-        const kind: BuildingKind = dz === -serviceOffset && dx === -serviceOffset ? 'centre' : dz === -serviceOffset && dx === serviceOffset ? 'shop' : 'house';
+        const kind: BuildingKind = dz === -serviceOffset && dx === -serviceOffset ? 'centre'
+          : dz === -serviceOffset && dx === serviceOffset ? 'shop'
+          : dz === serviceOffset && dx === -serviceOffset ? 'inn'
+          : settlement.kind === 'city' && dz === serviceOffset && dx === serviceOffset ? 'casino' : 'house';
         const roll = this.hash(settlement.x + dx, settlement.z + dz, 91);
         if (kind === 'house' && roll < (settlement.kind === 'city' ? 0.12 : 0.32)) continue;
-        buildings.push({ x: settlement.x + dx, z: settlement.z + dz, kind, width: 3, depth: 3 });
+        buildings.push({ x: settlement.x + dx, z: settlement.z + dz, kind, width: 3, depth: 3, city: settlement.kind === 'city' });
       }
     }
     this.buildingCache.set(key, buildings);

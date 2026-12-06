@@ -264,13 +264,13 @@ export function stumpGeometry(): THREE.BufferGeometry {
   ]);
 }
 
-export function berryBushGeometry(): THREE.BufferGeometry {
+export function berryBushGeometry(withBerries = true): THREE.BufferGeometry {
   const parts = [
     paint(at(blob(0.48, 1, 31, 0.2), 0, 0.38, 0, 0, 0, 0, 1.1, 0.8, 1), { colour: 0x3f8a3a, top: 0x6ab84f, y0: 0.1, y1: 0.8, jitter: 0.1, seed: 31 }),
     paint(at(blob(0.32, 1, 32, 0.2), 0.38, 0.3, 0.15), { colour: 0x3f8a3a, top: 0x6ab84f, y0: 0.05, y1: 0.6, jitter: 0.1, seed: 32 }),
   ];
   const random = rng(33);
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < (withBerries ? 12 : 0); i++) {
     const a = random() * Math.PI * 2, r = 0.35 + random() * 0.2;
     parts.push(paint(at(new THREE.IcosahedronGeometry(0.06, 0), Math.cos(a) * r, 0.25 + random() * 0.45, Math.sin(a) * r), { colour: i % 3 ? 0x3e5fd8 : 0xe0303f, jitter: 0 }));
   }
@@ -339,4 +339,14 @@ export function cliffGeometry(seed: number): THREE.BufferGeometry {
   parts.push(paint(at(blob(0.9, 1, seed + 20, 0.3), 0, 2.45, -0.75, 0, 0, 0, 2.2, 0.35, 1), { colour: 0x5f8f3f, top: 0x86b856, y0: 2.3, y1: 2.7, jitter: 0.1, seed: seed + 20 }));
   parts.push(paint(at(new THREE.BoxGeometry(0.75, 0.12, 1.0), 0, 2.38, -0.55), { colour: 0x6fc4d8, jitter: 0 }));
   return merge(parts);
+}
+
+/** A street tree in a square stone planter (city pavements). */
+export function planterGeometry(): THREE.BufferGeometry {
+  return merge([
+    paint(at(new THREE.BoxGeometry(0.95, 0.45, 0.95), 0, 0.22, 0), { colour: 0x9a9890, top: 0xc2bfb6, y0: 0, y1: 0.45, jitter: 0.04 }),
+    paint(at(new THREE.BoxGeometry(0.8, 0.05, 0.8), 0, 0.45, 0), { colour: 0x5a4030 }),
+    paint(at(new THREE.CylinderGeometry(0.07, 0.1, 1.3, 6), 0, 1.05, 0), { colour: 0x6e4a2e }),
+    paint(at(blob(0.6, 1, 61, 0.2), 0, 1.9, 0, 0, 0, 0, 1, 0.9, 1), { colour: 0x3f8a3a, top: 0x7cc455, y0: 1.4, y1: 2.4, jitter: 0.08, seed: 61 }),
+  ]);
 }

@@ -152,6 +152,8 @@ button:disabled { cursor: not-allowed; }
 #dialog.sheet-dex { --theme: #d23d3d; }
 #dialog.sheet-centre { --theme: #e2463f; }
 #dialog.sheet-shop { --theme: #2f6fcf; }
+#dialog.sheet-inn { --theme: #5f7f3a; }
+#dialog.sheet-casino { --theme: #8a2fb0; }
 #dialog.sheet-settings { --theme: #5d5866; }
 #dialog.sheet-trader { --theme: #d08a3a; }
 #dialog.sheet-house { --theme: #6f8f45; }
@@ -549,14 +551,16 @@ body.reduced-motion *, body.reduced-motion *::before, body.reduced-motion *::aft
 body.pre-game #hud, body.pre-game #party-strip, body.pre-game #wallet, body.pre-game #menu, body.pre-game #compass, body.pre-game #controls-hint, body.pre-game #clock { visibility: hidden; }
 
 /* Clock & weather */
-#clock { position: fixed; z-index: 3; top: 172px; right: 16px; display: flex; align-items: center; gap: 6px; padding: 5px 11px 5px 7px; background: var(--paper); border: 2.5px solid var(--ink); border-radius: 999px; box-shadow: 0 3px 0 var(--ink); font-weight: 800; font-size: 13px; pointer-events: none; transition: background .6s, color .6s; }
+#clock { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; margin-left: 4px; padding: 4px 0 4px 14px; border-left: 2px dashed var(--line); font-weight: 800; font-size: 12px; line-height: 1.1; min-width: 62px; transition: color .6s; }
 #clock .icon { width: 20px; height: 20px; color: #e0a020; }
-#clock strong { font-weight: 900; font-variant-numeric: tabular-nums; }
-#clock span { color: var(--ink-soft); }
-#clock.night { background: #26304f; color: #fff; }
-#clock.night .icon { color: #ffe08a; }
-#clock.night span { color: #c9d0ea; }
-@media (max-width: 700px), (pointer: coarse) { #clock { top: 70px; right: 10px; font-size: 12px; } #clock span { display: none; } }
+#clock strong { font-weight: 900; font-size: 15px; font-variant-numeric: tabular-nums; }
+#clock span { color: var(--ink-soft); white-space: nowrap; }
+.place-card { transition: background .6s, color .6s; }
+.place-card.night { background: #26304f; color: #fff; }
+.place-card.night #place-sub, .place-card.night #clock span { color: #c9d0ea; }
+.place-card.night #clock .icon { color: #ffe08a; }
+.place-card.night #clock { border-left-color: #4a5680; }
+@media (max-width: 700px), (pointer: coarse) { #clock { min-width: 48px; padding-left: 9px; font-size: 11px; } #clock strong { font-size: 13px; } #clock .icon { width: 16px; height: 16px; } }
 
 /* Battle time of day & weather */
 .battle::after { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; transition: opacity .6s; }
@@ -569,3 +573,36 @@ body.pre-game #hud, body.pre-game #party-strip, body.pre-game #wallet, body.pre-
 .battle.wx-cloudy::before, .battle.wx-rain::before, .battle.wx-storm::before { background: linear-gradient(180deg, rgba(90, 100, 115, .35), transparent 50%); }
 @keyframes rain-fall { to { background-position: -30px 140px; } }
 @keyframes snow-fall { to { background-position: 30px 600px, -20px 370px; } }
+
+/* ───────── Inn & casino ───────── */
+body.sleeping::after { content: ''; position: fixed; inset: 0; z-index: 50; background: #0d1226; pointer-events: none; animation: sleep-fade 1.8s ease-in-out forwards; }
+@keyframes sleep-fade { 0% { opacity: 0; } 35%, 60% { opacity: 1; } 100% { opacity: 0; } }
+.casino-tabs { margin-bottom: 14px; width: max-content; }
+.slot-machine { position: relative; padding: 18px; border-radius: 22px; background: linear-gradient(#5a1f78, #2e0f40); border: 3px solid var(--ink); box-shadow: inset 0 0 0 4px #e8b830, 0 4px 0 var(--ink); }
+.slot-machine .reels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.reel { display: grid; place-items: center; aspect-ratio: 1 / 1.1; max-height: 120px; border-radius: 14px; background: linear-gradient(#fff, #f2ead8 50%, #fff); border: 3px solid var(--ink); box-shadow: inset 0 6px 10px rgba(0,0,0,.18), inset 0 -6px 10px rgba(0,0,0,.18); }
+.reel .slot-glyph { width: 62%; height: 62%; }
+.reel.spinning .slot-glyph { filter: blur(1.5px); transform: translateY(4px); }
+.slot-message { margin-top: 12px; text-align: center; font-weight: 900; font-size: 16px; color: #ffe08a; min-height: 1.3em; }
+.slot-machine.win { animation: slot-win .5s ease-in-out 3; }
+@keyframes slot-win { 50% { box-shadow: inset 0 0 0 4px #fff6a0, 0 4px 0 var(--ink), 0 0 30px #ffd94a; } }
+.bet-row { display: flex; align-items: center; gap: 8px; margin: 14px 0 6px; flex-wrap: wrap; font-weight: 800; }
+.bet-row button[aria-pressed="true"] { background: var(--theme); color: #fff; border-color: var(--ink); }
+.paytable { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: 13px; color: var(--ink-soft); }
+.paytable span { display: inline-flex; align-items: center; gap: 1px; }
+.paytable .slot-glyph { width: 18px; height: 18px; }
+.paytable b { margin-left: 5px; color: var(--ink); }
+.bj-table { padding: 16px 18px; border-radius: 22px; background: radial-gradient(ellipse at 50% 40%, #2f8a4f, #17552f); border: 3px solid var(--ink); box-shadow: inset 0 0 0 4px #8a5a2a, 0 4px 0 var(--ink); color: #fff; }
+.bj-row { display: flex; align-items: center; gap: 14px; min-height: 92px; }
+.bj-row > span { width: 110px; font-weight: 900; }
+.bj-table .slot-message { text-align: left; }
+.bj-table .slot-message.win, .bj-table .slot-message.blackjack { color: #fff6a0; }
+.bj-table .slot-message.lose { color: #ffb0a8; }
+.cards { display: flex; gap: 6px; }
+.card { width: 54px; height: 78px; border-radius: 8px; background: #fff; color: #26222c; border: 2px solid var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; box-shadow: 0 3px 0 rgba(0,0,0,.35); animation: deal .25s ease-out; }
+.card b { font-size: 20px; line-height: 1; }
+.card span { font-size: 22px; }
+.card.red { color: #d2283a; }
+.card.back { background: repeating-linear-gradient(45deg, #c8303f 0 6px, #e8505f 6px 12px); border-color: #fff; outline: 2px solid var(--ink); }
+@keyframes deal { from { transform: translateY(-14px) rotate(-4deg); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .card, .slot-machine.win { animation: none; } }

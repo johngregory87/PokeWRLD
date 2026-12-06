@@ -1,5 +1,5 @@
 import './style.css';
-import { BALLS, Game, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData } from './game';
+import { BALLS, BERRY_REGROW_HOURS, Game, isNocturnal, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData } from './game';
 import { dexNumber, displayName, encounterPool, habitat as speciesHabitat, minimumWildLevel, rarityOf, ROSTER_VERSION, SPECIES, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { World, type Biome, type Building, type TraderSite } from './world';
 import { WorldView, type GraphicsQuality } from './view';
@@ -8,6 +8,7 @@ import { bar, battleBackdrop, battleScene, biomeIcon, icon, sheet, statusChip, t
 import { hasSpriteCode, loadSpriteCode, portrait } from './portrait';
 import { GameAudio, type MusicScene } from './audio';
 import { itemArt, type ItemKind } from './items';
+import { BLACKJACK_BETS, dealHand, handValue, hit, SLOT_BETS, SLOT_SYMBOLS, slotPayout, spinReels, stand, type BlackjackHand, type Card, type SlotSymbol } from './casino';
 import { steer } from './controls';
 
 const SAVE_KEY = 'pokewrld.game.v2';
@@ -25,7 +26,18 @@ const overlayElement = document.querySelector<HTMLDivElement>('#overlay')!;
 const dialogElement = document.querySelector<HTMLDivElement>('#dialog')!;
 const keys = new Set<string>();
 
-type Panel = 'starter' | 'party' | 'bag' | 'dex' | 'centre' | 'pc' | 'shop' | 'house' | 'trader' | 'settings' | null;
+type Panel = 'starter' | 'party' | 'bag' | 'dex' | 'centre' | 'pc' | 'shop' | 'house' | 'inn' | 'casino' | 'trader' | 'settings' | null;
+let casinoTab: 'slots' | 'blackjack' = 'slots';
+let slotBet = SLOT_BETS[0];
+let blackjackBet = BLACKJACK_BETS[0];
+let reels: SlotSymbol[] = ['seven', 'ball', 'seven'];
+let slotMessage = 'Pick a bet and pull the lever!';
+let slotWin = false;
+let blackjack: BlackjackHand | null = null;
+/** Night for gameplay purposes (torch, nocturnal Pokémon). */
+const isNight = () => { const h = (game.data.time ?? 9) % 24; return h < 6 || h >= 20; };
+const inSettlementCity = () => !!(activeBuilding?.city);
+const innPrice = () => (inSettlementCity() ? 300 : 120);
 interface StarterOffer { seed: string; speciesId: number | null; generation: number; shiny: boolean; replaceGame: boolean; name: string; step: 'name' | 'starter'; slot: number }
 const SLOT_COUNT = 3;
 const LAST_SLOT_KEY = 'pokewrld.lastSlot';
@@ -157,6 +169,7 @@ if (!loadedGame) {
 }
 let world = new World(game.data.seed);
 let view = new WorldView(gameElement, world, loadSettings().quality);
+view.isBushBare = (x, z) => bushBare(x, z);
 view.setFacing(game.data.heading, true);
 function restoreInterior(): void {
   const inside = game.data.inside;
@@ -204,6 +217,7 @@ function startSession(data: SaveData): void {
   game = new Game(data);
   world = new World(data.seed);
   view = new WorldView(gameElement, world, settings.quality);
+  view.isBushBare = (x, z) => bushBare(x, z);
   applySettings();
   view.setFacing(game.data.heading, true);
   restoreInterior();
@@ -338,7 +352,7 @@ function allyCard(lead: Pokemon, fromHp?: number): string {
 function battleTabBody(lead: Pokemon): string {
   if (battleTab === 'bag') {
     const balls = (Object.keys(BALLS) as BallKind[]).map((kind) => `<button class="tile-button" data-action="ball" data-kind="${kind}" ${game.data[BALLS[kind].inventory] <= 0 ? 'disabled' : ''}>${itemArt(kind)}<span>${BALLS[kind].name}<small>× ${game.data[BALLS[kind].inventory]}</small></span></button>`).join('');
-    return `<div class="bag-grid">${balls}<button class="tile-button" data-action="potion" ${game.data.potions <= 0 || lead.hp >= maxHp(lead) ? 'disabled' : ''}>${itemArt('potion')}<span>Potion<small>× ${game.data.potions} · +20 HP</small></span></button></div>`;
+    return `<div class="bag-grid">${balls}<button class="tile-button" data-action="potion" ${game.data.potions <= 0 || lead.hp >= maxHp(lead) ? 'disabled' : ''}>${itemArt('potion')}<span>Potion<small>× ${game.data.potions} · +20 HP</small></span></button><button class="tile-button" data-action="berry" ${!game.data.berries || lead.hp >= maxHp(lead) ? 'disabled' : ''}>${itemArt('berry')}<span>Berry<small>× ${game.data.berries ?? 0} · +${game.berryHeal(lead)} HP</small></span></button></div>`;
   }
   if (battleTab === 'party') {
     return `<div class="switch-grid">${game.data.party.map((mon, i) => `<button class="party-switch${mon === lead ? ' current' : ''}" data-action="switch" data-index="${i}" ${mon.hp <= 0 || mon === lead ? 'disabled' : ''}>${portrait(mon.speciesId, 'mini', mon.shiny)}<span>${displayName(species(mon.speciesId).name)} <small>Lv ${mon.level}</small>${bar(mon.hp, maxHp(mon))}</span></button>`).join('')}</div>`;
@@ -543,7 +557,7 @@ function bagChips(): string {
   return `<div class="bag-row">
     <span class="bag-chip">${icon('coin')}₽${game.data.money.toLocaleString()}</span>
     ${chip('poke', 'Poké', game.data.balls)}${chip('great', 'Great', game.data.greatBalls)}${chip('ultra', 'Ultra', game.data.ultraBalls)}
-    ${chip('potion', 'Potion', game.data.potions)}${chip('stone', 'Evo item', game.data.stones)}${chip('cable', 'Link Cable', game.data.linkCables)}
+    ${chip('potion', 'Potion', game.data.potions)}${chip('berry', 'Berry', game.data.berries ?? 0)}${chip('stone', 'Evo item', game.data.stones)}${chip('cable', 'Link Cable', game.data.linkCables)}
     ${chip('rod', 'Rod', game.data.rod)}${chip('tracker', 'Tracker', game.data.tracker)}${chip('raft', 'Raft', game.data.surf)}
   </div>`;
 }
@@ -581,7 +595,7 @@ function renderDexList(): void {
       <div class="types">${selected.types.map(typeChip).join('')}<span class="rarity rarity-${rarityOf(selected).replace(' ', '.')}">${rarityOf(selected)}</span></div>
       <div class="hint-text">${caught ? 'Caught' : seen ? 'Seen in the wild' : 'Not yet seen'}${selectedShiny ? ' · ✦ Shiny caught' : game.data.shinySeen.includes(selected.id) ? ' · ✦ Shiny seen' : ''}</div>
       <div class="stat-rows">${selected.stats.map((value, i) => `<div class="stat-row"><span>${STAT_LABELS[i]}</span><b>${value}</b><div class="stat-track"><span style="width:${Math.min(100, value / 1.6)}%;--stat:${STAT_COLOURS[i]}"></span></div></div>`).join('')}</div>
-      <div class="dex-note">${tracked ? game.locationHint(selected.id) : game.data.tracker ? 'Track this Pokémon to find where it lives.' : 'Buy a Tracker at a Poké Mart to locate Pokémon.'}${minimumWildLevel(selected) > 1 ? `<br>Wild from Lv ${minimumWildLevel(selected)} · appears once your party reaches Lv ${Math.max(1, minimumWildLevel(selected) - 2)}` : ''}</div>
+      <div class="dex-note">${tracked ? game.locationHint(selected.id) : game.data.tracker ? 'Track this Pokémon to find where it lives.' : 'Buy a Tracker at a Poké Mart to locate Pokémon.'}${isNocturnal(selected) ? '<br>☾ More common at night' : ''}${minimumWildLevel(selected) > 1 ? `<br>Wild from Lv ${minimumWildLevel(selected)} · appears once your party reaches Lv ${Math.max(1, minimumWildLevel(selected) - 2)}` : ''}</div>
       <button class="${tracked ? '' : 'btn-primary'} btn-wide" data-action="track" data-species="${selected.id}" ${game.data.tracker ? '' : 'disabled'}>${icon('target')}${tracked ? 'Stop tracking' : 'Track'}</button>`;
   }
   list.innerHTML = visible.map((entry) => {
@@ -681,6 +695,82 @@ function toggle(action: string, label: string, detail: string, on: boolean): str
   return `<div class="setting"><span>${label}<small>${detail}</small></span><button class="switch" role="switch" aria-checked="${on}" aria-label="${label}" data-action="${action}"></button></div>`;
 }
 
+function clockText(hour: number): string {
+  return `${String(Math.floor(hour)).padStart(2, '0')}:${String(Math.floor((hour % 1) * 6) * 10).padStart(2, '0')}`;
+}
+
+const SLOT_ART: Record<SlotSymbol, string> = {
+  cherry: '<circle cx="15" cy="30" r="8" fill="#e0303f"/><circle cx="29" cy="31" r="8" fill="#c8202f"/><path d="M15 22c3-9 8-13 14-15M29 23c-1-7 0-12 0-16" stroke="#3f7a2a" stroke-width="2.5" fill="none"/>',
+  lemon: '<ellipse cx="22" cy="24" rx="14" ry="10" fill="#f2d33a" stroke="#c9a21a" stroke-width="2"/><circle cx="17" cy="21" r="3" fill="#fff" opacity=".5"/>',
+  bell: '<path d="M22 8c-7 0-10 6-10 13v6l-3 4h26l-3-4v-6c0-7-3-13-10-13z" fill="#f2b33a" stroke="#a8731a" stroke-width="2"/><circle cx="22" cy="34" r="3" fill="#a8731a"/>',
+  star: '<path d="M22 5l5 11 12 1-9 8 3 12-11-6-11 6 3-12-9-8 12-1z" fill="#ffcf3a" stroke="#c98a1a" stroke-width="2" stroke-linejoin="round"/>',
+  seven: '<path d="M10 9h24l-12 28" fill="none" stroke="#e2463f" stroke-width="7" stroke-linejoin="round"/><path d="M10 9h24l-12 28" fill="none" stroke="#fff" stroke-width="2" opacity=".5"/>',
+  ball: '<circle cx="22" cy="22" r="15" fill="#fff" stroke="#26222c" stroke-width="2.5"/><path d="M7 22a15 15 0 0 1 30 0z" fill="#e2463f" stroke="#26222c" stroke-width="2.5"/><circle cx="22" cy="22" r="4.5" fill="#fff" stroke="#26222c" stroke-width="2.5"/>',
+};
+const slotGlyph = (symbol: SlotSymbol) => `<svg class="slot-glyph" viewBox="0 0 44 44" aria-label="${symbol}">${SLOT_ART[symbol]}</svg>`;
+const SUITS = ['♠', '♥', '♦', '♣'];
+const RANKS = ['', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+const cardMarkup = (card: Card, hidden: boolean) => hidden ? '<div class="card back"></div>' : `<div class="card${card.suit === 1 || card.suit === 2 ? ' red' : ''}"><b>${RANKS[card.rank]}</b><span>${SUITS[card.suit]}</span></div>`;
+
+function settleBlackjack(): void {
+  if (!blackjack?.done || (blackjack as BlackjackHand & { paid?: boolean }).paid) return;
+  (blackjack as BlackjackHand & { paid?: boolean }).paid = true;
+  game.data.money += blackjack.payout;
+  if (blackjack.outcome === 'win' || blackjack.outcome === 'blackjack') audio.play('buy');
+}
+
+let spinning = false;
+async function spinSlots(): Promise<void> {
+  if (spinning || game.data.money < slotBet) return;
+  spinning = true;
+  game.data.money -= slotBet;
+  const result = spinReels();
+  slotWin = false;
+  slotMessage = 'Spinning…';
+  renderPanel();
+  const symbols = SLOT_SYMBOLS.map((s) => s.id);
+  const reelEls = () => Array.from(dialogElement.querySelectorAll<HTMLDivElement>('.reel'));
+  const reduced = settings.reducedMotion;
+  for (let i = 0; i < 3; i++) {
+    const stopAt = performance.now() + (reduced ? 120 : 500 + i * 380);
+    while (performance.now() < stopAt) {
+      const el = reelEls()[i];
+      if (el) { el.innerHTML = slotGlyph(symbols[Math.floor(Math.random() * symbols.length)]); el.classList.add('spinning'); }
+      audio.play('step');
+      await new Promise((r) => setTimeout(r, 70));
+    }
+    reels[i] = result[i];
+    const el = reelEls()[i];
+    if (el) { el.innerHTML = slotGlyph(result[i]); el.classList.remove('spinning'); }
+    audio.play('menu');
+  }
+  const { win, label } = slotPayout(result, slotBet);
+  game.data.money += win;
+  slotWin = win > 0;
+  slotMessage = win ? `${label} You win ₽${win}!` : label;
+  if (win) audio.play(win >= slotBet * 10 ? 'catch' : 'buy');
+  spinning = false;
+  if (panel === 'casino') renderPanel();
+  save();
+}
+
+function sleepAtInn(): void {
+  const price = innPrice();
+  if (game.data.money < price) { showMessage('You need a little more money for a room.'); return; }
+  game.data.money -= price;
+  const time = game.data.time ?? 9;
+  const hour = time % 24;
+  game.data.time = time - hour + (hour < 7 ? 7 : 31);
+  game.heal();
+  audio.play('heal');
+  panel = null;
+  renderPanel();
+  document.body.classList.add('sleeping');
+  setTimeout(() => document.body.classList.remove('sleeping'), 1800);
+  showMessage('You slept soundly. Good morning! Your party is fully rested.');
+  save(true);
+}
+
 function renderPanel(): void {
   if (game.battle) { renderBattle(); return; }
   overlayElement.classList.remove('battle-mode', 'battle-wipe');
@@ -715,7 +805,7 @@ function renderPanel(): void {
   } else if (panel === 'party') {
     const lead = game.lead;
     dialogElement.innerHTML = sheet({ theme: 'party', icon: 'party', title: 'Your party', subtitle: `${game.data.party.length} of 6 · ${game.data.storage.length} in storage`,
-      body: `${bagChips()}<div class="mon-grid">${game.data.party.map((mon) => monCard(mon, evolutionButtons(mon, true), { moves: true, lead: mon === lead })).join('')}</div>
+      body: `${bagChips()}<div class="mon-grid">${game.data.party.map((mon) => monCard(mon, `${evolutionButtons(mon, true)}${game.data.berries && mon.hp > 0 && mon.hp < maxHp(mon) ? `<button class="btn-small" data-action="feed-berry" data-uid="${mon.uid}">${icon('berry')}Berry +${game.berryHeal(mon)}</button>` : ''}`, { moves: true, lead: mon === lead })).join('')}</div>
         <p class="muted">Win battles to earn XP. Evolve here when ready, or visit a Pokémon Centre PC to change your team.</p>` });
   } else if (panel === 'dex') {
     const caughtCount = game.data.caught.length;
@@ -768,6 +858,7 @@ function renderPanel(): void {
       ['great', 'Great Ball', game.data.greatBalls, '1.5× catch rate'],
       ['ultra', 'Ultra Ball', game.data.ultraBalls, '2× catch rate'],
       ['potion', 'Potion', game.data.potions, 'Restores 20 HP in battle'],
+      ['berry', 'Berry', game.data.berries ?? 0, 'Restores 10% HP · feed from the Party screen'],
       ['stone', 'Evolution Item', game.data.stones, 'Evolves item-triggered Pokémon'],
       ['cable', 'Link Cable', game.data.linkCables, 'Evolves trade-triggered Pokémon'],
     ];
@@ -815,6 +906,40 @@ function renderPanel(): void {
     ];
     const line = lines[Math.abs(activeBuilding.x * 7 + activeBuilding.z * 13) % lines.length];
     dialogElement.innerHTML = sheet({ theme: 'house', icon: 'home', title: 'Resident', subtitle: world.settlementNear(activeBuilding.x, activeBuilding.z)?.name ?? 'Local', body: `<div class="speech">${line}</div>` });
+  } else if (panel === 'inn' && activeBuilding) {
+    const hotel = !!activeBuilding.city, price = innPrice();
+    const hurt = game.data.party.some((mon) => mon.hp < maxHp(mon) || mon.status);
+    const hour = (game.data.time ?? 9) % 24;
+    dialogElement.innerHTML = sheet({ theme: 'inn', icon: 'bed', title: hotel ? 'Grand Hotel' : 'Bed & Breakfast', subtitle: `${world.settlementNear(activeBuilding.x, activeBuilding.z)?.name ?? ''} · Reception`,
+      body: `<div class="speech">${hotel ? 'Good evening and welcome to the Grand Hotel.' : 'Come in, come in! Kettle\'s on.'} A room for the night is ₽${price}. You'll wake at 7 o'clock${hurt ? ' and your Pokémon will be fully rested' : ''}.</div>
+        <div class="party-heal-preview">${game.data.party.map((mon) => `<div class="mini-mon${mon.hp <= 0 ? ' fainted' : ''}">${portrait(mon.speciesId, 'mini', mon.shiny)}<small>Lv ${mon.level}</small>${health(mon)}</div>`).join('')}</div>
+        <div class="heal-row"><button class="btn-primary" data-action="sleep" ${game.data.money < price ? 'disabled' : ''}>${icon('bed')}Sleep until morning · ₽${price}</button></div>
+        <p class="muted">It's ${clockText(hour)} now. ${game.data.money < price ? 'You need a little more money for a room.' : 'Your room also has a laptop with access to your PC storage.'}</p>`,
+      footer: `<span class="money-banner" style="margin-right:auto">${icon('coin')}₽${game.data.money.toLocaleString()}</span><button data-action="open-laptop">${icon('pc')}Use the room laptop</button>` });
+  } else if (panel === 'casino') {
+    const tabs = `<div class="segmented casino-tabs"><button data-action="casino-tab" data-value="slots" aria-pressed="${casinoTab === 'slots'}">Slots</button><button data-action="casino-tab" data-value="blackjack" aria-pressed="${casinoTab === 'blackjack'}">Blackjack</button></div>`;
+    let body = '';
+    let footer = '';
+    if (casinoTab === 'slots') {
+      body = `<div class="slot-machine${slotWin ? ' win' : ''}"><div class="reels">${reels.map((symbol, i) => `<div class="reel" data-reel="${i}">${slotGlyph(symbol)}</div>`).join('')}</div><div class="slot-message">${slotMessage}</div></div>
+        <div class="bet-row"><span>Bet</span>${SLOT_BETS.map((bet) => `<button class="btn-small" data-action="slot-bet" data-value="${bet}" aria-pressed="${bet === slotBet}">₽${bet}</button>`).join('')}</div>
+        <div class="paytable">${SLOT_SYMBOLS.slice().reverse().map((s) => `<span>${slotGlyph(s.id)}${slotGlyph(s.id)}${slotGlyph(s.id)}<b>×${s.pays}</b></span>`).join('')}<span><em>Any two</em><b>×1.5</b></span></div>`;
+      footer = `<button class="btn-primary" data-action="spin" ${game.data.money < slotBet ? 'disabled' : ''}>Spin · ₽${slotBet}</button>`;
+    } else {
+      const hand = blackjack;
+      const hideHole = hand && !hand.done;
+      body = `<div class="bj-table">
+          <div class="bj-row"><span>Dealer${hand ? ` · ${hideHole ? '?' : handValue(hand.dealer)}` : ''}</span><div class="cards">${hand ? hand.dealer.map((card, i) => cardMarkup(card, !!hideHole && i === 1)).join('') : '<div class="card back"></div><div class="card back"></div>'}</div></div>
+          <div class="bj-row"><span>${game.data.trainerName ?? 'You'}${hand ? ` · ${handValue(hand.player)}` : ''}</span><div class="cards">${hand ? hand.player.map((card) => cardMarkup(card, false)).join('') : ''}</div></div>
+          <div class="slot-message ${hand?.outcome ?? ''}">${hand ? hand.message : 'Dealer stands on 17. Blackjack pays 3 to 2.'}</div>
+        </div>
+        ${!hand || hand.done ? `<div class="bet-row"><span>Bet</span>${BLACKJACK_BETS.map((bet) => `<button class="btn-small" data-action="bj-bet" data-value="${bet}" aria-pressed="${bet === blackjackBet}">₽${bet}</button>`).join('')}</div>` : ''}`;
+      footer = !hand || hand.done
+        ? `<button class="btn-primary" data-action="bj-deal" ${game.data.money < blackjackBet ? 'disabled' : ''}>Deal · ₽${blackjackBet}</button>`
+        : `<button data-action="bj-hit">Hit</button><button class="btn-primary" data-action="bj-stand">Stand</button>`;
+    }
+    dialogElement.innerHTML = sheet({ theme: 'casino', icon: 'dice', title: 'Lucky Casino', subtitle: 'Play responsibly · ₽ only', body: tabs + body,
+      footer: `<span class="money-banner" style="margin-right:auto">${icon('coin')}₽${game.data.money.toLocaleString()}</span>${footer}` });
   } else if (panel === 'trader' && activeTrader) {
     const trade = tradeOffer(activeTrader);
     const traded = game.data.trades.includes(trade.key);
@@ -853,10 +978,11 @@ function interact(): void {
     if (building && interaction) {
       activeBuilding = building;
       activeTrader = null;
-      panel = interaction === 'nurse' ? 'centre' : interaction;
+      if (interaction === 'slots' || interaction === 'blackjack') { casinoTab = interaction; panel = 'casino'; }
+      else panel = interaction === 'nurse' ? 'centre' : interaction;
       audio.play('menu');
       renderPanel();
-    } else showMessage(building?.kind === 'centre' ? 'Walk up to the nurse or the PC.' : building?.kind === 'shop' ? 'Walk up to the shopkeeper at the counter.' : 'Walk up to the resident to talk.');
+    } else showMessage(building?.kind === 'centre' ? 'Walk up to the nurse or the PC.' : building?.kind === 'shop' ? 'Walk up to the shopkeeper at the counter.' : building?.kind === 'inn' ? 'Walk up to the reception desk, or use the laptop by the window.' : building?.kind === 'casino' ? 'Walk up to a slot machine or the blackjack table.' : 'Walk up to the resident to talk.');
     return;
   }
   const trader = view.nearbyTrader(game.data.x, game.data.z);
@@ -868,8 +994,41 @@ function interact(): void {
     renderPanel();
     return;
   }
+  const bush = nearbyBush();
+  if (bush) { pickBush(bush.x, bush.z); return; }
   const building = nearbyBuilding();
   showMessage(building ? 'Go inside and talk to the person there.' : 'There is no one to talk to here.');
+}
+
+function bushBare(x: number, z: number): boolean {
+  const last = game.data.harvested?.[`${x},${z}`];
+  return last !== undefined && (game.data.time ?? 0) - last < BERRY_REGROW_HOURS;
+}
+
+/** The closest berry bush within reach, ripe or not. */
+function nearbyBush(): { x: number; z: number; ripe: boolean } | null {
+  let best: { x: number; z: number; ripe: boolean } | null = null, bestDistance = 1.45;
+  const px = game.data.x, pz = game.data.z;
+  for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+    const x = Math.floor(px) + dx, z = Math.floor(pz) + dz;
+    if (world.tile(x, z).feature !== 'berry') continue;
+    const distance = Math.hypot(x + 0.5 - px, z + 0.5 - pz);
+    if (distance < bestDistance) { bestDistance = distance; best = { x, z, ripe: !bushBare(x, z) }; }
+  }
+  return best;
+}
+
+function pickBush(x: number, z: number): void {
+  const count = game.harvest(`${x},${z}`, game.data.time ?? 0);
+  if (!count) {
+    const left = Math.ceil((BERRY_REGROW_HOURS - ((game.data.time ?? 0) - (game.data.harvested?.[`${x},${z}`] ?? 0))) / 24);
+    showMessage(`This bush has been picked. It will fruit again in about ${left} day${left === 1 ? '' : 's'}.`);
+    return;
+  }
+  audio.play('buy');
+  view.refreshAt(x, z);
+  showMessage(`You picked ${count} berr${count === 1 ? 'y' : 'ies'}! (${game.data.berries} in the bag)`);
+  save();
 }
 
 function fish(): void {
@@ -971,9 +1130,10 @@ dialogElement.addEventListener('click', (event) => {
     if (action === 'attack') result = game.attack(Number(target.dataset.move));
     if (action === 'ball') result = game.throwBall(ballKind);
     if (action === 'potion') result = game.potion();
+    if (action === 'berry') result = game.berry();
     if (action === 'switch') result = game.switchTo(Number(target.dataset.index));
     if (action === 'attack') { audio.play('attack'); battleFx.allyLunge = true; }
-    if (action === 'potion') audio.play('heal');
+    if (action === 'potion' || action === 'berry') audio.play('heal');
     if (action === 'switch') { audio.play('menu'); battleTab = 'fight'; }
     if (action === 'ball') {
       audio.play('ball');
@@ -983,11 +1143,27 @@ dialogElement.addEventListener('click', (event) => {
       return;
     }
     if (!game.battle) void endBattleSequence(result, wildBefore.hp <= 0);
-    else { game.battle.log = result; if (action === 'potion') battleTab = 'fight'; renderBattle(); }
+    else { game.battle.log = result; if (action === 'potion' || action === 'berry') battleTab = 'fight'; renderBattle(); }
     save();
     return;
   }
   if (action === 'heal') { game.heal(); audio.play('heal'); showMessage('Your party is fully healed.'); }
+  if (action === 'feed-berry') { const text = game.feedBerry(target.dataset.uid ?? ''); if (text.includes('recovered')) audio.play('heal'); showMessage(text); renderPanel(); save(); return; }
+  if (action === 'sleep') { sleepAtInn(); return; }
+  if (action === 'open-laptop') { panel = 'pc'; audio.play('menu'); renderPanel(); return; }
+  if (action === 'casino-tab') { casinoTab = target.dataset.value === 'blackjack' ? 'blackjack' : 'slots'; audio.play('menu'); renderPanel(); return; }
+  if (action === 'slot-bet') { slotBet = Number(target.dataset.value); audio.play('menu'); renderPanel(); return; }
+  if (action === 'spin') { void spinSlots(); return; }
+  if (action === 'bj-bet') { blackjackBet = Number(target.dataset.value); audio.play('menu'); renderPanel(); return; }
+  if (action === 'bj-deal') {
+    if (game.data.money < blackjackBet) { showMessage('Not enough money for that bet.'); return; }
+    game.data.money -= blackjackBet;
+    blackjack = dealHand(blackjackBet);
+    settleBlackjack();
+    audio.play('menu'); renderPanel(); save(); return;
+  }
+  if (action === 'bj-hit' && blackjack) { hit(blackjack); settleBlackjack(); audio.play('step'); renderPanel(); save(); return; }
+  if (action === 'bj-stand' && blackjack) { stand(blackjack); settleBlackjack(); audio.play('menu'); renderPanel(); save(); return; }
   const slot = Number(target.dataset.slot);
   if (action === 'save-now') save(true);
   if (action === 'export-save') { exportSave(); return; }
@@ -1232,6 +1408,7 @@ let placeKey = '';
 let stripKey = '';
 
 const clockElement = document.querySelector<HTMLDivElement>('#clock')!;
+const placeCardElement = document.querySelector<HTMLDivElement>('.place-card')!;
 let weatherNow: Weather = 'clear';
 let forcedWeather: Weather | null = null;
 let weatherStrength = 0;
@@ -1259,7 +1436,7 @@ function updateEnvironment(dt: number, biome: Biome): void {
   const h = time % 24;
   audio.setNight(game.data.inside || game.battle ? 0 : h < 5 || h > 20.5 ? 1 : h < 6.5 ? (6.5 - h) / 1.5 : h > 19 ? (h - 19) / 1.5 : 0);
   const hour = time % 24;
-  const label = `${String(Math.floor(hour)).padStart(2, '0')}:${String(Math.floor((hour % 1) * 6) * 10).padStart(2, '0')}`;
+  const label = clockText(hour);
   const night = hour < 6 || hour >= 20;
   const glyph = weatherNow === 'clear' || weatherStrength < 0.5 ? (night ? 'moon' : 'sun') : weatherNow === 'cloudy' || weatherNow === 'fog' ? 'cloud' : weatherNow === 'snow' ? 'snow' : weatherNow === 'sandstorm' ? 'wind' : 'rain';
   const text = weatherStrength < 0.5 ? (night ? 'Night' : hour < 8 ? 'Dawn' : hour >= 18 ? 'Dusk' : 'Clear') : WEATHER_LABELS[weatherNow];
@@ -1267,11 +1444,11 @@ function updateEnvironment(dt: number, biome: Biome): void {
   if (key !== clockKey) {
     clockKey = key;
     clockElement.innerHTML = `${icon(glyph)}<strong>${label}</strong><span>${text}</span>`;
-    clockElement.classList.toggle('night', night);
+    placeCardElement.classList.toggle('night', night);
   }
 }
 
-function setPlace(name: string, sub: string, iconKey: Biome | 'town' | 'city' | 'inside' | 'centre' | 'shop', accent: string): void {
+function setPlace(name: string, sub: string, iconKey: Biome | 'town' | 'city' | 'inside' | 'centre' | 'shop' | 'inn' | 'casino', accent: string): void {
   const key = `${name}|${sub}|${iconKey}`;
   if (key === placeKey) return;
   placeKey = key;
@@ -1359,7 +1536,7 @@ function frame(now: number): void {
     encounterDistance += travelled;
     if (encounterDistance >= 1) {
       encounterDistance = 0;
-      if (Math.random() < 0.12 && game.beginEncounter(Math.round(game.data.x / 96), Math.round(game.data.z / 96), tile.kind, tile.biome)) {
+      if (Math.random() < 0.12 && game.beginEncounter(Math.round(game.data.x / 96), Math.round(game.data.z / 96), tile.kind, tile.biome, isNight())) {
         renderBattle();
         save();
       }
@@ -1371,10 +1548,13 @@ function frame(now: number): void {
     view.updateInterior(inside.px, inside.pz, dt);
     const kind = world.buildingAt(inside.x, inside.z)?.kind;
     const town = world.settlementNear(inside.x, inside.z)?.name ?? '';
-    setPlace(kind === 'centre' ? 'Pokémon Centre' : kind === 'shop' ? 'Poké Mart' : 'House', town ? `${town} · indoors` : 'Indoors', kind === 'centre' || kind === 'shop' ? kind : 'inside', kind === 'centre' ? '#e2463f' : kind === 'shop' ? '#2f6fcf' : '#8a6a4a');
+    const insideBuilding = world.buildingAt(inside.x, inside.z);
+    const roomName = kind === 'centre' ? 'Pokémon Centre' : kind === 'shop' ? 'Poké Mart' : kind === 'inn' ? (insideBuilding?.city ? 'Grand Hotel' : 'Bed & Breakfast') : kind === 'casino' ? 'Lucky Casino' : 'House';
+    const roomIcon = kind === 'centre' || kind === 'shop' || kind === 'inn' || kind === 'casino' ? kind : 'inside';
+    setPlace(roomName, town ? `${town} · indoors` : 'Indoors', roomIcon, kind === 'centre' ? '#e2463f' : kind === 'shop' ? '#2f6fcf' : kind === 'inn' ? '#5f7f3a' : kind === 'casino' ? '#9b3ab5' : '#8a6a4a');
     const interaction = view.interiorInteractionAt(inside.px, inside.pz);
-    hintLabel = interaction === 'nurse' ? 'Talk to the nurse' : interaction === 'pc' ? 'Use the PC' : interaction === 'shop' ? 'Shop' : interaction === 'house' ? 'Chat' : '';
-    touchInteractButton.textContent = interaction === 'pc' ? 'Use PC' : interaction === 'nurse' ? 'Nurse' : interaction === 'shop' ? 'Shop' : 'Talk';
+    hintLabel = interaction === 'nurse' ? 'Talk to the nurse' : interaction === 'pc' ? (kind === 'inn' ? 'Use the laptop' : 'Use the PC') : interaction === 'shop' ? 'Shop' : interaction === 'house' ? 'Chat' : interaction === 'inn' ? 'Book a room' : interaction === 'slots' ? 'Play slots' : interaction === 'blackjack' ? 'Play blackjack' : '';
+    touchInteractButton.textContent = interaction === 'pc' ? (kind === 'inn' ? 'Laptop' : 'Use PC') : interaction === 'nurse' ? 'Nurse' : interaction === 'shop' ? 'Shop' : interaction === 'inn' ? 'Room' : interaction === 'slots' ? 'Slots' : interaction === 'blackjack' ? 'Cards' : 'Talk';
     fishButton.hidden = true;
   } else {
     view.update(game.data.x, game.data.z, dt, keys.has('shift'), panel !== null);
@@ -1382,8 +1562,9 @@ function frame(now: number): void {
     if (tile.settlement) setPlace(tile.settlement.name, `${tile.settlement.kind === 'city' ? 'City' : 'Town'} · ${biomeName}`, tile.settlement.kind, '#d08a3a');
     else setPlace(biomeName, tile.kind === 'grass' ? 'Tall grass — wild Pokémon!' : tile.kind === 'water' ? 'Rafting' : tile.kind === 'road' ? 'Route' : tile.kind === 'bridge' ? 'Bridge' : 'Wilds', tile.biome, BIOME_ACCENTS[tile.biome]);
     const trader = view.nearbyTrader(game.data.x, game.data.z);
-    hintLabel = trader ? 'Talk to trader' : '';
-    touchInteractButton.textContent = trader ? 'Trade' : 'Talk';
+    const bush = trader ? null : nearbyBush();
+    hintLabel = trader ? 'Talk to trader' : bush ? (bush.ripe ? 'Pick berries' : 'Picked — regrowing') : '';
+    touchInteractButton.textContent = trader ? 'Trade' : bush ? 'Pick' : 'Talk';
     const byWater = world.isWaterEdge(game.data.x, game.data.z);
     if (fishButton.hidden === byWater) fishButton.hidden = !byWater;
     fishButton.classList.toggle('ready', byWater && game.data.rod);
@@ -1436,6 +1617,28 @@ requestAnimationFrame(frame);
 if (import.meta.env.DEV) {
   (window as unknown as { __debug: unknown }).__debug = {
     game: () => game,
+    world: () => world,
+    goToBush(this: { teleport(x: number, z: number, heading?: number): void }) {
+      for (let r = 5, a = 0; r < 400; a++, r += 0.05) {
+        const x = Math.round(Math.cos(a) * r), z = Math.round(Math.sin(a) * r);
+        const front = world.tile(x, z + 1);
+        if (world.tile(x, z).feature === 'berry' && !front.obstacle && front.kind !== 'water' && !front.feature) {
+          this.teleport(x + 0.5, z + 1.55, Math.PI);
+          return `${x},${z}`;
+        }
+      }
+      return 'none';
+    },
+    openBuilding(kind: string, panelName: Panel) {
+      for (let r = 0; r < 40; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+        const b = world.buildingAt(Math.floor(game.data.x) + dx, Math.floor(game.data.z) + dz);
+        if (b?.kind === kind) {
+          if (!panelName) { game.data.inside = { x: b.x, z: b.z, px: 0, pz: 1.6 }; view.enterBuilding(b); return true; }
+          activeBuilding = b; panel = panelName; renderPanel(); return true;
+        }
+      }
+      return false;
+    },
     teleport(x: number, z: number, heading = Math.PI) {
       view.exitBuilding();
       game.data.inside = undefined;
@@ -1444,7 +1647,7 @@ if (import.meta.env.DEV) {
     },
     encounter(habitat: 'grass' | 'water' = 'grass') {
       const tile = world.tile(Math.floor(game.data.x), Math.floor(game.data.z));
-      if (game.beginEncounter(Math.round(game.data.x / 96), Math.round(game.data.z / 96), habitat, tile.biome)) renderBattle();
+      if (game.beginEncounter(Math.round(game.data.x / 96), Math.round(game.data.z / 96), habitat, tile.biome, isNight())) renderBattle();
     },
     panel(name: Panel) { panel = name; renderPanel(); },
     message: showMessage,

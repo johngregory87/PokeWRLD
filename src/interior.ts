@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { CharacterFactory, type CharacterRig } from './characters';
 import type { Building } from './world';
 
-export type InteriorInteraction = 'shop' | 'nurse' | 'pc' | 'house' | null;
+export type InteriorInteraction = 'shop' | 'nurse' | 'pc' | 'house' | 'inn' | 'slots' | 'blackjack' | null;
 
 const tmp = new THREE.Color();
 
@@ -40,15 +40,19 @@ export class InteriorScene {
   constructor(readonly building: Building, characters: CharacterFactory) {
     const kind = building.kind;
     const seed = Math.abs(building.x * 17 + building.z * 31) | 0;
-    const wall = kind === 'centre' ? 0xfff4ec : kind === 'shop' ? 0xeef4f6 : [0xf1e2c6, 0xe7eadb, 0xf2dccf][seed % 3];
-    const wainscot = kind === 'centre' ? 0xf28b86 : kind === 'shop' ? 0x8fb7da : [0x9b7a5a, 0x6f8f7a, 0xa0705f][seed % 3];
-    const trim = kind === 'centre' ? 0xe2463f : kind === 'shop' ? 0x2f6fcf : 0x6b4b34;
+    const hotel = kind === 'inn' && building.city === true;
+    const wall = kind === 'centre' ? 0xfff4ec : kind === 'shop' ? 0xeef4f6 : kind === 'casino' ? 0x4a2a5a : hotel ? 0xe8e0d2 : kind === 'inn' ? 0xf4e4c8 : [0xf1e2c6, 0xe7eadb, 0xf2dccf][seed % 3];
+    const wainscot = kind === 'centre' ? 0xf28b86 : kind === 'shop' ? 0x8fb7da : kind === 'casino' ? 0x2a1636 : hotel ? 0x2f3f5f : kind === 'inn' ? 0x7a8f5a : [0x9b7a5a, 0x6f8f7a, 0xa0705f][seed % 3];
+    const trim = kind === 'centre' ? 0xe2463f : kind === 'shop' ? 0x2f6fcf : kind === 'casino' ? 0xe8b830 : hotel ? 0xc9a24a : kind === 'inn' ? 0x6b4b34 : 0x6b4b34;
 
     // Floor.
     for (let ix = 0; ix < 10; ix++) for (let iz = 0; iz < 8; iz++) {
       const x = -4.5 + ix, z = -3.5 + iz;
       let c: number;
-      if (kind === 'centre') c = (ix + iz) % 2 ? 0xfdf8f2 : 0xf6d9d4;
+      if (kind === 'casino') c = (ix + iz) % 2 ? 0x8a1f2f : 0x7a1a28;
+      else if (hotel) c = (ix + iz) % 2 ? 0x2f4870 : 0x2a4066;
+      else if (kind === 'inn') c = [0x9a5a3a, 0x8f5536, 0xa36040][(ix * 3 + iz * 7 + seed) % 3];
+      else if (kind === 'centre') c = (ix + iz) % 2 ? 0xfdf8f2 : 0xf6d9d4;
       else if (kind === 'shop') c = (ix + iz) % 2 ? 0xe9eef0 : 0xd6e0e6;
       else c = [0xc28d5e, 0xb98257, 0xcb9868][(ix * 3 + iz * 7 + seed) % 3];
       this.box(0.995, 0.2, 0.995, x, -0.1, z, c);
@@ -88,6 +92,8 @@ export class InteriorScene {
 
     if (kind === 'centre') this.centre();
     else if (kind === 'shop') this.shop(seed);
+    else if (kind === 'inn') this.inn(hotel);
+    else if (kind === 'casino') this.casino();
     else this.house(seed);
 
     const merged = mergeGeometries(this.solid)!;
@@ -109,10 +115,11 @@ export class InteriorScene {
       this.materials.push(glowMaterial);
     }
 
-    const outfit = kind === 'centre' ? 1 : kind === 'shop' ? 4 : [2, 3, 5, 6][seed % 4];
+    const outfit = kind === 'centre' ? 1 : kind === 'shop' ? 4 : kind === 'inn' ? 2 : kind === 'casino' ? 5 : [2, 3, 5, 6][seed % 4];
     this.resident = characters.create(outfit, false);
     this.resident.root.scale.setScalar(1.2);
-    this.resident.root.position.set(kind === 'house' ? 1.5 : kind === 'centre' ? 0 : 1.65, 0, kind === 'house' ? -1.5 : -2.75);
+    const spot: Record<string, [number, number]> = { house: [1.5, -1.5], centre: [0, -2.75], shop: [1.65, -2.75], inn: [-3.0, -2.85], casino: [0, -2.95] };
+    this.resident.root.position.set(spot[kind][0], 0, spot[kind][1]);
     this.resident.root.rotation.y = 0;
     this.group.add(this.resident.root);
   }
@@ -283,6 +290,101 @@ export class InteriorScene {
     this.box(0.9, 0.22, 0.075, -1.0, 1.55, -3.89, 0x7ab85a);
   }
 
+  private inn(hotel: boolean): void {
+    const wood = hotel ? 0x3a2a24 : 0x8a5a3a, accent = hotel ? 0xc9a24a : 0x6f8f45;
+    // Front desk: blocked x < -1.3, -2.3 < z < -1.0.
+    this.box(3.0, 1.0, 0.9, -3.0, 0.5, -1.65, wood);
+    this.box(3.15, 0.1, 1.05, -3.0, 1.05, -1.65, hotel ? 0xe8e0d2 : 0xc9a06a);
+    this.box(3.0, 0.08, 0.06, -3.0, 0.7, -1.18, accent);
+    this.cyl(0.1, 0.12, 0.08, -2.2, 1.15, -1.5, 0xe8c050, 12);
+    this.ball(0.06, -2.2, 1.22, -1.5, 0xf2d870);
+    // Key board behind the desk.
+    this.box(1.6, 0.9, 0.06, -3.2, 1.9, -3.9, wood);
+    for (let i = 0; i < 8; i++) this.box(0.1, 0.16, 0.04, -3.75 + (i % 4) * 0.36, 2.1 - Math.floor(i / 4) * 0.4, -3.85, accent);
+    // Bed: blocked x > 1.9, z < -1.3.
+    this.box(2.4, 0.45, 2.1, 3.3, 0.23, -2.5, wood);
+    this.box(2.3, 0.2, 2.0, 3.3, 0.55, -2.5, 0xf8f3e8);
+    this.box(2.32, 0.22, 1.25, 3.3, 0.58, -2.05, hotel ? 0x2f4870 : 0xb04a4a);
+    this.box(2.32, 0.05, 0.2, 3.3, 0.7, -1.5, hotel ? 0xc9a24a : 0xf2d14a);
+    for (const x of [2.75, 3.85]) this.box(0.8, 0.16, 0.42, x, 0.7, -3.25, 0xffffff);
+    this.box(2.4, 1.0, 0.14, 3.3, 0.75, -3.62, wood);
+    this.box(0.5, 0.5, 0.45, 1.75, 0.25, -3.4, wood);
+    this.cyl(0.07, 0.1, 0.32, 1.75, 0.66, -3.4, accent, 8);
+    this.glow(0.26, 0.2, 0.26, 1.75, 0.92, -3.4, 0xffe6a8);
+    // Laptop desk on the right wall: blocked x > 3.9, 0.3 < z < 1.9.
+    this.box(0.75, 0.08, 1.5, 4.35, 0.76, 1.1, wood);
+    for (const z of [0.45, 1.75]) this.box(0.08, 0.76, 0.08, 4.05, 0.38, z, wood);
+    for (const z of [0.45, 1.75]) this.box(0.08, 0.76, 0.08, 4.65, 0.38, z, wood);
+    this.box(0.5, 0.03, 0.62, 4.3, 0.82, 1.1, 0x3a4048);
+    const screen = new THREE.BoxGeometry(0.04, 0.4, 0.62);
+    screen.rotateZ(-0.25);
+    screen.translate(4.53, 1.02, 1.1);
+    this.solid.push(colour(screen, 0x3a4048));
+    this.glow(0.02, 0.33, 0.54, 4.5, 1.03, 1.1, 0x8ff0e4);
+    this.box(0.5, 0.06, 0.5, 3.6, 0.48, 1.1, accent);
+    this.box(0.06, 0.55, 0.5, 3.38, 0.75, 1.1, accent);
+    // Lounge corner.
+    this.rug(2.6, 2.0, -2.6, 1.6, hotel ? 0xc9a24a : 0x6f8f45, hotel ? 0x2a4066 : 0xf2e2c2);
+    this.box(1.6, 0.4, 0.7, -3.6, 0.2, 2.7, hotel ? 0x8a3a4a : 0x5f7fb0);
+    this.box(1.6, 0.6, 0.22, -3.6, 0.5, 3.05, hotel ? 0x8a3a4a : 0x5f7fb0);
+    this.plant(-4.4, -3.4, 1.0);
+    this.plant(1.0, -3.4, 0.8);
+    this.box(1.4, 0.9, 0.06, 0.3, 1.8, -3.92, wood);
+    this.box(1.2, 0.7, 0.07, 0.3, 1.8, -3.9, hotel ? 0x6f7fa8 : 0x9fc6a8);
+    if (hotel) for (const x of [-2.5, 2.5]) this.glow(0.5, 0.12, 0.5, x, 2.62, 0, 0xfff0c0);
+  }
+
+  private casino(): void {
+    // Neon trim along the walls.
+    this.glow(9.9, 0.06, 0.05, 0, 2.2, -3.92, 0xff4fd8);
+    this.glow(0.05, 0.06, 7.8, -4.92, 2.2, 0, 0x4fd8ff);
+    this.glow(0.05, 0.06, 7.8, 4.92, 2.2, 0, 0x4fd8ff);
+    this.box(3.6, 0.7, 0.08, 0, 2.15, -3.9, 0x2a1636);
+    this.glow(3.3, 0.45, 0.05, 0, 2.15, -3.85, 0xffd94a);
+    // Slot machines on the left wall: blocked x < -3.7, -3.4 < z < 2.3.
+    for (let i = 0; i < 4; i++) {
+      const z = -2.7 + i * 1.35;
+      this.box(0.85, 1.55, 0.95, -4.35, 0.78, z, [0xc0303f, 0x2f6fcf, 0x3f9a4a, 0xe0a020][i]);
+      this.box(0.9, 0.25, 1.0, -4.35, 1.65, z, 0x2a1636);
+      this.glow(0.05, 0.5, 0.7, -3.92, 1.15, z, 0xfff6d0);
+      this.glow(0.05, 0.12, 0.8, -3.92, 1.62, z, [0xff4fd8, 0x4fd8ff, 0xffd94a, 0x9aff6a][i]);
+      this.box(0.25, 0.12, 0.8, -3.85, 0.72, z, 0x2a1636);
+      this.cyl(0.03, 0.03, 0.5, -3.88, 1.2, z + 0.52, 0xc0c0c8, 6);
+      this.ball(0.07, -3.88, 1.48, z + 0.52, 0xe02030);
+      this.cyl(0.18, 0.2, 0.5, -3.3, 0.25, z, 0x2a1636, 10);
+      this.cyl(0.24, 0.24, 0.08, -3.3, 0.52, z, 0x8a1f2f, 12);
+    }
+    // Blackjack table in the middle: blocked |x| < 1.7, -2.6 < z < -0.9.
+    const table = new THREE.CylinderGeometry(1.75, 1.75, 0.12, 24, 1, false, -Math.PI / 2, Math.PI);
+    table.translate(0, 0.82, -2.6);
+    this.solid.push(colour(table, 0x1f7a3f, 0.01));
+    const rim = new THREE.TorusGeometry(1.75, 0.08, 6, 24, Math.PI);
+    rim.rotateX(Math.PI / 2);
+    rim.translate(0, 0.86, -2.6);
+    this.solid.push(colour(rim, 0x5a3424, 0.02));
+    this.box(3.6, 0.12, 0.3, 0, 0.82, -2.55, 0x5a3424);
+    this.cyl(0.35, 0.5, 0.78, 0, 0.39, -1.9, 0x3a2418, 10);
+    for (let i = 0; i < 5; i++) {
+      const a = Math.PI * (0.15 + i * 0.175);
+      this.box(0.22, 0.01, 0.32, Math.cos(a) * 1.1, 0.89, -2.6 + Math.sin(a) * 1.1, 0xffffff);
+    }
+    for (const [x, c] of [[-0.5, 0xe02030], [-0.3, 0x2f6fcf], [0.4, 0x1a1a1a]] as const) this.cyl(0.07, 0.07, 0.12, x, 0.95, -2.3, c, 10);
+    for (const x of [-1.3, 0, 1.3]) {
+      this.cyl(0.16, 0.18, 0.55, x, 0.28, -0.55, 0x2a1636, 10);
+      this.cyl(0.22, 0.22, 0.08, x, 0.56, -0.55, 0x8a1f2f, 12);
+    }
+    // Cashier bar on the right: blocked x > 3.7, -3.4 < z < 0.
+    this.box(1.0, 1.05, 3.2, 4.35, 0.52, -1.75, 0x3a2418);
+    this.box(1.15, 0.1, 3.3, 4.3, 1.08, -1.75, 0xe8b830);
+    for (let i = 0; i < 5; i++) this.cyl(0.08, 0.08, 0.35, 4.7, 1.7, -3.1 + i * 0.6, [0xe02030, 0x3f9a4a, 0xe0a020, 0x2f6fcf, 0xffffff][i], 8);
+    this.box(0.3, 1.4, 3.2, 4.85, 1.7, -1.75, 0x2a1636);
+    this.plant(4.3, 3.0, 1.0);
+    this.plant(-4.4, 3.0, 1.0);
+    this.rug(2.4, 1.4, 0, 2.2, 0xe8b830, 0x8a1f2f);
+    // Pendant lamps over the table.
+    for (const x of [-0.9, 0.9]) { this.cyl(0.01, 0.01, 0.9, x, 2.25, -1.9, 0x1a1a1a, 4); this.cyl(0.05, 0.28, 0.2, x, 1.75, -1.9, 0x1f5a3a, 10); this.glow(0.3, 0.03, 0.3, x, 1.64, -1.9, 0xffe8a0); }
+  }
+
   canWalk(x: number, z: number): boolean {
     if (Math.abs(x) > 4.45 || z < -3.4 || z > 3.65) return false;
     if (this.building.kind === 'centre' && Math.abs(x) < 2.85 && z > -2.25 && z < -0.92) return false;
@@ -297,6 +399,17 @@ export class InteriorScene {
     }
     if (this.building.kind === 'centre' && Math.abs(x) > 4.12 && z > 0.15 && z < 2.25) return false;
     if (this.building.kind === 'shop' && ((x < -2.9 && z > 0.55 && z < 1.45) || (x > 4.15 && z > 0.3 && z < 1.7))) return false;
+    if (this.building.kind === 'inn') {
+      if (x < -1.3 && z > -2.3 && z < -1.0) return false;
+      if (x > 1.9 && z < -1.3) return false;
+      if (x > 3.9 && z > 0.3 && z < 1.9) return false;
+      if (x < -2.6 && z > 2.25) return false;
+    }
+    if (this.building.kind === 'casino') {
+      if (x < -3.7 && z > -3.4 && z < 2.3) return false;
+      if (Math.abs(x) < 1.75 && z > -2.65 && z < -0.85) return false;
+      if (x > 3.7 && z > -3.4 && z < 0) return false;
+    }
     return true;
   }
 
@@ -306,6 +419,12 @@ export class InteriorScene {
       if (Math.abs(x) < 2.65 && z < -0.1 && z > -1.15) return 'nurse';
     } else if (this.building.kind === 'shop') {
       if (x > -0.35 && x < 3.6 && z < -0.1 && z > -1.2) return 'shop';
+    } else if (this.building.kind === 'inn') {
+      if (x < -1.1 && z > -1.0 && z < 0.25) return 'inn';
+      if (x > 3.0 && z > 0.1 && z < 2.1) return 'pc';
+    } else if (this.building.kind === 'casino') {
+      if (x < -2.9 && z > -3.2 && z < 2.2) return 'slots';
+      if (Math.abs(x) < 1.9 && z > -0.85 && z < 0.25) return 'blackjack';
     } else if (Math.hypot(x - 1.5, z + 1.5) < 1.45) return 'house';
     return null;
   }

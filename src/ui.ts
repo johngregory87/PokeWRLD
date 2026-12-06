@@ -37,6 +37,9 @@ const ICONS: Record<string, string> = {
   cloud: '<path d="M7 18h10a4 4 0 0 0 .5-8 5.5 5.5 0 0 0-10.6 1.4A3.3 3.3 0 0 0 7 18z" fill="currentColor"/>',
   rain: '<path d="M7 14h10a4 4 0 0 0 .5-8 5.5 5.5 0 0 0-10.6 1.4A3.3 3.3 0 0 0 7 14z" fill="currentColor"/><path d="M8 17l-1 3M12 17l-1 3M16 17l-1 3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
   wind: '<path d="M3 9h11a3 3 0 1 0-3-3M3 14h15a3 3 0 1 1-3 3M3 19h8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>',
+  bed: '<path d="M3 19V7M3 15h18v4M21 15v-3a3 3 0 0 0-3-3h-8v6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.5" cy="11.5" r="2" fill="currentColor"/>',
+  dice: '<rect x="4" y="4" width="16" height="16" rx="3.5" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="9" cy="9" r="1.6" fill="currentColor"/><circle cx="15" cy="15" r="1.6" fill="currentColor"/><circle cx="15" cy="9" r="1.6" fill="currentColor"/><circle cx="9" cy="15" r="1.6" fill="currentColor"/>',
+  berry: '<circle cx="9" cy="14" r="5" fill="currentColor"/><circle cx="15.5" cy="15" r="5" fill="currentColor" opacity=".8"/><path d="M12 9c0-3 2-5 5-5-1 3-3 5-5 5z" fill="currentColor"/>',
   swamp: '<path d="M3 16c2-2 4 2 6 0s4 2 6 0 4 2 6 0M7 14V5M11 13V7M7 5c-1 0-2 1-2 2M17 14V8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
 };
 
@@ -44,9 +47,9 @@ export function icon(name: keyof typeof ICONS | string, className = 'icon'): str
   return `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] ?? ''}</svg>`;
 }
 
-export function biomeIcon(biome: Biome | 'town' | 'city' | 'inside' | 'centre' | 'shop'): string {
+export function biomeIcon(biome: Biome | 'town' | 'city' | 'inside' | 'centre' | 'shop' | 'inn' | 'casino'): string {
   const map: Record<string, string> = {
-    town: 'town', city: 'town', inside: 'home', centre: 'heart', shop: 'shop', grassland: 'grass', meadow: 'grass', forest: 'tree', jungle: 'palm',
+    town: 'town', city: 'town', inside: 'home', centre: 'heart', shop: 'shop', inn: 'bed', casino: 'dice', grassland: 'grass', meadow: 'grass', forest: 'tree', jungle: 'palm',
     mountain: 'mountain', desert: 'sun', swamp: 'swamp', tundra: 'snow', savanna: 'sun', river: 'wave', coast: 'palm', ocean: 'wave',
   };
   return icon(map[biome] ?? 'grass', 'icon');

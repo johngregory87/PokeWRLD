@@ -64,15 +64,15 @@ export interface Lighting {
 }
 
 const KEYS: Array<{ hour: number; sky: number; sun: number; sunI: number; hemi: number; hemiI: number }> = [
-  { hour: 0, sky: 0x1a2342, sun: 0x9fb4ff, sunI: 0.55, hemi: 0x4a5a8a, hemiI: 0.55 },
-  { hour: 4.5, sky: 0x1f2a4d, sun: 0x9fb4ff, sunI: 0.5, hemi: 0x4a5a8a, hemiI: 0.55 },
+  { hour: 0, sky: 0x161d38, sun: 0x9fb4ff, sunI: 0.38, hemi: 0x45537f, hemiI: 0.4 },
+  { hour: 4.5, sky: 0x1b2444, sun: 0x9fb4ff, sunI: 0.38, hemi: 0x45537f, hemiI: 0.42 },
   { hour: 6, sky: 0xf2b48f, sun: 0xffb27a, sunI: 1.5, hemi: 0xd9c6d6, hemiI: 1.0 },
   { hour: 8, sky: 0xd4e8ea, sun: 0xffeccc, sunI: 2.5, hemi: 0xdff1ff, hemiI: 1.45 },
   { hour: 12, sky: 0xcfe6e4, sun: 0xfff3dc, sunI: 2.8, hemi: 0xdff1ff, hemiI: 1.6 },
   { hour: 16.5, sky: 0xd6e4dc, sun: 0xffe2b0, sunI: 2.5, hemi: 0xe6eef8, hemiI: 1.45 },
   { hour: 18.5, sky: 0xeeb48c, sun: 0xffb27e, sunI: 1.7, hemi: 0xe6d2cc, hemiI: 1.08 },
   { hour: 20, sky: 0x3a3560, sun: 0x8a9aff, sunI: 0.6, hemi: 0x5a5a90, hemiI: 0.62 },
-  { hour: 24, sky: 0x1a2342, sun: 0x9fb4ff, sunI: 0.55, hemi: 0x4a5a8a, hemiI: 0.55 },
+  { hour: 24, sky: 0x161d38, sun: 0x9fb4ff, sunI: 0.38, hemi: 0x45537f, hemiI: 0.4 },
 ];
 
 const a = new THREE.Color(), b = new THREE.Color();

@@ -4,7 +4,7 @@ import { CHUNK_SIZE, traderPosition, type Biome, type Building, type Feature, ty
 import { CharacterFactory, type CharacterRig } from './characters';
 import { InteriorScene, type InteriorInteraction } from './interior';
 import { buildTerrain, heightIn, GROUND_COLOURS, TALL_GRASS_COLOURS, WATER_LEVEL, type ChunkTerrain } from './render/terrain';
-import { benchGeometry, berryBushGeometry, boulderGeometry, cliffGeometry, flowerGeometry, haybaleGeometry, logGeometry, menhirGeometry, mushroomGeometry, pebbleGeometry, reedGeometry, rockGeometry, signpostGeometry, stumpGeometry, treeGeometry, tuftGeometry, wellGeometry, type TreeKind } from './render/props';
+import { planterGeometry, benchGeometry, berryBushGeometry, boulderGeometry, cliffGeometry, flowerGeometry, haybaleGeometry, logGeometry, menhirGeometry, mushroomGeometry, pebbleGeometry, reedGeometry, rockGeometry, signpostGeometry, stumpGeometry, treeGeometry, tuftGeometry, wellGeometry, type TreeKind } from './render/props';
 import { BuildingKit } from './render/buildings';
 import { detailTexture, sharedUniforms, stylize, waterMaterial } from './render/shading';
 import { PostFX } from './render/post';
@@ -81,7 +81,7 @@ export class WorldView {
     reed: THREE.BufferGeometry; mushroom: THREE.BufferGeometry; rocks: THREE.BufferGeometry[]; trees: Record<TreeKind, THREE.BufferGeometry[]>;
   };
   private readonly boatParts: { hull: THREE.BufferGeometry[]; trim: THREE.BufferGeometry };
-  private readonly featureGeometry: Record<Exclude<Feature, 'falls' | 'signpost'>, THREE.BufferGeometry[]> & { signpost: THREE.BufferGeometry; cliff: THREE.BufferGeometry[] };
+  private readonly featureGeometry: Record<Exclude<Feature, 'falls' | 'signpost'> | 'planter', THREE.BufferGeometry[]> & { signpost: THREE.BufferGeometry; cliff: THREE.BufferGeometry[] };
   private readonly cascadeGeometry = new THREE.CylinderGeometry(0.62, 0.75, 2.5, 14, 6, true, -Math.PI * 0.42, Math.PI * 0.84);
   private readonly foamGeometry = new THREE.RingGeometry(0.15, 1.15, 24, 2);
   private readonly signFaceGeometry = new THREE.PlaneGeometry(1.25, 0.36);
@@ -120,6 +120,11 @@ export class WorldView {
   private environment: Environment = { hour: 10, weather: 'clear', strength: 0 };
   private lighting: Lighting = lightingFor({ hour: 10, weather: 'clear', strength: 0 });
   private flash = 0;
+  /** Tells the view whether a berry bush has been picked and not yet regrown. */
+  isBushBare: ((x: number, z: number) => boolean) | null = null;
+  private readonly torch = new THREE.Group();
+  private readonly torchLight = new THREE.PointLight(0xffa04a, 0, 11, 1.4);
+  private readonly torchFlame: THREE.Mesh;
   /** Called when a lightning bolt strikes, so the app can play thunder. */
   onThunder: ((delay: number) => void) | null = null;
   private readonly world: World;
@@ -169,11 +174,26 @@ export class WorldView {
     this.boatParts = this.makeBoatParts();
     this.featureGeometry = {
       boulder: [boulderGeometry(3), boulderGeometry(8), boulderGeometry(13)],
-      log: [logGeometry()], stump: [stumpGeometry()], berry: [berryBushGeometry()], haybale: [haybaleGeometry()],
-      menhir: [menhirGeometry(5), menhirGeometry(9)], bench: [benchGeometry()], well: [wellGeometry()],
+      log: [logGeometry()], stump: [stumpGeometry()], berry: [berryBushGeometry(), berryBushGeometry(false)], haybale: [haybaleGeometry()],
+      menhir: [menhirGeometry(5), menhirGeometry(9)], bench: [benchGeometry()], well: [wellGeometry()], planter: [planterGeometry()],
       signpost: signpostGeometry(), cliff: [cliffGeometry(41), cliffGeometry(77)],
     };
     this.scene.add(this.precipitation.object);
+    const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.55, 6), new THREE.MeshLambertMaterial({ color: 0x6e4a2e }));
+    stick.position.y = 0.2;
+    const wrap = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.055, 0.14, 7), new THREE.MeshLambertMaterial({ color: 0x8a6a4a }));
+    wrap.position.y = 0.47;
+    this.torchFlame = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.28, 7), new THREE.MeshBasicMaterial({ color: 0xffb040, toneMapped: false }));
+    this.torchFlame.position.y = 0.66;
+    const core = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.16, 6), new THREE.MeshBasicMaterial({ color: 0xfff2b0, toneMapped: false }));
+    core.position.y = 0.61;
+    const glowSprite = new THREE.Sprite(this.kit.haloMaterial.clone());
+    glowSprite.material.opacity = 0.9;
+    glowSprite.position.y = 0.66;
+    glowSprite.scale.setScalar(1.4);
+    this.torch.add(stick, wrap, this.torchFlame, core, glowSprite);
+    this.torch.rotation.x = 0.35;
+    this.torch.visible = false;
     this.applyQuality();
     this.createPlayer();
     this.resize();
@@ -210,6 +230,10 @@ export class WorldView {
 
   private createPlayer(): void {
     this.playerRig = this.characters.create(0, true);
+    this.torch.position.set(0.09, -0.4, 0.06);
+    this.playerRig.rightArm.add(this.torch);
+    this.torchLight.position.set(0.5, 1.7, 0.4);
+    this.player.add(this.torchLight);
     this.playerRig.root.rotation.y = Math.PI;
     this.playerRig.root.scale.setScalar(1.22);
     this.player.add(this.playerRig.root);
@@ -309,6 +333,8 @@ export class WorldView {
     for (const chunk of this.chunks.values()) chunk.group.visible = false;
     this.scene.add(this.interior.group);
     this.precipitation.object.visible = false;
+    this.torch.visible = false;
+    this.torchLight.intensity = 0;
     this.renderer.toneMappingExposure = 1.08;
     sharedUniforms.uCloudStrength.value = 0;
     this.interiorLight = new THREE.PointLight(0xffe1b0, 18, 14, 1.6);
@@ -371,7 +397,16 @@ export class WorldView {
     this.waterMat.uniforms.uLight.value.copy(waterTint);
     this.waterMat.uniforms.uSun.value.copy(light.sunDirection);
     this.kit.setNight(light.night);
+    // The trainer lights a torch once it gets dark.
+    const lit = light.night > 0.3 && !this.interior;
+    this.torch.visible = lit;
+    const flame = 0.85 + 0.15 * Math.sin(sharedUniforms.uTime.value * 17) * Math.sin(sharedUniforms.uTime.value * 7.3);
+    this.torchLight.intensity = lit ? 26 * Math.min(1, (light.night - 0.3) / 0.4) * (this.reducedMotion ? 1 : flame) : 0;
+    this.torchFlame.scale.set(1, this.reducedMotion ? 1 : flame * 1.1, 1);
   }
+
+  /** Rebuild the chunk holding a tile, e.g. after a bush is picked. */
+  refreshAt(x: number, z: number): void { this.dropChunk(`${Math.floor(x / CHUNK_SIZE)},${Math.floor(z / CHUNK_SIZE)}`); }
 
   canWalkInside(x: number, z: number): boolean { return this.interior?.canWalk(x, z) ?? false; }
   interiorInteractionAt(x: number, z: number): InteriorInteraction { return this.interior?.interactionAt(x, z) ?? null; }
@@ -496,13 +531,24 @@ export class WorldView {
           npcs.push({ rig, trader });
         }
         const s = tile.settlement;
-        for (const [dx, dz] of [[-2.7, -2.7], [2.7, -2.7], [-2.7, 2.7], [2.7, 2.7]]) this.kit.lamp(s.x + 0.5 + dx, height(s.x + 0.5 + dx, s.z + 0.5 + dz), s.z + 0.5 + dz, group);
+        const spots: number[][] = [[-2.7, -2.7], [2.7, -2.7], [-2.7, 2.7], [2.7, 2.7]];
+        if (s.kind === 'city') for (const k of [8, 16, 23]) for (const side of [-1, 1]) spots.push([k * side, -2.7], [k * side, 2.7], [-2.7, k * side], [2.7, k * side]);
+        for (const [dx, dz] of spots) {
+          const lx = s.x + 0.5 + dx, lz = s.z + 0.5 + dz;
+          if (this.world.buildingAt(Math.floor(lx), Math.floor(lz))) continue;
+          this.kit.lamp(lx, height(lx, lz), lz, group);
+        }
       }
       if (tile.feature) {
         const fx = x + 0.5, fz = z + 0.5;
         const roll = hash2(x, z, 711);
         if (tile.feature === 'falls') { this.addFalls(fx, fz, Math.floor(roll * 2), group); continue; }
         if (tile.feature === 'signpost') { this.addSignpost(fx, height(fx, fz), fz, tile.facing, tile.label ?? '', group, disposables); continue; }
+        if (tile.feature === 'berry') {
+          const bare = this.isBushBare?.(x, z) ?? false;
+          pushFeature(`berry:${bare ? 1 : 0}`, { x: fx, y: height(fx, fz) - 0.02, z: fz, ry: tile.facing, s: 1 });
+          continue;
+        }
         const variants = this.featureGeometry[tile.feature].length;
         const scale = tile.feature === 'boulder' ? 0.85 + roll * 0.5 : tile.feature === 'menhir' ? 0.9 + roll * 0.3 : 1;
         pushFeature(`${tile.feature}:${Math.floor(roll * variants) % variants}`, { x: fx, y: height(fx, fz) - (tile.feature === 'boulder' ? 0.12 : 0.02), z: fz, ry: tile.facing, s: scale });
@@ -564,6 +610,12 @@ export class WorldView {
         reeds.push({ x: px, y: py, z: pz, ry: r2 * 6.28, s: 0.8 + r3 * 0.4 });
       }
       if (info.path) continue;
+      if (tile.settlement?.kind === 'city') {
+        const dx = x - tile.settlement.x, dz = z - tile.settlement.z;
+        const street = (Math.abs(dz) === 2 && ((dx % 4) + 4) % 4 === 0 && Math.abs(dx) > 3) || (Math.abs(dx) === 2 && ((dz % 4) + 4) % 4 === 0 && Math.abs(dz) > 3);
+        if (street) pushFeature('planter:0', { x: x + 0.5, y: height(x + 0.5, z + 0.5), z: z + 0.5, ry: 0, s: 1 });
+        continue;
+      }
       const lush = tile.biome !== 'desert' && tile.biome !== 'tundra' && tile.biome !== 'coast';
       if (lush && r2 < (tile.settlement ? 0.2 : high ? 0.55 : 0.25)) {
         const [px, py, pz] = at(0.25 + r1 * 0.5, 0.25 + r3 * 0.5);
@@ -619,8 +671,8 @@ export class WorldView {
     }
     for (const [key, list] of features) {
       const [kind, variant] = key.split(':');
-      const geometry = this.featureGeometry[kind as Exclude<Feature, 'falls' | 'signpost'>][Number(variant)];
-      add(list, geometry, kind === 'bench' || kind === 'well' ? this.woodMaterial : this.propMaterial, true);
+      const geometry = this.featureGeometry[kind as Exclude<Feature, 'falls' | 'signpost'> | 'planter'][Number(variant)];
+      add(list, geometry, kind === 'bench' || kind === 'well' || kind === 'planter' ? this.woodMaterial : this.propMaterial, true);
     }
     if (bridgeParts.length) {
       const bridge = mergeGeometries(bridgeParts)!;
