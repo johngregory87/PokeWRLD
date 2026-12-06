@@ -1172,7 +1172,7 @@ function frame(now: number): void {
     const interaction = view.interiorInteractionAt(inside.px, inside.pz);
     hintLabel = interaction === 'nurse' ? 'Talk to the nurse' : interaction === 'pc' ? 'Use the PC' : interaction === 'shop' ? 'Shop' : interaction === 'house' ? 'Chat' : '';
     touchInteractButton.textContent = interaction === 'pc' ? 'Use PC' : interaction === 'nurse' ? 'Nurse' : interaction === 'shop' ? 'Shop' : 'Talk';
-    fishButton.classList.remove('ready');
+    fishButton.hidden = true;
   } else {
     view.update(game.data.x, game.data.z, dt, keys.has('shift'), panel !== null);
     const biomeName = BIOME_NAMES[tile.biome];
@@ -1181,7 +1181,10 @@ function frame(now: number): void {
     const trader = view.nearbyTrader(game.data.x, game.data.z);
     hintLabel = trader ? 'Talk to trader' : '';
     touchInteractButton.textContent = trader ? 'Trade' : 'Talk';
-    fishButton.classList.toggle('ready', game.data.rod && world.isWaterEdge(game.data.x, game.data.z));
+    const byWater = world.isWaterEdge(game.data.x, game.data.z);
+    if (fishButton.hidden === byWater) fishButton.hidden = !byWater;
+    fishButton.classList.toggle('ready', byWater && game.data.rod);
+    fishButton.classList.toggle('unavailable', byWater && !game.data.rod);
   }
   if (hintLabel && !panel && !game.battle) {
     const point = view.playerScreenPosition();
