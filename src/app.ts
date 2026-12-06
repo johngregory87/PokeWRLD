@@ -877,8 +877,11 @@ function fish(): void {
 function canMoveTo(nx: number, nz: number): boolean {
   for (const dx of [-0.25, 0.25]) {
     for (const dz of [-0.25, 0.25]) {
-      const tile = world.tile(Math.floor(nx + dx), Math.floor(nz + dz));
-      if ((tile.kind === 'water' && !game.data.surf) || tile.building) return false;
+      const tx = Math.floor(nx + dx), tz = Math.floor(nz + dz);
+      const tile = world.tile(tx, tz);
+      // Never trap a trainer already overlapping an obstacle (e.g. from an older save).
+      const alreadyHere = tx === Math.floor(game.data.x + dx) && tz === Math.floor(game.data.z + dz);
+      if ((tile.kind === 'water' && !game.data.surf) || tile.building || (tile.obstacle && !alreadyHere)) return false;
     }
   }
   return true;

@@ -229,3 +229,114 @@ export function mushroomGeometry(): THREE.BufferGeometry {
     paint(at(new THREE.SphereGeometry(0.075, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2), 0.13, 0.1, 0.07), { colour: 0xe0503f }),
   ]);
 }
+
+// ───────── World features ─────────
+
+export function boulderGeometry(seed: number): THREE.BufferGeometry {
+  const random = rng(seed * 13 + 5);
+  const parts = [paint(at(blob(0.72, 1, seed, 0.42), 0, 0.42, 0, 0, random() * 6, 0, 1.15, 0.85, 1), { colour: 0x8a8d86, top: 0xc8c9bd, y0: 0, y1: 1.1, jitter: 0.12, seed })];
+  parts.push(paint(at(blob(0.42, 1, seed + 3, 0.4), 0.55, 0.2, 0.3, 0, 0, 0, 1, 0.7, 1), { colour: 0x878a83, top: 0xb9baae, y0: 0, y1: 0.5, jitter: 0.1, seed: seed + 3 }));
+  // A cap of moss on some boulders.
+  if (seed % 2) parts.push(paint(at(blob(0.5, 1, seed + 7, 0.3), -0.05, 0.92, 0.05, 0, 0, 0, 1.2, 0.28, 1.1), { colour: 0x6f9a48, top: 0x8fbf5a, y0: 0.8, y1: 1.05, jitter: 0.1, seed: seed + 7 }));
+  return merge(parts);
+}
+
+export function logGeometry(): THREE.BufferGeometry {
+  const log = new THREE.CylinderGeometry(0.28, 0.32, 2.3, 10, 1);
+  log.rotateZ(Math.PI / 2);
+  const parts = [
+    paint(at(log, 0, 0.28, 0), { colour: 0x6e4a2e, top: 0x8a6240, y0: 0, y1: 0.6, jitter: 0.1 }),
+    paint(at(new THREE.CylinderGeometry(0.25, 0.25, 0.02, 10).rotateZ(Math.PI / 2), 1.16, 0.28, 0), { colour: 0xd9b27a }),
+    paint(at(new THREE.CylinderGeometry(0.29, 0.29, 0.02, 10).rotateZ(Math.PI / 2), -1.16, 0.28, 0), { colour: 0xd9b27a }),
+    paint(at(new THREE.CylinderGeometry(0.05, 0.08, 0.6, 5), 0.4, 0.62, 0.05, 0.3, 0, -0.5), { colour: 0x6e4a2e }),
+    paint(at(blob(0.18, 0, 4, 0.3), -0.5, 0.55, 0.1, 0, 0, 0, 1.2, 0.5, 1), { colour: 0x6f9a48, jitter: 0.12 }),
+    paint(at(new THREE.SphereGeometry(0.07, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2), 0.2, 0.55, 0.2), { colour: 0xe0503f }),
+  ];
+  return merge(parts);
+}
+
+export function stumpGeometry(): THREE.BufferGeometry {
+  return merge([
+    paint(at(new THREE.CylinderGeometry(0.32, 0.4, 0.45, 9), 0, 0.22, 0), { colour: 0x6e4a2e, top: 0x7e5737, y0: 0, y1: 0.45, jitter: 0.1 }),
+    paint(at(new THREE.CylinderGeometry(0.3, 0.3, 0.02, 9), 0, 0.455, 0), { colour: 0xd9b27a, jitter: 0 }),
+    paint(at(new THREE.TorusGeometry(0.17, 0.015, 3, 12).rotateX(Math.PI / 2), 0, 0.47, 0), { colour: 0xa47e52, jitter: 0 }),
+    paint(at(new THREE.CylinderGeometry(0.05, 0.09, 0.3, 5), 0.38, 0.1, 0.1, 0, 0, 1.1), { colour: 0x6e4a2e }),
+  ]);
+}
+
+export function berryBushGeometry(): THREE.BufferGeometry {
+  const parts = [
+    paint(at(blob(0.48, 1, 31, 0.2), 0, 0.38, 0, 0, 0, 0, 1.1, 0.8, 1), { colour: 0x3f8a3a, top: 0x6ab84f, y0: 0.1, y1: 0.8, jitter: 0.1, seed: 31 }),
+    paint(at(blob(0.32, 1, 32, 0.2), 0.38, 0.3, 0.15), { colour: 0x3f8a3a, top: 0x6ab84f, y0: 0.05, y1: 0.6, jitter: 0.1, seed: 32 }),
+  ];
+  const random = rng(33);
+  for (let i = 0; i < 12; i++) {
+    const a = random() * Math.PI * 2, r = 0.35 + random() * 0.2;
+    parts.push(paint(at(new THREE.IcosahedronGeometry(0.06, 0), Math.cos(a) * r, 0.25 + random() * 0.45, Math.sin(a) * r), { colour: i % 3 ? 0x3e5fd8 : 0xe0303f, jitter: 0 }));
+  }
+  return merge(parts);
+}
+
+export function haybaleGeometry(): THREE.BufferGeometry {
+  const bale = new THREE.CylinderGeometry(0.52, 0.52, 0.95, 14);
+  bale.rotateZ(Math.PI / 2);
+  return merge([
+    paint(at(bale, 0, 0.52, 0), { colour: 0xd9b24f, top: 0xf0cf6a, y0: 0, y1: 1, jitter: 0.12 }),
+    paint(at(new THREE.TorusGeometry(0.53, 0.025, 3, 18).rotateY(Math.PI / 2), 0.25, 0.52, 0), { colour: 0x9a6a3a, jitter: 0 }),
+    paint(at(new THREE.TorusGeometry(0.53, 0.025, 3, 18).rotateY(Math.PI / 2), -0.25, 0.52, 0), { colour: 0x9a6a3a, jitter: 0 }),
+  ]);
+}
+
+export function menhirGeometry(seed: number): THREE.BufferGeometry {
+  return merge([
+    paint(at(blob(0.45, 1, seed, 0.25), 0, 1.0, 0, 0.05, 0, 0.06, 0.75, 2.3, 0.55), { colour: 0x8c8f8a, top: 0xb5b8ae, y0: 0, y1: 2, jitter: 0.1, seed }),
+    paint(at(blob(0.3, 1, seed + 1, 0.3), 0.05, 1.95, 0.1, 0, 0, 0, 1, 0.35, 0.8), { colour: 0x6f9a48, jitter: 0.12, seed: seed + 1 }),
+    paint(at(blob(0.25, 0, seed + 2, 0.3), 0.45, 0.12, 0.2, 0, 0, 0, 1, 0.6, 1), { colour: 0x8a8d86, jitter: 0.1, seed: seed + 2 }),
+  ]);
+}
+
+export function benchGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 3; i++) parts.push(paint(at(new THREE.BoxGeometry(1.5, 0.06, 0.13), 0, 0.46, -0.16 + i * 0.15), { colour: i % 2 ? 0xb07a4a : 0xa06a3e, jitter: 0.05 }));
+  for (let i = 0; i < 2; i++) parts.push(paint(at(new THREE.BoxGeometry(1.5, 0.12, 0.05), 0, 0.72 + i * 0.17, -0.27, -0.2), { colour: 0xa06a3e, jitter: 0.05 }));
+  for (const x of [-0.62, 0.62]) {
+    parts.push(paint(at(new THREE.BoxGeometry(0.07, 0.46, 0.07), x, 0.23, 0.12), { colour: 0x3b4350 }));
+    parts.push(paint(at(new THREE.BoxGeometry(0.07, 0.95, 0.07), x, 0.47, -0.25, -0.2), { colour: 0x3b4350 }));
+    parts.push(paint(at(new THREE.BoxGeometry(0.07, 0.06, 0.45), x, 0.6, -0.05), { colour: 0x3b4350 }));
+  }
+  return merge(parts);
+}
+
+export function wellGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const ring = new THREE.CylinderGeometry(0.72, 0.78, 0.7, 12, 1, true);
+  parts.push(paint(at(ring, 0, 0.35, 0), { colour: 0x9a9a92, top: 0xb9b8ad, y0: 0, y1: 0.7, jitter: 0.14 }));
+  parts.push(paint(at(new THREE.TorusGeometry(0.72, 0.09, 5, 14).rotateX(Math.PI / 2), 0, 0.7, 0), { colour: 0xc2c0b4, jitter: 0.08 }));
+  parts.push(paint(at(new THREE.CylinderGeometry(0.66, 0.66, 0.04, 12), 0, 0.42, 0), { colour: 0x2f6f8f, jitter: 0 }));
+  for (const x of [-0.65, 0.65]) parts.push(paint(at(new THREE.BoxGeometry(0.1, 1.5, 0.1), x, 1.2, 0), { colour: 0x7a5236 }));
+  parts.push(paint(at(new THREE.CylinderGeometry(0.06, 0.06, 1.4, 6).rotateZ(Math.PI / 2), 0, 1.45, 0), { colour: 0x6a4a30 }));
+  for (const side of [-1, 1]) parts.push(paint(at(new THREE.BoxGeometry(1.7, 0.07, 0.75), 0, 2.07, side * 0.3, side * 0.62), { colour: 0xc4553f, jitter: 0.06 }));
+  parts.push(paint(at(new THREE.CylinderGeometry(0.13, 0.11, 0.2, 8), 0.12, 1.15, 0), { colour: 0x8a5a3a }));
+  return merge(parts);
+}
+
+export function signpostGeometry(): THREE.BufferGeometry {
+  return merge([
+    paint(at(new THREE.BoxGeometry(0.12, 1.5, 0.12), 0, 0.75, 0), { colour: 0x6d5039 }),
+    paint(at(new THREE.BoxGeometry(1.35, 0.42, 0.07), 0.1, 1.28, 0), { colour: 0x9c7450, jitter: 0.04 }),
+    paint(at(new THREE.ConeGeometry(0.23, 0.3, 3).rotateZ(-Math.PI / 2), 0.92, 1.28, 0, 0, 0, 0, 1, 1, 0.3), { colour: 0x9c7450 }),
+  ]);
+}
+
+/** Rocky ledge behind a pond waterfall. */
+export function cliffGeometry(seed: number): THREE.BufferGeometry {
+  const random = rng(seed);
+  const parts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 7; i++) {
+    const x = (i - 3) * 0.55 + (random() - 0.5) * 0.2, h = 1.7 + random() * 0.9 - Math.abs(i - 3) * 0.25;
+    parts.push(paint(at(blob(0.65, 1, seed + i, 0.35), x, h * 0.45, -0.45 - random() * 0.3, 0, random() * 6, 0, 0.9, h * 0.8, 0.9), { colour: 0x7f8079, top: 0xa9aa9f, y0: -0.6, y1: h, jitter: 0.12, seed: seed + i }));
+  }
+  parts.push(paint(at(blob(0.9, 1, seed + 20, 0.3), 0, 2.45, -0.75, 0, 0, 0, 2.2, 0.35, 1), { colour: 0x5f8f3f, top: 0x86b856, y0: 2.3, y1: 2.7, jitter: 0.1, seed: seed + 20 }));
+  parts.push(paint(at(new THREE.BoxGeometry(0.75, 0.12, 1.0), 0, 2.38, -0.55), { colour: 0x6fc4d8, jitter: 0 }));
+  return merge(parts);
+}

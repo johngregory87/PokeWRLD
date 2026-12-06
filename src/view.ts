@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CHUNK_SIZE, traderPosition, type Biome, type Building, type TraderSite, World } from './world';
+import { CHUNK_SIZE, traderPosition, type Biome, type Building, type Feature, type TraderSite, World } from './world';
 import { CharacterFactory, type CharacterRig } from './characters';
 import { InteriorScene, type InteriorInteraction } from './interior';
 import { buildTerrain, heightIn, GROUND_COLOURS, TALL_GRASS_COLOURS, WATER_LEVEL, type ChunkTerrain } from './render/terrain';
-import { flowerGeometry, mushroomGeometry, pebbleGeometry, reedGeometry, rockGeometry, treeGeometry, tuftGeometry, type TreeKind } from './render/props';
+import { benchGeometry, berryBushGeometry, boulderGeometry, cliffGeometry, flowerGeometry, haybaleGeometry, logGeometry, menhirGeometry, mushroomGeometry, pebbleGeometry, reedGeometry, rockGeometry, signpostGeometry, stumpGeometry, treeGeometry, tuftGeometry, wellGeometry, type TreeKind } from './render/props';
 import { BuildingKit } from './render/buildings';
 import { detailTexture, sharedUniforms, stylize, waterMaterial } from './render/shading';
 import { PostFX } from './render/post';
@@ -19,6 +19,7 @@ interface ChunkView {
   group: THREE.Group;
   terrain: ChunkTerrain;
   owned: THREE.BufferGeometry[];
+  disposables: Array<{ dispose(): void }>;
   instances: THREE.InstancedMesh[];
   npcs: NpcActor[];
   boats: BoatActor[];
@@ -79,6 +80,38 @@ export class WorldView {
     reed: THREE.BufferGeometry; mushroom: THREE.BufferGeometry; rocks: THREE.BufferGeometry[]; trees: Record<TreeKind, THREE.BufferGeometry[]>;
   };
   private readonly boatParts: { hull: THREE.BufferGeometry[]; trim: THREE.BufferGeometry };
+  private readonly featureGeometry: Record<Exclude<Feature, 'falls' | 'signpost'>, THREE.BufferGeometry[]> & { signpost: THREE.BufferGeometry; cliff: THREE.BufferGeometry[] };
+  private readonly cascadeGeometry = new THREE.CylinderGeometry(0.62, 0.75, 2.5, 14, 6, true, -Math.PI * 0.42, Math.PI * 0.84);
+  private readonly foamGeometry = new THREE.RingGeometry(0.15, 1.15, 24, 2);
+  private readonly signFaceGeometry = new THREE.PlaneGeometry(1.25, 0.36);
+  private readonly cascadeMaterial = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: { uTime: sharedUniforms.uTime, uDetail: sharedUniforms.uDetail },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform float uTime; uniform sampler2D uDetail; varying vec2 vUv;
+      void main(){
+        float streak = texture2D(uDetail, vec2(vUv.x * 1.6, vUv.y * 0.35 + uTime * 0.55)).r;
+        float fine = texture2D(uDetail, vec2(vUv.x * 4.0 + 0.3, vUv.y * 0.8 + uTime * 0.9)).b;
+        vec3 water = mix(vec3(0.45, 0.78, 0.92), vec3(0.97, 1.0, 1.0), smoothstep(0.35, 0.75, streak * 0.7 + fine * 0.45));
+        float edge = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
+        float alpha = edge * (0.72 + 0.25 * streak) * smoothstep(0.0, 0.06, vUv.y);
+        gl_FragColor = vec4(water, alpha);
+        #include <colorspace_fragment>
+      }`,
+  });
+  private readonly foamMaterial = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { uTime: sharedUniforms.uTime, uDetail: sharedUniforms.uDetail },
+    vertexShader: 'varying vec2 vUv; varying vec3 vPos; void main(){ vUv = uv; vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform float uTime; uniform sampler2D uDetail; varying vec3 vPos;
+      void main(){
+        float r = length(vPos.xy);
+        float churn = texture2D(uDetail, vPos.xy * 0.6 + vec2(uTime * 0.05, -uTime * 0.08)).r;
+        float a = smoothstep(1.15, 0.4, r) * (0.55 + 0.45 * churn);
+        gl_FragColor = vec4(vec3(1.0), a * 0.85);
+        #include <colorspace_fragment>
+      }`,
+  });
   private readonly hemi: THREE.HemisphereLight;
   private readonly sun: THREE.DirectionalLight;
   private readonly post: PostFX;
@@ -127,6 +160,12 @@ export class WorldView {
       },
     };
     this.boatParts = this.makeBoatParts();
+    this.featureGeometry = {
+      boulder: [boulderGeometry(3), boulderGeometry(8), boulderGeometry(13)],
+      log: [logGeometry()], stump: [stumpGeometry()], berry: [berryBushGeometry()], haybale: [haybaleGeometry()],
+      menhir: [menhirGeometry(5), menhirGeometry(9)], bench: [benchGeometry()], well: [wellGeometry()],
+      signpost: signpostGeometry(), cliff: [cliffGeometry(41), cliffGeometry(77)],
+    };
     this.applyQuality();
     this.createPlayer();
     this.resize();
@@ -355,6 +394,7 @@ export class WorldView {
     const group = new THREE.Group();
     const terrain = buildTerrain(this.world, cx, cz);
     const owned: THREE.BufferGeometry[] = [terrain.geometry];
+    const disposables: Array<{ dispose(): void }> = [];
     const ground = new THREE.Mesh(terrain.geometry, this.terrainMaterial);
     ground.receiveShadow = true;
     group.add(ground);
@@ -385,6 +425,8 @@ export class WorldView {
     type Placement = { x: number; y: number; z: number; ry: number; s: number; colour?: number };
     const tufts: Placement[] = [], sprigs: Placement[] = [], flowers: Placement[] = [], pebbles: Placement[] = [];
     const reeds: Placement[] = [], mushrooms: Placement[] = [];
+    const features = new Map<string, Placement[]>();
+    const pushFeature = (kind: string, p: Placement) => { if (!features.has(kind)) features.set(kind, []); features.get(kind)!.push(p); };
     const rocks: Placement[][] = [[], [], []];
     const trees = new Map<string, Placement[]>();
     const npcs: NpcActor[] = [];
@@ -411,6 +453,16 @@ export class WorldView {
         }
         const s = tile.settlement;
         for (const [dx, dz] of [[-2.7, -2.7], [2.7, -2.7], [-2.7, 2.7], [2.7, 2.7]]) this.kit.lamp(s.x + 0.5 + dx, height(s.x + 0.5 + dx, s.z + 0.5 + dz), s.z + 0.5 + dz, group);
+      }
+      if (tile.feature) {
+        const fx = x + 0.5, fz = z + 0.5;
+        const roll = hash2(x, z, 711);
+        if (tile.feature === 'falls') { this.addFalls(fx, fz, Math.floor(roll * 2), group); continue; }
+        if (tile.feature === 'signpost') { this.addSignpost(fx, height(fx, fz), fz, tile.facing, tile.label ?? '', group, disposables); continue; }
+        const variants = this.featureGeometry[tile.feature].length;
+        const scale = tile.feature === 'boulder' ? 0.85 + roll * 0.5 : tile.feature === 'menhir' ? 0.9 + roll * 0.3 : 1;
+        pushFeature(`${tile.feature}:${Math.floor(roll * variants) % variants}`, { x: fx, y: height(fx, fz) - (tile.feature === 'boulder' ? 0.12 : 0.02), z: fz, ry: tile.facing, s: scale });
+        continue;
       }
       if (tile.building) {
         const key = `${tile.building.x},${tile.building.z}`;
@@ -521,6 +573,11 @@ export class WorldView {
       const [kind, variant] = key.split(':');
       add(list, this.geometry.trees[kind as TreeKind][Number(variant)], this.treeMaterial, true);
     }
+    for (const [key, list] of features) {
+      const [kind, variant] = key.split(':');
+      const geometry = this.featureGeometry[kind as Exclude<Feature, 'falls' | 'signpost'>][Number(variant)];
+      add(list, geometry, kind === 'bench' || kind === 'well' ? this.woodMaterial : this.propMaterial, true);
+    }
     if (bridgeParts.length) {
       const bridge = mergeGeometries(bridgeParts)!;
       bridgeParts.forEach((g) => g.dispose());
@@ -531,7 +588,55 @@ export class WorldView {
       group.add(mesh);
     }
     this.scene.add(group);
-    this.chunks.set(`${cx},${cz}`, { group, terrain, owned, instances, npcs, boats });
+    this.chunks.set(`${cx},${cz}`, { group, terrain, owned, disposables, instances, npcs, boats });
+  }
+
+  private addFalls(x: number, z: number, variant: number, group: THREE.Group): void {
+    const root = new THREE.Group();
+    root.position.set(x, WATER_LEVEL, z - 0.2);
+    const cliff = new THREE.Mesh(this.featureGeometry.cliff[variant], this.propMaterial);
+    cliff.position.z = -0.35;
+    cliff.castShadow = true;
+    cliff.receiveShadow = true;
+    const cascade = new THREE.Mesh(this.cascadeGeometry, this.cascadeMaterial);
+    cascade.position.set(0, 1.2, -0.55);
+    cascade.renderOrder = 3;
+    const foam = new THREE.Mesh(this.foamGeometry, this.foamMaterial);
+    foam.rotation.x = -Math.PI / 2;
+    foam.position.set(0, 0.03, 0.15);
+    foam.renderOrder = 3;
+    root.add(cliff, cascade, foam);
+    group.add(root);
+  }
+
+  private addSignpost(x: number, y: number, z: number, facing: number, label: string, group: THREE.Group, disposables: Array<{ dispose(): void }>): void {
+    const root = new THREE.Group();
+    root.position.set(x, y, z);
+    root.rotation.y = facing - Math.PI / 2;
+    const post = new THREE.Mesh(this.featureGeometry.signpost, this.woodMaterial);
+    post.castShadow = true;
+    root.add(post);
+    const canvas = document.createElement('canvas');
+    canvas.width = 512; canvas.height = 148;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#fbf1d8';
+    ctx.beginPath(); ctx.roundRect(6, 6, 500, 136, 18); ctx.fill();
+    ctx.fillStyle = '#4a3424';
+    ctx.font = '900 70px system-ui, "Segoe UI", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, 256, 78, 470);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 4;
+    const material = new THREE.MeshBasicMaterial({ map: texture, toneMapped: false });
+    disposables.push(texture, material);
+    for (const side of [1, -1]) {
+      const face = new THREE.Mesh(this.signFaceGeometry, material);
+      face.position.set(0.06, 1.28, side * 0.04);
+      if (side < 0) face.rotation.y = Math.PI;
+      root.add(face);
+    }
+    group.add(root);
   }
 
   private bridgeTile(x: number, z: number, parts: THREE.BufferGeometry[]): void {
@@ -565,6 +670,7 @@ export class WorldView {
     if (!chunk) return;
     this.scene.remove(chunk.group);
     chunk.owned.forEach((g) => g.dispose());
+    chunk.disposables.forEach((d) => d.dispose());
     for (const mesh of chunk.instances) mesh.dispose();
     this.chunks.delete(key);
   }
@@ -707,6 +813,8 @@ export class WorldView {
     window.removeEventListener('resize', this.resize);
     for (const key of [...this.chunks.keys()]) this.dropChunk(key);
     const g = this.geometry;
+    for (const list of Object.values(this.featureGeometry)) (Array.isArray(list) ? list : [list]).forEach((geo) => geo.dispose());
+    [this.cascadeGeometry, this.foamGeometry, this.signFaceGeometry, this.cascadeMaterial, this.foamMaterial].forEach((d) => d.dispose());
     [g.tuft, g.sprig, g.flower, g.pebble, g.reed, g.mushroom, ...g.rocks, ...Object.values(g.trees).flat(), ...this.boatParts.hull, this.boatParts.trim].forEach((geo) => geo.dispose());
     [this.terrainMaterial, this.waterMat, this.grassMaterial, this.sprigMaterial, this.treeMaterial, this.propMaterial, this.woodMaterial].forEach((m) => m.dispose());
     this.kit.dispose();

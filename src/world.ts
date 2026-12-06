@@ -5,6 +5,21 @@ const BIOME_SIZE = 480;
 export type TileKind = 'water' | 'grass' | 'ground' | 'road' | 'bridge' | 'plaza';
 export type Biome = 'grassland' | 'meadow' | 'forest' | 'jungle' | 'mountain' | 'desert' | 'swamp' | 'tundra' | 'savanna' | 'river' | 'coast' | 'ocean';
 export type BuildingKind = 'centre' | 'shop' | 'house';
+/** Scenery placed by the world generator. Obstacles block walking; the rest are decoration. */
+export type Feature = 'boulder' | 'log' | 'stump' | 'berry' | 'haybale' | 'menhir' | 'bench' | 'well' | 'signpost' | 'falls';
+const OBSTACLES: ReadonlySet<Feature> = new Set(['boulder', 'log', 'haybale', 'menhir', 'bench', 'well']);
+const FEATURE_TABLE: Partial<Record<Biome, Array<[Feature, number]>>> = {
+  grassland: [['boulder', 0.006], ['log', 0.004], ['stump', 0.006], ['berry', 0.012], ['menhir', 0.0015]],
+  meadow: [['berry', 0.015], ['haybale', 0.008], ['stump', 0.004], ['menhir', 0.002]],
+  forest: [['log', 0.02], ['stump', 0.025], ['boulder', 0.006], ['berry', 0.008]],
+  jungle: [['log', 0.025], ['boulder', 0.008], ['stump', 0.01]],
+  mountain: [['boulder', 0.05], ['menhir', 0.004]],
+  desert: [['boulder', 0.02]],
+  swamp: [['log', 0.03], ['stump', 0.02]],
+  tundra: [['boulder', 0.025]],
+  savanna: [['boulder', 0.012], ['haybale', 0.006], ['stump', 0.005]],
+  coast: [['boulder', 0.008], ['log', 0.006]],
+};
 
 export interface Settlement {
   x: number;
@@ -50,7 +65,16 @@ export interface Tile {
   tree: boolean;
   building: Building | null;
   settlement: Settlement | null;
+  feature: Feature | null;
+  /** True when a feature blocks walking. */
+  obstacle: boolean;
+  /** Text for signposts (the settlement they point to). */
+  label: string | null;
+  /** Facing for oriented features, in radians. */
+  facing: number;
 }
+
+export interface PondSite { x: number; z: number; radius: number; falls: boolean }
 
 export interface BoatSite { x: number; z: number; variant: number; heading: number }
 
@@ -237,6 +261,35 @@ export class World {
     return false;
   }
 
+  /** Small ponds scattered across the countryside, kept clear of towns and the start. */
+  private pondSite(ix: number, iz: number): PondSite | null {
+    const grid = 40;
+    if (this.hash(ix, iz, 401) >= 0.42) return null;
+    const x = ix * grid + 8 + this.hash(ix, iz, 402) * 24;
+    const z = iz * grid + 8 + this.hash(ix, iz, 403) * 24;
+    if (Math.hypot(x, z) < 34) return null;
+    const settlement = this.settlementAtGrid(Math.round(x / REGION_SIZE), Math.round(z / REGION_SIZE));
+    if (settlement && Math.hypot(x - settlement.x, z - settlement.z) < settlement.radius + 9) return null;
+    const regionX = Math.round(x / REGION_SIZE) * REGION_SIZE, regionZ = Math.round(z / REGION_SIZE) * REGION_SIZE;
+    if (Math.hypot(x - (regionX - 23), z - (regionZ - 17)) < 12) return null;
+    const radius = 2.2 + this.hash(ix, iz, 404) * 2.8;
+    const biome = this.landBiome(x, z);
+    const falls = radius > 3 && ['mountain', 'forest', 'jungle', 'tundra', 'grassland'].includes(biome) && this.hash(ix, iz, 406) < 0.6;
+    return { x, z, radius, falls };
+  }
+
+  private pondAt(x: number, z: number): PondSite | null {
+    const grid = 40;
+    const gx = Math.floor(x / grid), gz = Math.floor(z / grid);
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const site = this.pondSite(gx + dx, gz + dz);
+      if (!site) continue;
+      const rough = (this.noise(x * 0.4, z * 0.4, 405) - 0.5) * 1.4;
+      if (Math.hypot(x + 0.5 - site.x, z + 0.5 - site.z) < site.radius + rough) return site;
+    }
+    return null;
+  }
+
   boatInChunk(cx: number, cz: number): BoatSite | null {
     if (this.hash(cx, cz, 311) >= 0.46) return null;
     const x = cx * CHUNK_SIZE + 4 + Math.floor(this.hash(cx, cz, 312) * (CHUNK_SIZE - 8));
@@ -262,10 +315,15 @@ export class World {
     const lake = Math.hypot(x - lakeX, z - lakeZ) < 7 + this.noise(x * 0.15, z * 0.15, 19) * 3;
     const riverBand = Math.round((x - 58) / BIOME_SIZE);
     const riverX = riverBand * BIOME_SIZE + 58 + Math.sin(z * 0.012 + riverBand * 1.7) * 18 + (this.noise(z * 0.015, riverBand * 0.7, 25) - 0.5) * 12;
-    const river = (riverBand === 0 || this.hash(riverBand, 0, 205) < 0.57) && Math.abs(x - riverX) < 2.5;
+    const riverNS = (riverBand === 0 || this.hash(riverBand, 0, 205) < 0.57) && Math.abs(x - riverX) < 2.5;
+    const riverBandZ = Math.round((z - 236) / BIOME_SIZE);
+    const riverZ = riverBandZ * BIOME_SIZE + 236 + Math.sin(x * 0.011 + riverBandZ * 2.3) * 22 + (this.noise(x * 0.015, riverBandZ * 0.9, 26) - 0.5) * 12;
+    const riverEW = this.hash(0, riverBandZ, 206) < 0.5 && Math.abs(z - riverZ) < 2.2;
+    const river = riverNS || riverEW;
+    const pond = !settlement && distFromSpawn > 25 ? this.pondAt(x, z) : null;
     const ocean = shore < 0.42 && distFromSpawn > 55;
     const island = ocean && !settlement && this.oceanIslandAt(x, z);
-    const water = !settlement && !meadow && !island && (lake || river || ocean) && distFromSpawn > 13;
+    const water = !settlement && !meadow && !island && (lake || river || ocean || pond !== null) && distFromSpawn > 13;
     const roadX = Math.abs(x - Math.round(x / REGION_SIZE) * REGION_SIZE - Math.sin(z * 0.025) * 2) < 1.15;
     const roadZ = Math.abs(z - Math.round(z / REGION_SIZE) * REGION_SIZE - Math.sin(x * 0.025) * 2) < 1.15;
     const road = !ocean && (roadX || roadZ);
@@ -286,6 +344,38 @@ export class World {
     };
     const tree = !settlement && kind === 'ground' && this.hash(x, z, 61) < treeDensity[biome];
     const shade = 0.88 + this.hash(x, z, 72) * 0.24;
-    return { kind, biome, island, shade, tree, building, settlement };
+    let feature: Feature | null = null;
+    let label: string | null = null;
+    let facing = 0;
+    if (water && pond?.falls && kind === 'water' && x === Math.floor(pond.x) && z === Math.floor(pond.z - pond.radius + 1.2)) feature = 'falls';
+    if (!water && !settlement && !road && !tree && kind === 'ground' && distFromSpawn > 12 && ((x + z) & 1) === 0) {
+      const roll = this.hash(x, z, 501);
+      let total = 0;
+      for (const [candidate, chance] of FEATURE_TABLE[biome] ?? []) {
+        total += chance;
+        if (roll < total) { feature = candidate; break; }
+      }
+      if (feature) facing = this.hash(x, z, 502) * Math.PI * 2;
+    }
+    // Town furniture: benches along the main street and a well in a back yard.
+    const home = this.settlementAtGrid(Math.round(x / REGION_SIZE), Math.round(z / REGION_SIZE));
+    if (settlement && !building && kind === 'ground') {
+      const f = settlement.kind === 'city' ? 8 : 9;
+      const dx = x - settlement.x, dz = z - settlement.z;
+      if ((dx === f && dz === -2) || (dx === -f && dz === 2)) { feature = 'bench'; facing = dz < 0 ? Math.PI : 0; }
+      else if (dx === -f && dz === -f) feature = 'well';
+    }
+    // Signposts beside each road into a settlement.
+    if (!settlement && home && !water && !building) {
+      const edge = home.radius + 3;
+      const nx = Math.round(home.x + Math.sin(z * 0.025) * 2) + 2, sx = Math.round(home.x + Math.sin(z * 0.025) * 2) - 2;
+      const ez = Math.round(home.z + Math.sin(x * 0.025) * 2) - 2, wz = Math.round(home.z + Math.sin(x * 0.025) * 2) + 2;
+      if ((z === home.z - edge && x === nx) || (z === home.z + edge && x === sx) || (x === home.x + edge && z === ez) || (x === home.x - edge && z === wz)) {
+        feature = 'signpost';
+        label = home.name;
+        facing = Math.atan2(home.x - x, home.z - z);
+      }
+    }
+    return { kind, biome, island, shade, tree, building, settlement, feature, obstacle: feature !== null && OBSTACLES.has(feature), label, facing };
   }
 }
