@@ -41,6 +41,14 @@ export interface SaveData {
   trackedSpeciesId: number | null;
   trackedMisses: number;
   trackedLocationIndex: number;
+  /** Trainer profile (added after v2; optional so older saves stay valid). */
+  trainerName?: string;
+  /** World units walked or sailed, roughly metres. */
+  distance?: number;
+  /** Seconds played. */
+  playTime?: number;
+  createdAt?: number;
+  savedAt?: number;
 }
 
 export interface Battle {
@@ -116,9 +124,9 @@ export class Game {
 
   constructor(data: SaveData) { this.data = data; }
 
-  static fresh(seed: string, starterId = randomStarter(), starterShiny = false): Game {
+  static fresh(seed: string, starterId = randomStarter(), starterShiny = false, trainerName = 'Trainer'): Game {
     if (!(STARTER_IDS as readonly number[]).includes(starterId)) throw new Error(`Invalid starter ${starterId}`);
-    return new Game({ version: 2, rosterVersion: ROSTER_VERSION, seed, x: 1.5, z: 1.5, heading: Math.PI, money: 500, balls: 8, greatBalls: 0, ultraBalls: 0, potions: 3, stones: 0, linkCables: 0, surf: false, rod: false, tracker: false, party: [makePokemon(starterId, 5, starterShiny)], storage: [], seen: [starterId], caught: [starterId], shinySeen: starterShiny ? [starterId] : [], shinyCaught: starterShiny ? [starterId] : [], trades: [], trackedSpeciesId: null, trackedMisses: 0, trackedLocationIndex: 0 });
+    return new Game({ version: 2, rosterVersion: ROSTER_VERSION, seed, x: 1.5, z: 1.5, heading: Math.PI, money: 500, balls: 8, greatBalls: 0, ultraBalls: 0, potions: 3, stones: 0, linkCables: 0, surf: false, rod: false, tracker: false, party: [makePokemon(starterId, 5, starterShiny)], storage: [], seen: [starterId], caught: [starterId], shinySeen: starterShiny ? [starterId] : [], shinyCaught: starterShiny ? [starterId] : [], trades: [], trackedSpeciesId: null, trackedMisses: 0, trackedLocationIndex: 0 , trainerName: trainerName.trim().slice(0, 14) || 'Trainer', distance: 0, playTime: 0, createdAt: Date.now() });
   }
 
   get lead(): Pokemon { return this.data.party.find((mon) => mon.hp > 0) ?? this.data.party[0]; }

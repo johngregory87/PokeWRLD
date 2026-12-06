@@ -22,7 +22,7 @@
     </div>
 
     <div id="menu" role="toolbar" aria-label="Game menu">
-      <button id="party-button" class="hud-button" aria-label="Party"><span class="hud-button-icon"></span><span class="hud-button-label">Party</span></button>
+      <button id="bag-button" class="hud-button" aria-label="Bag"><span class="hud-button-icon"></span><span class="hud-button-label">Bag</span></button>
       <button id="dex-button" class="hud-button" aria-label="Pokédex"><span class="hud-button-icon"></span><span class="hud-button-label">Pokédex</span></button>
       <button id="fish-button" class="hud-button" aria-label="Fish (F)" hidden><span class="hud-button-icon"></span><span class="hud-button-label">Fish</span></button>
       <button id="settings-button" class="hud-button" aria-label="Settings"><span class="hud-button-icon"></span><span class="hud-button-label">Settings</span></button>
@@ -60,13 +60,7 @@
 
     <div id="overlay" hidden><div id="dialog" role="dialog" aria-modal="true"></div></div>
 
-    <details id="toolbar"><summary aria-label="World and save options"><span class="toolbar-icon"></span><span>World</span></summary><div class="toolbar-content">
-      <label>World seed <input id="seed" aria-label="World seed" /></label>
-      <div class="toolbar-row"><button id="new-world">New world</button><button id="save">Save</button></div>
-      <div class="toolbar-row"><button id="export-save">Export</button><button id="import-save">Import</button></div>
-      <div id="world-position" class="toolbar-meta"></div>
-      <input id="import-file" type="file" accept="application/json,.json" hidden />
-    </div></details>
+    <input id="import-file" type="file" accept="application/json,.json" hidden />
     <script type="module" src="/src/app.ts"></script>
   </body>
 </html>

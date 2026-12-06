@@ -12,7 +12,6 @@ import { steer } from './controls';
 const SAVE_KEY = 'pokewrld.game.v2';
 const OLD_SAVE_KEY = 'pokewrld.exploration.v1';
 const gameElement = document.querySelector<HTMLDivElement>('#game')!;
-const seedElement = document.querySelector<HTMLInputElement>('#seed')!;
 const placeElement = document.querySelector<HTMLDivElement>('#place')!;
 const positionElement = document.querySelector<HTMLDivElement>('#position')!;
 const progressElement = document.querySelector<HTMLDivElement>('#progress')!;
@@ -25,8 +24,13 @@ const overlayElement = document.querySelector<HTMLDivElement>('#overlay')!;
 const dialogElement = document.querySelector<HTMLDivElement>('#dialog')!;
 const keys = new Set<string>();
 
-type Panel = 'starter' | 'party' | 'dex' | 'centre' | 'pc' | 'shop' | 'house' | 'trader' | 'settings' | null;
-interface StarterOffer { seed: string; speciesId: number | null; generation: number; shiny: boolean; replaceGame: boolean }
+type Panel = 'starter' | 'party' | 'bag' | 'dex' | 'centre' | 'pc' | 'shop' | 'house' | 'trader' | 'settings' | null;
+interface StarterOffer { seed: string; speciesId: number | null; generation: number; shiny: boolean; replaceGame: boolean; name: string; step: 'name' | 'starter'; slot: number }
+const SLOT_COUNT = 3;
+const LAST_SLOT_KEY = 'pokewrld.lastSlot';
+const slotKey = (slot: number): string => `pokewrld.slot.${slot}`;
+let currentSlot = 1;
+let pendingSlotAction: string | null = null;
 interface UiSettings { largeText: boolean; highContrast: boolean; reducedMotion: boolean; zoom: number; music: boolean; effects: boolean; volume: number; quality: GraphicsQuality }
 const SETTINGS_KEY = 'pokewrld.settings.v1';
 let panel: Panel = null;
@@ -96,39 +100,61 @@ function parseSave(raw: string): SaveData | null {
   if (!Number.isInteger(data.trackedMisses) || data.trackedMisses < 0) data.trackedMisses = 0;
   if (!Number.isInteger(data.trackedLocationIndex) || data.trackedLocationIndex < 0 || data.trackedLocationIndex > 8) data.trackedLocationIndex = 0;
   if (data.inside && (!Number.isInteger(data.inside.x) || !Number.isInteger(data.inside.z) || !Number.isFinite(data.inside.px) || !Number.isFinite(data.inside.pz) || Math.abs(data.inside.px) > 4.5 || Math.abs(data.inside.pz) > 3.7)) data.inside = undefined;
+  if (typeof data.trainerName !== 'string' || !data.trainerName.trim()) data.trainerName = 'Trainer';
+  data.trainerName = data.trainerName.trim().slice(0, 14);
+  if (!Number.isFinite(data.distance) || data.distance! < 0) data.distance = 0;
+  if (!Number.isFinite(data.playTime) || data.playTime! < 0) data.playTime = 0;
   data.rosterVersion = ROSTER_VERSION;
   return data as SaveData;
 }
 
-function load(): Game | null {
+function readSlot(slot: number): SaveData | null {
   try {
+    const raw = localStorage.getItem(slotKey(slot));
+    return raw ? parseSave(raw) : null;
+  } catch { return null; }
+}
+
+/** Older builds kept one save; move it into slot 1 the first time slots are used. */
+function migrateLegacySave(): void {
+  try {
+    for (let slot = 1; slot <= SLOT_COUNT; slot++) if (localStorage.getItem(slotKey(slot))) return;
     const saved = localStorage.getItem(SAVE_KEY);
-    if (saved) {
-      const data = parseSave(saved);
-      if (data) return new Game(data);
-    }
+    if (saved && parseSave(saved)) { localStorage.setItem(slotKey(1), saved); return; }
     const old = localStorage.getItem(OLD_SAVE_KEY);
     if (old) {
       const data = JSON.parse(old) as { seed?: string; x?: number; z?: number };
       if (typeof data.seed === 'string' && Number.isFinite(data.x) && Number.isFinite(data.z)) {
-        const game = Game.fresh(data.seed);
-        game.data.x = data.x!;
-        game.data.z = data.z!;
-        return game;
+        const legacy = Game.fresh(data.seed);
+        legacy.data.x = data.x!;
+        legacy.data.z = data.z!;
+        localStorage.setItem(slotKey(1), JSON.stringify(legacy.data));
       }
     }
-  } catch { /* invalid or inaccessible save */ }
+  } catch { /* storage unavailable */ }
+}
+
+function load(): Game | null {
+  migrateLegacySave();
+  let last = 1;
+  try { last = Number(localStorage.getItem(LAST_SLOT_KEY)) || 1; } catch { /* storage unavailable */ }
+  if (last < 1 || last > SLOT_COUNT) last = 1;
+  for (const slot of [last, ...Array.from({ length: SLOT_COUNT }, (_, i) => i + 1).filter((n) => n !== last)]) {
+    const data = readSlot(slot);
+    if (data) { currentSlot = slot; return new Game(data); }
+  }
+  currentSlot = last;
   return null;
 }
 
 const loadedGame = load();
 let game = loadedGame ?? Game.fresh(randomSeed());
 if (!loadedGame) {
-  starterOffer = { seed: game.data.seed, speciesId: null, generation: 1, shiny: Math.random() < 1 / SHINY_ODDS, replaceGame: false };
+  starterOffer = { seed: game.data.seed, speciesId: null, generation: 1, shiny: Math.random() < 1 / SHINY_ODDS, replaceGame: false, name: '', step: 'name', slot: currentSlot };
   panel = 'starter';
 }
 let world = new World(game.data.seed);
-let view = new WorldView(gameElement, world);
+let view = new WorldView(gameElement, world, loadSettings().quality);
 view.setFacing(game.data.heading, true);
 function restoreInterior(): void {
   const inside = game.data.inside;
@@ -140,7 +166,6 @@ function restoreInterior(): void {
 restoreInterior();
 const settings = loadSettings();
 const audio = new GameAudio();
-seedElement.value = game.data.seed;
 
 function applySettings(): void {
   document.body.classList.toggle('large-text', settings.largeText);
@@ -163,9 +188,35 @@ function showMessage(text: string): void {
 function save(announce = false): void {
   if (starterOffer && !starterOffer.replaceGame) return;
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(game.data));
+    game.data.savedAt = Date.now();
+    localStorage.setItem(slotKey(currentSlot), JSON.stringify(game.data));
+    localStorage.setItem(LAST_SLOT_KEY, String(currentSlot));
     if (announce) showMessage('Game saved.');
   } catch { if (announce) showMessage('Could not save to this browser.'); }
+}
+
+/** Replace the running game, world and view with another save. */
+function startSession(data: SaveData): void {
+  view.dispose();
+  game = new Game(data);
+  world = new World(data.seed);
+  view = new WorldView(gameElement, world, settings.quality);
+  applySettings();
+  view.setFacing(game.data.heading, true);
+  restoreInterior();
+  panel = null;
+  activeTrader = null;
+  activeBuilding = null;
+  overlayElement.hidden = true;
+  encounterDistance = 0;
+  lastEnteredDoor = null;
+}
+
+function beginNewGame(slot: number, seed = randomSeed(), name = ''): void {
+  audio.play('menu');
+  starterOffer = { seed, speciesId: null, generation: 1, shiny: Math.random() < 1 / SHINY_ODDS, replaceGame: true, name, step: 'name', slot };
+  panel = 'starter';
+  renderPanel();
 }
 
 // Older saves can be standing on a walkway that has become open sea.
@@ -558,6 +609,65 @@ function tradeCard(speciesId: number, heading: string): string {
   return `<div class="trade-card"><span class="trade-role">${heading}</span><div class="mon-art" style="${artBackground(speciesId)};width:140px;height:120px">${portrait(speciesId)}</div><strong>${displayName(entry.name)}</strong><div class="types">${entry.types.map(typeChip).join('')}</div><span class="${owned.total ? 'trade-owned' : 'trade-missing'}">You own ${owned.total}</span><small class="hint-text">${owned.party} in party · ${owned.storage} in storage${owned.shiny ? ` · ✦ ${owned.shiny} shiny` : ''}</small></div>`;
 }
 
+function formatDistance(units: number): string {
+  return units >= 1000 ? `${(units / 1000).toFixed(units >= 100000 ? 0 : 1)} km` : `${Math.round(units)} m`;
+}
+
+function formatPlayTime(seconds: number): string {
+  const h = Math.floor(seconds / 3600), m = Math.floor(seconds / 60) % 60;
+  return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
+}
+
+function trainerId(data: SaveData): string {
+  let hash = 2166136261;
+  for (const char of `${data.seed}:${data.trainerName}:${data.createdAt ?? 0}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  return String((hash >>> 0) % 100000).padStart(5, '0');
+}
+
+function trainerAvatar(kind: 'player' | 'oak' = 'player'): string {
+  const hat = kind === 'oak' ? '' : '<path d="M14 30c0-12 8-20 18-20s18 8 18 20z" fill="#e2463f"/><path d="M12 29h40v5H12z" fill="#fff"/><path d="M30 29h24c2 0 3 3 0 4H30z" fill="#e2463f"/><circle cx="32" cy="21" r="3.5" fill="#fff"/>';
+  const hair = kind === 'oak' ? '<path d="M15 30c0-12 8-18 17-18s17 6 17 18c-4-6-10-8-17-8s-13 2-17 8z" fill="#9a9aa0"/>' : '<path d="M16 32c2 4 4 6 4 6M48 32c-2 4-4 6-4 6" stroke="#3a2a24" stroke-width="4" stroke-linecap="round"/>';
+  const coat = kind === 'oak' ? '#f4f1ea' : '#2f6fcf';
+  return `<svg class="avatar" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="${kind === 'oak' ? '#e8f1e6' : '#fff1c9'}"/>
+    <path d="M10 64c2-12 10-18 22-18s20 6 22 18z" fill="${coat}"/><path d="M27 46l5 8 5-8" fill="${kind === 'oak' ? '#7a5a3a' : '#f6f1e4'}"/>
+    <circle cx="32" cy="32" r="15" fill="#f0c3a0"/>${hair}${hat}
+    <ellipse cx="26.5" cy="34" rx="2" ry="2.8" fill="#26222c"/><ellipse cx="37.5" cy="34" rx="2" ry="2.8" fill="#26222c"/>
+    <path d="M28 40q4 3 8 0" stroke="#b5654f" stroke-width="2" fill="none" stroke-linecap="round"/></svg>`;
+}
+
+function trainerCard(): string {
+  const d = game.data;
+  const started = d.createdAt ? new Date(d.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+  return `<section class="trainer-card">
+    <div class="tc-top"><span class="tc-brand">TRAINER CARD</span><span class="tc-id">ID No. ${trainerId(d)}</span></div>
+    <div class="tc-body">${trainerAvatar()}
+      <div class="tc-name"><small>Name</small><strong>${d.trainerName}</strong><span class="tc-seed">World ${d.seed}</span></div>
+      <dl class="tc-stats">
+        <div><dt>Pokédex</dt><dd>${d.caught.length} caught · ${d.seen.length} seen</dd></div>
+        <div><dt>Shiny</dt><dd>✦ ${d.shinyCaught.length}</dd></div>
+        <div><dt>Money</dt><dd>₽${d.money.toLocaleString()}</dd></div>
+        <div><dt>Distance</dt><dd>${formatDistance(d.distance ?? 0)}</dd></div>
+        <div><dt>Play time</dt><dd>${formatPlayTime(d.playTime ?? 0)}</dd></div>
+        <div><dt>Started</dt><dd>${started}</dd></div>
+      </dl>
+    </div>
+    <div class="tc-party">${d.party.map((mon) => portrait(mon.speciesId, 'mini', mon.shiny)).join('')}</div>
+  </section>`;
+}
+
+function slotCard(slot: number): string {
+  const data = slot === currentSlot ? game.data : readSlot(slot);
+  const confirmNew = pendingSlotAction === `slot-new:${slot}`, confirmDelete = pendingSlotAction === `slot-delete:${slot}`;
+  if (!data) return `<div class="slot-card empty"><span class="slot-no">${slot}</span><div><strong>Empty slot</strong><small>Start a fresh adventure here</small></div><div class="slot-actions"><button class="btn-small btn-primary" data-action="slot-new" data-slot="${slot}">New game</button></div></div>`;
+  const current = slot === currentSlot;
+  return `<div class="slot-card${current ? ' current' : ''}"><span class="slot-no">${slot}</span>
+    <div><strong>${data.trainerName ?? 'Trainer'}${current ? ' <span class="lead-badge">Playing</span>' : ''}</strong>
+    <small>Pokédex ${data.caught.length} · ${formatPlayTime(data.playTime ?? 0)} · World ${data.seed}${data.savedAt ? ` · saved ${new Date(data.savedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : ''}</small></div>
+    <div class="slot-actions">${current ? '' : `<button class="btn-small btn-blue" data-action="slot-load" data-slot="${slot}">Load</button>`}
+      <button class="btn-small${confirmNew ? ' btn-primary' : ''}" data-action="slot-new" data-slot="${slot}">${confirmNew ? 'Tap again to overwrite' : 'New game'}</button>
+      ${current ? '' : `<button class="btn-small${confirmDelete ? ' btn-primary' : ''}" data-action="slot-delete" data-slot="${slot}">${confirmDelete ? 'Tap again to delete' : 'Delete'}</button>`}</div></div>`;
+}
+
 function toggle(action: string, label: string, detail: string, on: boolean): string {
   return `<div class="setting"><span>${label}<small>${detail}</small></span><button class="switch" role="switch" aria-checked="${on}" aria-label="${label}" data-action="${action}"></button></div>`;
 }
@@ -568,21 +678,30 @@ function renderPanel(): void {
   if (!panel) { overlayElement.hidden = true; return; }
   overlayElement.hidden = false;
   dialogElement.className = `sheet-${panel}`;
-  if (panel === 'starter' && starterOffer) {
+  if (panel === 'starter' && starterOffer && starterOffer.step === 'name') {
+    const offer = starterOffer;
+    dialogElement.innerHTML = sheet({ theme: 'starter', icon: 'oak', title: 'Professor Oak', subtitle: offer.replaceGame ? `New adventure · slot ${offer.slot}` : 'Welcome!', closable: offer.replaceGame,
+      body: `<div class="oak-intro">${trainerAvatar('oak')}<div class="speech">Hello there! Welcome to the world of Pokémon — a land that stretches on forever, with every species out there somewhere. Before we begin… what's your name?</div></div>
+        <label class="name-field"><span>Your name</span><input id="trainer-name" maxlength="14" autocomplete="off" spellcheck="false" placeholder="e.g. Red" value="${offer.name.replace(/"/g, '&quot;')}" /></label>`,
+      footer: `${offer.replaceGame ? '<button data-action="cancel-starter">Cancel</button>' : ''}<button class="btn-primary" data-action="name-continue">Continue</button>` });
+    const input = dialogElement.querySelector<HTMLInputElement>('#trainer-name')!;
+    input.addEventListener('keydown', (event) => { if (event.key === 'Enter') dialogElement.querySelector<HTMLButtonElement>('[data-action="name-continue"]')?.click(); });
+    window.setTimeout(() => input.focus(), 60);
+  } else if (panel === 'starter' && starterOffer) {
     const offer = starterOffer;
     const choices = STARTER_IDS.slice((offer.generation - 1) * 3, offer.generation * 3).map(species);
     const selected = offer.speciesId ? species(offer.speciesId) : null;
     const missing = choices.filter((entry) => !hasSpriteCode(entry.id)).map((entry) => entry.id);
     if (missing.length) void loadSpriteCode(missing).then(() => { if (panel === 'starter') renderPanel(); });
     if (selected && !hasSpriteCode(selected.id, offer.shiny)) void loadSpriteCode([selected.id], offer.shiny).then(() => { if (panel === 'starter' && starterOffer?.speciesId === selected.id) renderPanel(); });
-    const body = `<div class="speech">Welcome to the world of Pokémon! This land stretches on forever — towns, forests, deserts and seas, with every species out there somewhere. Pick a generation, then choose your first partner.</div>
+    const body = `<div class="speech">${offer.name}, is it? A fine name! Now, every trainer needs a partner. Pick a generation, then choose your first Pokémon.</div>
       <div class="gen-tabs" role="group" aria-label="Choose a Pokémon generation">${Array.from({ length: STARTER_IDS.length / 3 }, (_, i) => `<button class="gen-tab" data-action="starter-generation" data-generation="${i + 1}" aria-pressed="${offer.generation === i + 1}">Gen ${i + 1}</button>`).join('')}</div>
       <div class="starter-options">${choices.map((entry) => {
         const chosen = offer.speciesId === entry.id;
         return `<button class="starter-option" style="--type:${typeColour(entry.types[0])}" data-action="select-starter" data-species="${entry.id}" aria-pressed="${chosen}">${chosen && offer.shiny ? sparkleBurst(5) : ''}${portrait(entry.id, 'starter-option-art', chosen && offer.shiny)}<strong>${chosen && offer.shiny ? '✦ ' : ''}${displayName(entry.name)}</strong><span class="types">${entry.types.map(typeChip).join('')}</span></button>`;
       }).join('')}</div>`;
     const footer = `<div class="starter-foot" style="width:100%"><span class="hint-text">${selected ? `${offer.shiny ? '✦ A rare shiny! ' : ''}${displayName(selected.name)} · Lv 5 · Generation ${offer.generation}${offer.generation === 10 ? ' preview' : ''}` : 'Select a Pokémon to continue.'}</span>
-      ${offer.replaceGame ? '<button data-action="cancel-starter">Keep current game</button>' : ''}<button class="btn-primary" data-action="accept-starter" ${selected ? '' : 'disabled'}>${selected ? `Start with ${displayName(selected.name)}` : 'Choose a partner'}</button></div>`;
+      <button data-action="name-back">Back</button>${offer.replaceGame ? '<button data-action="cancel-starter">Cancel</button>' : ''}<button class="btn-primary" data-action="accept-starter" ${selected ? '' : 'disabled'}>${selected ? `Start with ${displayName(selected.name)}` : 'Choose a partner'}</button></div>`;
     dialogElement.innerHTML = sheet({ theme: 'starter', icon: 'oak', title: 'Professor Oak', subtitle: offer.replaceGame ? `New world · seed ${offer.seed}` : 'Choose your first partner', body, footer, closable: offer.replaceGame });
   } else if (panel === 'party') {
     const lead = game.lead;
@@ -634,6 +753,28 @@ function renderPanel(): void {
         ${shopCard('raft', 'Raft', RAFT_PRICE, 'Sail rivers, lakes and oceans', 'buy-raft', undefined, game.data.surf)}
         </div>`,
       footer: `<span class="money-banner" style="margin-right:auto">${icon('coin')}₽${game.data.money.toLocaleString()}</span>` });
+  } else if (panel === 'bag') {
+    const items: Array<[ItemKind, string, number, string]> = [
+      ['poke', 'Poké Ball', game.data.balls, 'Standard catch rate'],
+      ['great', 'Great Ball', game.data.greatBalls, '1.5× catch rate'],
+      ['ultra', 'Ultra Ball', game.data.ultraBalls, '2× catch rate'],
+      ['potion', 'Potion', game.data.potions, 'Restores 20 HP in battle'],
+      ['stone', 'Evolution Item', game.data.stones, 'Evolves item-triggered Pokémon'],
+      ['cable', 'Link Cable', game.data.linkCables, 'Evolves trade-triggered Pokémon'],
+    ];
+    const keyItems: Array<[ItemKind, string, boolean, string]> = [
+      ['rod', 'Fishing Rod', game.data.rod, 'Fish from the shore with F'],
+      ['tracker', 'Pokémon Tracker', game.data.tracker, 'Track species from the Pokédex'],
+      ['raft', 'Raft', game.data.surf, 'Sail across rivers, lakes and seas'],
+    ];
+    const owned = items.filter(([, , count]) => count > 0);
+    const keys = keyItems.filter(([, , has]) => has);
+    dialogElement.innerHTML = sheet({ theme: 'bag', icon: 'bag', title: 'Bag', subtitle: `${game.data.trainerName}'s belongings`,
+      body: `${trainerCard()}
+        <h3>Items</h3>
+        ${owned.length ? `<div class="bag-grid-panel">${owned.map(([kind, name, count, detail]) => `<div class="bag-item">${itemArt(kind)}<div><strong>${name}</strong><small>${detail}</small></div><span class="bag-count">× ${count}</span></div>`).join('')}</div>` : '<p class="muted">Your bag is empty. Visit a Poké Mart to stock up.</p>'}
+        <h3>Key items</h3>
+        ${keys.length ? `<div class="bag-grid-panel">${keys.map(([kind, name, , detail]) => `<div class="bag-item">${itemArt(kind)}<div><strong>${name}</strong><small>${detail}</small></div></div>`).join('')}</div>` : '<p class="muted">No key items yet — the Poké Mart sells a Fishing Rod, a Tracker and a Raft.</p>'}` });
   } else if (panel === 'settings') {
     dialogElement.innerHTML = sheet({ theme: 'settings', icon: 'settings', title: 'Settings', subtitle: 'Display, sound and controls',
       body: `<div class="setting-list">
@@ -646,6 +787,13 @@ function renderPanel(): void {
         ${toggle('toggle-effects', 'Sound effects', 'Footsteps, battles and menus', settings.effects)}
         <div class="setting"><span>Volume<small>Music and effects</small></span><div class="stepper"><button class="icon-button" data-action="volume-down" aria-label="Lower volume">−</button><strong>${Math.round(settings.volume * 100)}%</strong><button class="icon-button" data-action="volume-up" aria-label="Raise volume">+</button></div></div>
         </div>
+        <h3 style="margin-top:20px">Save slots</h3>
+        <div class="slot-list">${Array.from({ length: SLOT_COUNT }, (_, i) => slotCard(i + 1)).join('')}</div>
+        <h3 style="margin-top:20px">World</h3>
+        <div class="setting world-setting"><span>World seed<small>The same seed always makes the same world</small></span>
+          <div class="seed-row"><input id="settings-seed" maxlength="40" aria-label="World seed" value="${game.data.seed.replace(/"/g, '&quot;')}" /><button class="btn-small" data-action="new-world" title="Start a new adventure in this slot with this seed">New world</button></div></div>
+        <div class="world-actions"><button class="btn-small btn-blue" data-action="save-now">Save now</button><button class="btn-small" data-action="export-save">Export save</button><button class="btn-small" data-action="import-save">Import save</button></div>
+        <p class="hint-text">The game also saves automatically every few seconds. Export a save to move it to another device; importing replaces the game in this slot.</p>
         <h3 style="margin-top:20px">Controls</h3>
         <p class="muted"><kbd>W</kbd>/<kbd>↑</kbd> forward · <kbd>S</kbd>/<kbd>↓</kbd> back · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>Shift</kbd> run · <kbd>E</kbd> talk / interact · <kbd>F</kbd> fish · <kbd>Esc</kbd> close. In battle, <kbd>1</kbd>–<kbd>4</kbd> pick moves and <kbd>R</kbd> runs. Walk through a door to go inside; leave through the doorway at the bottom of the room.</p>` });
   } else if (panel === 'house' && activeBuilding) {
@@ -770,27 +918,29 @@ dialogElement.addEventListener('click', (event) => {
       starterOffer.speciesId = speciesId;
       audio.play('menu');
       renderPanel();
+    } else if (action === 'name-continue') {
+      const input = dialogElement.querySelector<HTMLInputElement>('#trainer-name');
+      const name = input?.value.trim().slice(0, 14) ?? '';
+      if (!name) { input?.focus(); input?.classList.add('shake'); return; }
+      starterOffer.name = name;
+      starterOffer.step = 'starter';
+      audio.play('menu');
+      renderPanel();
+    } else if (action === 'name-back') {
+      starterOffer.step = 'name';
+      renderPanel();
     } else if (action === 'cancel-starter' && starterOffer.replaceGame) closePanel();
     else if (action === 'accept-starter') {
       if (!starterOffer.speciesId) return;
-      const { seed, speciesId, shiny } = starterOffer;
+      const { seed, speciesId, shiny, name, slot } = starterOffer;
       const chosenName = `${shiny ? 'Shiny ' : ''}${displayName(species(speciesId).name)}`;
-      view.dispose();
-      game = Game.fresh(seed, speciesId, shiny);
-      world = new World(seed);
-      view = new WorldView(gameElement, world);
-      view.setFacing(game.data.heading, true);
-      restoreInterior();
-      applySettings();
-      seedElement.value = seed;
+      if (starterOffer.replaceGame) save();
+      currentSlot = slot;
       starterOffer = null;
-      panel = null;
-      overlayElement.hidden = true;
-      encounterDistance = 0;
-      lastEnteredDoor = null;
+      startSession(Game.fresh(seed, speciesId, shiny, name).data);
       save();
       audio.play('catch');
-      showMessage(`Professor Oak gave you ${chosenName}!`);
+      showMessage(`Professor Oak gave you ${chosenName}! Good luck, ${game.data.trainerName}!`);
     }
     return;
   }
@@ -826,6 +976,28 @@ dialogElement.addEventListener('click', (event) => {
     return;
   }
   if (action === 'heal') { game.heal(); audio.play('heal'); showMessage('Your party is fully healed.'); }
+  const slot = Number(target.dataset.slot);
+  if (action === 'save-now') save(true);
+  if (action === 'export-save') { exportSave(); return; }
+  if (action === 'import-save') { importFile.click(); return; }
+  if (action === 'new-world') {
+    const seed = dialogElement.querySelector<HTMLInputElement>('#settings-seed')?.value.trim().slice(0, 40) || randomSeed();
+    beginNewGame(currentSlot, seed, game.data.trainerName ?? '');
+    return;
+  }
+  if (action === 'slot-load' && slot >= 1 && slot <= SLOT_COUNT && slot !== currentSlot) {
+    const data = readSlot(slot);
+    if (data) { save(); currentSlot = slot; startSession(data); save(); showMessage(`Loaded slot ${slot}. Welcome back, ${game.data.trainerName}!`); }
+    return;
+  }
+  if ((action === 'slot-new' || action === 'slot-delete') && slot >= 1 && slot <= SLOT_COUNT) {
+    const key = `${action}:${slot}`;
+    const occupied = Boolean(readSlot(slot));
+    if (occupied && pendingSlotAction !== key) { pendingSlotAction = key; renderPanel(); return; }
+    pendingSlotAction = null;
+    if (action === 'slot-new') { beginNewGame(slot); return; }
+    if (slot !== currentSlot) { try { localStorage.removeItem(slotKey(slot)); } catch { /* storage unavailable */ } showMessage(`Slot ${slot} deleted.`); }
+  } else if (action !== 'slot-new' && action !== 'slot-delete') pendingSlotAction = null;
   if (action === 'quality' && (target.dataset.value === 'high' || target.dataset.value === 'low')) { settings.quality = target.dataset.value; applySettings(); }
   if (action === 'large-text') { settings.largeText = !settings.largeText; applySettings(); }
   if (action === 'high-contrast') { settings.highContrast = !settings.highContrast; applySettings(); }
@@ -910,29 +1082,26 @@ dialogElement.addEventListener('input', (event) => {
   if (target.id === 'dex-search') { dexQuery = target.value; dexPage = 0; renderDexList(); }
 });
 
-document.querySelector<HTMLButtonElement>('#party-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { audio.play('menu'); panel = 'party'; renderPanel(); } });
+document.querySelector<HTMLButtonElement>('#bag-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { audio.play('menu'); panel = 'bag'; renderPanel(); } });
 document.querySelector<HTMLButtonElement>('#dex-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { audio.play('menu'); panel = 'dex'; renderPanel(); } });
 document.querySelector<HTMLButtonElement>('#settings-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { audio.play('menu'); panel = 'settings'; renderPanel(); } });
 document.querySelector<HTMLButtonElement>('#fish-button')!.addEventListener('click', fish);
-for (const [selector, name] of [['#party-button', 'party'], ['#dex-button', 'dex'], ['#fish-button', 'fish'], ['#settings-button', 'settings']] as const) {
+for (const [selector, name] of [['#bag-button', 'bag'], ['#dex-button', 'dex'], ['#fish-button', 'fish'], ['#settings-button', 'settings']] as const) {
   document.querySelector(`${selector} .hud-button-icon`)!.innerHTML = icon(name);
 }
-document.querySelector('#toolbar .toolbar-icon')!.innerHTML = icon('menu');
 document.querySelector<HTMLDivElement>('#party-strip')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { audio.play('menu'); panel = 'party'; renderPanel(); } });
-document.querySelector<HTMLButtonElement>('#save')!.addEventListener('click', () => save(true));
-document.querySelector<HTMLButtonElement>('#export-save')!.addEventListener('click', () => {
+function exportSave(): void {
   save();
   const blob = new Blob([JSON.stringify(game.data, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `pokewrld-${game.data.seed.replace(/[^a-z0-9_-]/gi, '_')}.json`;
+  link.download = `pokewrld-${(game.data.trainerName ?? 'trainer').replace(/[^a-z0-9_-]/gi, '_')}-${game.data.seed.replace(/[^a-z0-9_-]/gi, '_')}.json`;
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   showMessage('Save exported.');
-});
+}
 const importFile = document.querySelector<HTMLInputElement>('#import-file')!;
-document.querySelector<HTMLButtonElement>('#import-save')!.addEventListener('click', () => importFile.click());
 importFile.addEventListener('change', async () => {
   const file = importFile.files?.[0];
   importFile.value = '';
@@ -940,32 +1109,10 @@ importFile.addEventListener('change', async () => {
   try {
     const data = parseSave(await file.text());
     if (!data) { showMessage('This is not a compatible game save.'); return; }
-    const sameWorld = data.seed === game.data.seed;
-    if (!sameWorld) view.dispose();
-    game = new Game(data);
-    if (!sameWorld) {
-      world = new World(data.seed);
-      view = new WorldView(gameElement, world);
-      applySettings();
-    } else view.exitBuilding();
-    view.setFacing(game.data.heading, true);
-    restoreInterior();
-    seedElement.value = data.seed;
-    panel = null;
-    activeTrader = null;
-    overlayElement.hidden = true;
-    encounterDistance = 0;
-    lastEnteredDoor = null;
+    startSession(data);
     save();
-    showMessage('Save imported.');
+    showMessage(`Save imported into slot ${currentSlot}.`);
   } catch { showMessage('Could not read that save file.'); }
-});
-document.querySelector<HTMLButtonElement>('#new-world')!.addEventListener('click', () => {
-  const seed = seedElement.value.trim() || randomSeed();
-  audio.play('menu');
-  starterOffer = { seed, speciesId: null, generation: 1, shiny: Math.random() < 1 / SHINY_ODDS, replaceGame: true };
-  panel = 'starter';
-  renderPanel();
 });
 window.addEventListener('beforeunload', () => save());
 window.addEventListener('pointerdown', () => { void audio.unlock(); }, { passive: true });
@@ -1067,7 +1214,6 @@ const placeIconElement = document.querySelector<HTMLDivElement>('#place-icon')!;
 const placeSubElement = document.querySelector<HTMLDivElement>('#place-sub')!;
 const partyStripElement = document.querySelector<HTMLDivElement>('#party-strip')!;
 const walletElement = document.querySelector<HTMLDivElement>('#wallet')!;
-const worldPositionElement = document.querySelector<HTMLDivElement>('#world-position')!;
 const controlsHintElement = document.querySelector<HTMLDivElement>('#controls-hint')!;
 const fishButton = document.querySelector<HTMLButtonElement>('#fish-button')!;
 let placeKey = '';
@@ -1090,7 +1236,7 @@ function updatePartyStrip(): void {
   const missing = game.data.party.filter((mon) => !hasSpriteCode(mon.speciesId, mon.shiny));
   if (missing.length) void Promise.all([loadSpriteCode(missing.filter((m) => !m.shiny).map((m) => m.speciesId)), loadSpriteCode(missing.filter((m) => m.shiny).map((m) => m.speciesId), true)]).then(() => { stripKey = ''; });
   const lead = game.lead;
-  partyStripElement.innerHTML = game.data.party.map((mon) => `<div class="mini-mon${mon === lead ? ' lead' : ''}${mon.hp <= 0 ? ' fainted' : ''}" title="${monName(mon)} · Lv ${mon.level} · ${mon.hp}/${maxHp(mon)} HP">${mon.shiny ? icon('sparkle', 'shiny-dot') : ''}${portrait(mon.speciesId, 'mini', mon.shiny)}<small>Lv ${mon.level}</small>${health(mon)}</div>`).join('');
+  partyStripElement.innerHTML = game.data.party.map((mon) => `<div class="party-row${mon === lead ? ' lead' : ''}${mon.hp <= 0 ? ' fainted' : ''}" title="${monName(mon)} · Lv ${mon.level} · ${mon.hp}/${maxHp(mon)} HP">${mon.shiny ? icon('sparkle', 'shiny-dot') : ''}${portrait(mon.speciesId, 'mini', mon.shiny)}<div class="party-row-info"><span class="party-row-name">${displayName(species(mon.speciesId).name)}</span><small>Lv ${mon.level}</small>${health(mon)}</div></div>`).join('');
   const balls = game.data.balls + game.data.greatBalls + game.data.ultraBalls;
   walletElement.innerHTML = `<span class="wallet-chip dex">${icon('dex')}${game.data.caught.length}</span><span class="wallet-chip">${icon('ball')}${balls}</span><span class="wallet-chip">${icon('coin')}${game.data.money.toLocaleString()}</span>`;
 }
@@ -1145,6 +1291,10 @@ function frame(now: number): void {
   }
   const tile = world.tile(Math.floor(game.data.x), Math.floor(game.data.z));
   const travelled = Math.hypot(game.data.x - oldX, game.data.z - oldZ);
+  if (!starterOffer || starterOffer.replaceGame) {
+    game.data.distance = (game.data.distance ?? 0) + (travelled < 2 ? travelled : 0) + insideMovement;
+    if (!document.hidden) game.data.playTime = (game.data.playTime ?? 0) + dt;
+  }
   view.setFacing(game.data.heading);
   if (!game.battle && !panel && (travelled > 0.005 || insideMovement > 0.005)) audio.play(!game.data.inside && tile.kind === 'water' ? 'splash' : 'step');
   const musicScene: MusicScene = game.battle ? 'battle' : game.data.inside
@@ -1198,9 +1348,10 @@ function frame(now: number): void {
   } else interactionHintElement.classList.remove('show');
   compassDialElement.style.transform = `rotate(${view.compassRotation()}rad)`;
   const positionText = `X ${Math.floor(game.data.x)} · Z ${Math.floor(game.data.z)} · Seed ${game.data.seed}`;
-  if (positionElement.textContent !== positionText) { positionElement.textContent = positionText; worldPositionElement.textContent = positionText; }
+  if (positionElement.textContent !== positionText) positionElement.textContent = positionText;
   progressElement.textContent = `Pokédex ${game.data.caught.length}/${SPECIES_COUNT} · ₽${game.data.money} · ${game.data.balls + game.data.greatBalls + game.data.ultraBalls} balls`;
   updatePartyStrip();
+  document.body.classList.toggle('pre-game', Boolean(starterOffer && !starterOffer.replaceGame));
   if (game.data.tracker && game.data.trackedSpeciesId) {
     const target = game.locationCoordinates(game.data.trackedSpeciesId);
     const dx = target.x - game.data.x;
