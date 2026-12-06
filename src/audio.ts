@@ -1,6 +1,6 @@
 import type { Biome } from './world';
 
-export type MusicScene = Biome | 'town' | 'city' | 'centre' | 'shop' | 'house' | 'inn' | 'casino' | 'battle';
+export type MusicScene = Biome | 'town' | 'city' | 'centre' | 'shop' | 'house' | 'inn' | 'casino' | 'travel' | 'trade' | 'battle';
 export type SoundEffect = 'step' | 'splash' | 'door' | 'menu' | 'encounter' | 'reveal' | 'shiny' | 'attack' | 'ball' | 'catch' | 'run' | 'heal' | 'buy' | 'trade' | 'evolve' | 'fish';
 export type AmbientWeather = 'clear' | 'cloudy' | 'rain' | 'storm' | 'snow' | 'fog' | 'sandstorm';
 
@@ -54,6 +54,8 @@ const profiles: Record<MusicScene, MusicProfile> = {
   house: { root: 57, scale: major, bpm: 76, progression: [0, 3, 4, 0], lead: 'kalimba', pad: 'organ', bass: 'round', drums: 'none', arp: false, density: 0.55, brightness: 2400, swing: 0.1, reverb: 0.4 },
   inn: { root: 55, scale: major, bpm: 84, progression: [0, 3, 1, 4], lead: 'kalimba', pad: 'organ', bass: 'round', drums: 'shaker', arp: false, density: 0.56, brightness: 2600, swing: 0.22, reverb: 0.42 },
   casino: { root: 58, scale: dorian, bpm: 126, progression: [1, 4, 0, 5], lead: 'pluck', pad: 'organ', bass: 'pluck', drums: 'pop', arp: false, density: 0.78, brightness: 3200, swing: 0.32, reverb: 0.3 },
+  travel: { root: 62, scale: major, bpm: 112, progression: [0, 5, 3, 4], lead: 'pluck', pad: 'organ', bass: 'round', drums: 'shaker', arp: true, density: 0.62, brightness: 3600, swing: 0.08, reverb: 0.34 },
+  trade: { root: 57, scale: mixolydian, bpm: 104, progression: [0, 6, 3, 0], lead: 'kalimba', pad: 'organ', bass: 'pluck', drums: 'pop', arp: true, density: 0.6, brightness: 3000, swing: 0.15, reverb: 0.3 },
   battle: { root: 52, scale: minor, bpm: 150, progression: [0, 5, 6, 4], lead: 'saw', pad: 'dark', bass: 'driving', drums: 'battle', arp: true, density: 0.84, brightness: 2800, swing: 0, reverb: 0.2 },
 };
 

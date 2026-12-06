@@ -23,7 +23,7 @@ const shinyArtPages = new Map();
 const world = new World('validation-seed');
 const twin = new World('validation-seed');
 const characters = new CharacterFactory();
-for (const [kind, targets] of [['shop', ['shop']], ['centre', ['nurse', 'pc']], ['house', ['house']], ['inn', ['inn', 'pc']], ['casino', ['slots', 'blackjack']]]) {
+for (const [kind, targets] of [['shop', ['shop']], ['centre', ['nurse', 'pc']], ['house', ['house']], ['inn', ['inn', 'pc']], ['casino', ['slots', 'blackjack']], ['travel', ['travel']], ['trade', ['trade']]]) {
   const room = new InteriorScene({ x: 0, z: 0, width: 3, depth: 3, kind }, characters);
   assert.equal(room.interactionAt(0, 2.75), null, `${kind} opened at the entrance`);
   const seen = new Set(['0,11']);
@@ -94,7 +94,7 @@ for (let rz = -20; rz <= 20; rz++) {
       assert.ok(buildings.some((entry) => entry.kind === 'centre'), `No Centre in ${settlement.name}`);
       assert.ok(buildings.some((entry) => entry.kind === 'shop'), `No shop in ${settlement.name}`);
       assert.ok(buildings.some((entry) => entry.kind === 'inn'), `No inn in ${settlement.name}`);
-      if (settlement.kind === 'city') assert.ok(buildings.some((entry) => entry.kind === 'casino'), `No casino in ${settlement.name}`);
+      if (settlement.kind === 'city') for (const kind of ['casino', 'travel', 'trade']) assert.ok(buildings.some((entry) => entry.kind === kind), `No ${kind} in ${settlement.name}`);
       for (let i = 0; i < buildings.length; i++) for (let j = i + 1; j < buildings.length; j++) {
         assert.ok(Math.hypot(buildings[i].x - buildings[j].x, buildings[i].z - buildings[j].z) >= 8, `Buildings crowd each other in ${settlement.name}`);
       }

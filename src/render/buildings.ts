@@ -85,7 +85,7 @@ function gableRoof(width: number, depth: number, rise: number, y: number, z: num
   return parts;
 }
 
-type SignKind = 'centre' | 'shop' | 'bnb' | 'hotel' | 'casino';
+type SignKind = 'centre' | 'shop' | 'bnb' | 'hotel' | 'casino' | 'travel' | 'trade';
 interface BuildingGeometry {
   body: THREE.BufferGeometry;
   glass: THREE.BufferGeometry;
@@ -99,6 +99,8 @@ const SIGN_STYLE: Record<SignKind, { bg: string; fg: string; text: string; board
   bnb: { bg: '#5f7f3a', fg: '#fff6dc', text: 'BED & BREAKFAST', board: ['Bed &', 'Breakfast'], detail: 'Rest till morning' },
   hotel: { bg: '#1f2d4f', fg: '#f2d27a', text: 'GRAND HOTEL', board: ['Grand', 'Hotel'], detail: 'Rooms · Rest · Laptop' },
   casino: { bg: '#3a1a4a', fg: '#ffd94a', text: '★ CASINO ★', board: ['Lucky', 'Casino'], detail: 'Slots · Blackjack' },
+  travel: { bg: '#2f8fb0', fg: '#ffffff', text: '✈ TRAVEL', board: ['Travel', 'Agency'], detail: 'Tickets to new worlds' },
+  trade: { bg: '#2a6f8a', fg: '#eafff4', text: 'TRADE CENTRE', board: ['Trade', 'Centre'], detail: 'New offers every day' },
 };
 
 const ROOFS = [0xc4553f, 0x4f78b0, 0x6f8f45, 0x8d5a8a, 0xd08a3a, 0x5a6a7a];
@@ -133,7 +135,7 @@ export class BuildingKit {
     const haloTexture = new THREE.CanvasTexture(halo);
     haloTexture.colorSpace = THREE.SRGBColorSpace;
     this.haloMaterial = new THREE.SpriteMaterial({ map: haloTexture, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 });
-    const kinds: SignKind[] = ['centre', 'shop', 'bnb', 'hotel', 'casino'];
+    const kinds: SignKind[] = ['centre', 'shop', 'bnb', 'hotel', 'casino', 'travel', 'trade'];
     this.signs = Object.fromEntries(kinds.map((k) => [k, this.signMaterial(k)])) as Record<SignKind, THREE.MeshBasicMaterial>;
     this.boards = Object.fromEntries(kinds.map((k) => [k, this.boardMaterial(k)])) as Record<SignKind, THREE.MeshBasicMaterial>;
     this.boardFrame = mergeGeometries([
@@ -185,7 +187,7 @@ export class BuildingKit {
       ctx.beginPath(); ctx.arc(86, 94, 58, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = style.fg;
       ctx.font = '900 64px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      const glyph = { centre: '♥', shop: '◆', bnb: '☾', hotel: 'H', casino: '7' }[kind];
+      const glyph = { centre: '♥', shop: '◆', bnb: '☾', hotel: 'H', casino: '7', travel: '✈', trade: '⇄' }[kind];
       ctx.fillText(glyph, 86, 98);
       ctx.textAlign = 'left';
       ctx.fillStyle = '#2b2a33';
@@ -337,6 +339,48 @@ export class BuildingKit {
       body.push(box(0.04, 0.2, 0.04, 1.0, base + 1.33, front + 0.6, 0x2e3540));
       for (const side of [-1, 1]) body.push(sphere(0.3, side * 1.3, 0.3, front + 0.95, 0x4f9a43, 0.85));
       sign = { kind: 'bnb', y: base + H + 0.2, z: front + 0.12, scale: 0.85 };
+    } else if (building.kind === 'travel') {
+      // Travel agency: white block with a full-height glass front and a globe on the roof.
+      const base = 0.2, W = 2.8, D = 2.4, z0 = -0.1, front = z0 + D / 2, H = 2.9;
+      body.push(box(3.0, base, 2.75, 0, base / 2, z0, 0xc9c3b5));
+      body.push(box(W, H, D, 0, base + H / 2, z0, 0xf4f2ec));
+      glass.push(box(W - 0.5, H - 0.6, 0.08, 0, base + (H - 0.6) / 2 + 0.1, front + 0.02, 0));
+      for (const x of [-0.75, 0, 0.75]) body.push(box(0.06, H - 0.6, 0.1, x, base + (H - 0.6) / 2 + 0.1, front + 0.04, 0x2f8fb0));
+      body.push(box(W + 0.1, 0.1, 0.1, 0, base + 1.3, front + 0.04, 0x2f8fb0));
+      for (const side of [-1, 1]) for (let f = 0; f < 3; f++) glass.push(box(0.06, 0.5, 0.6, side * (W / 2 + 0.01), base + 0.6 + f * 0.8, z0, 0));
+      body.push(box(W + 0.14, 0.2, D + 0.14, 0, base + H + 0.1, z0, 0x2f8fb0));
+      // Awning stripe in orange.
+      body.push(box(W + 0.1, 0.08, 0.55, 0, base + 2.42, front + 0.25, 0xf2a23a, 0, 0.18));
+      body.push(cyl(0.05, 0.07, 0.6, 0, base + H + 0.5, z0 - 0.3, 0xc9a24a, 8));
+      body.push(sphere(0.55, 0, base + H + 1.25, z0 - 0.3, 0x3f8fd0, 1));
+      for (const [dx, dy, dz, r] of [[0.25, 0.2, 0.3, 0.26], [-0.3, -0.1, 0.25, 0.22], [0.1, 0.25, -0.35, 0.2]]) body.push(sphere(r, dx, base + H + 1.25 + dy, z0 - 0.3 + dz, 0x5fb04a, 1));
+      body.push(box(1.3, 0.1, 0.6, 0, 0.12, front + 0.3, 0xb5b1a8));
+      for (const side of [-1, 1]) body.push(sphere(0.28, side * 1.3, 0.3, front + 0.45, 0x4f9a43, 0.85));
+      sign = { kind: 'travel', y: base + 2.75, z: front + 0.06, scale: 0.95 };
+    } else if (building.kind === 'trade') {
+      // Trade centre: a broad hall with twin arches and a swap-arrow roof fin.
+      const base = 0.2, W = 2.9, D = 2.5, z0 = -0.1, front = z0 + D / 2, H = 2.3;
+      body.push(box(3.05, base, 2.85, 0, base / 2, z0, 0xc9c3b5));
+      body.push(box(W, H, D, 0, base + H / 2, z0, 0xeaf3ec));
+      body.push(box(W + 0.04, 0.5, D + 0.04, 0, base + 0.25, z0, 0x3f9a6a));
+      for (const x of [-0.75, 0.75]) {
+        glass.push(box(1.0, 1.4, 0.08, x, base + 0.95, front + 0.02, 0));
+        const arch = new THREE.CylinderGeometry(0.55, 0.55, 0.12, 16, 1, false, -Math.PI / 2, Math.PI);
+        arch.rotateX(Math.PI / 2);
+        arch.translate(x, base + 1.65, front + 0.04);
+        body.push(coloured(arch, 0x2a6f8a));
+      }
+      // Barrel roof.
+      const roof = new THREE.CylinderGeometry(1.25, 1.25, D + 0.2, 20, 1, false, -Math.PI / 2, Math.PI);
+      roof.rotateX(Math.PI / 2);
+      roof.rotateZ(0);
+      roof.scale(1.2, 0.45, 1);
+      roof.translate(0, base + H, z0);
+      body.push(coloured(roof, 0x2a6f8a));
+      glow.push(box(1.6, 0.08, 0.1, 0, base + H + 0.75, z0 + 0.2, 0xffffff));
+      body.push(box(1.3, 0.1, 0.7, 0, 0.12, front + 0.35, 0xb5b1a8));
+      for (const side of [-1, 1]) body.push(sphere(0.3, side * 1.38, 0.3, front + 0.4, 0x4f9a43, 0.85));
+      sign = { kind: 'trade', y: base + H - 0.3, z: front + 0.06, scale: 1.05 };
     } else if (building.kind === 'casino') {
       const base = 0.22, W = 2.85, D = 2.5, z0 = -0.1, front = z0 + D / 2, H = 2.6;
       body.push(box(3.0, base, 2.85, 0, base / 2, z0, 0x2a1636));
@@ -482,7 +526,7 @@ export class BuildingKit {
       sign.position.set(ox, y + facade.y, oz + facade.z);
       sign.scale.setScalar(facade.scale);
       group.add(sign);
-      const side = facade.kind === 'centre' || facade.kind === 'bnb' || facade.kind === 'hotel' ? 1 : -1;
+      const side = facade.kind === 'centre' || facade.kind === 'bnb' || facade.kind === 'hotel' || facade.kind === 'travel' ? 1 : -1;
       const boardX = ox + side * 2.2, boardZ = building.z + 3.35;
       const board = new THREE.Group();
       board.position.set(boardX, heightAt(boardX, boardZ), boardZ);

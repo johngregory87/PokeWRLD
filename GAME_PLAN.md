@@ -91,3 +91,5 @@ Added three save slots and a trainer profile (name prompt, trainer card with dis
 
 
 Berry bushes are now rarer and harvestable (1–3 berries, regrowing after one in-game week; a berry heals 10% max HP in or out of battle). Nights are darker and the trainer carries a torch; nocturnal species (Ghost, Dark and a curated list) are three times as likely at night. Every town has a Bed & Breakfast and every city a Grand Hotel where sleeping until 07:00 heals the party, with a room laptop for PC storage. Cities are paved and built up with skyscrapers, apartments, offices and shopfronts, and have a Lucky Casino with slots and blackjack (both with a ~6% house edge, verified by simulation). The clock and weather now sit inside the place card.
+
+Cities gained a Travel Agency (daily tickets to new random seeds, plus return trips to visited worlds; party, items and Pokédex carry over) and a Trade Centre with ten trainers whose offers are seeded per city and game day, resetting at midnight. Wandering-trader trades are now remembered per world.

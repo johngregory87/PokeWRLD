@@ -154,6 +154,8 @@ button:disabled { cursor: not-allowed; }
 #dialog.sheet-shop { --theme: #2f6fcf; }
 #dialog.sheet-inn { --theme: #5f7f3a; }
 #dialog.sheet-casino { --theme: #8a2fb0; }
+#dialog.sheet-travel { --theme: #2f8fb0; }
+#dialog.sheet-trade { --theme: #2a6f8a; }
 #dialog.sheet-settings { --theme: #5d5866; }
 #dialog.sheet-trader { --theme: #d08a3a; }
 #dialog.sheet-house { --theme: #6f8f45; }
@@ -606,3 +608,35 @@ body.sleeping::after { content: ''; position: fixed; inset: 0; z-index: 50; back
 .card.back { background: repeating-linear-gradient(45deg, #c8303f 0 6px, #e8505f 6px 12px); border-color: #fff; outline: 2px solid var(--ink); }
 @keyframes deal { from { transform: translateY(-14px) rotate(-4deg); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .card, .slot-machine.win { animation: none; } }
+
+/* ───────── Travel agency & trade centre ───────── */
+body.travelling::after { content: ''; position: fixed; inset: 0; z-index: 50; pointer-events: none; background: radial-gradient(circle at 50% 50%, #bfe8ff, #2f8fb0 70%); animation: travel-fade 2.2s ease-in-out forwards; }
+@keyframes travel-fade { 0% { opacity: 0; } 25%, 55% { opacity: 1; } 100% { opacity: 0; } }
+.ticket-list { display: grid; gap: 10px; margin-bottom: 8px; }
+.ticket { position: relative; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 12px 14px; background: #fff; border: 2.5px solid var(--ink); border-radius: 16px; box-shadow: 0 3px 0 var(--ink); }
+.ticket::before { content: ''; position: absolute; left: 66px; top: 8px; bottom: 8px; border-left: 2px dashed var(--line); }
+.ticket-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: var(--hud-accent); color: #fff; border: 2.5px solid var(--ink); }
+.ticket-icon .icon { width: 24px; height: 24px; }
+.ticket-text { display: grid; gap: 1px; padding-left: 8px; }
+.ticket-text strong { font-size: 17px; font-weight: 900; }
+.ticket-text small { color: var(--ink-soft); font-weight: 700; font-size: 13px; }
+.ticket-text .ticket-seed { font-family: ui-monospace, monospace; font-size: 11px; opacity: .8; }
+.trade-list { display: grid; gap: 8px; }
+.trade-row { display: grid; grid-template-columns: auto minmax(70px, .8fr) 1.3fr auto 1.3fr auto; align-items: center; gap: 10px; padding: 8px 12px; background: #fff; border: 2px solid var(--line); border-radius: 16px; }
+.trade-row.done { opacity: .55; }
+.trainer-badge { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--badge); color: #fff; font-weight: 900; font-size: 18px; border: 2.5px solid var(--ink); }
+.trade-who { display: grid; line-height: 1.15; }
+.trade-who strong { font-weight: 900; }
+.trade-who small { color: var(--ink-soft); font-size: 12px; font-weight: 700; }
+.trade-mon { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 6px; align-items: center; font-weight: 800; font-size: 14px; line-height: 1.15; }
+.trade-mon .trade-role { background: none; padding: 0; border-radius: 0; grid-column: 1 / -1; font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-soft); }
+.trade-mon svg, .trade-mon .sprite-loading { width: 44px; height: 40px; }
+.trade-mon small { display: block; font-size: 11px; color: var(--ink-soft); }
+.trade-swap .icon { width: 20px; height: 20px; color: var(--theme); }
+.trade-done { font-weight: 900; color: var(--green, #3f9a4a); font-size: 13px; }
+@media (max-width: 700px) {
+  .trade-row { grid-template-columns: auto 1fr auto; }
+  .trade-row .trade-who { grid-column: 2 / 4; }
+  .trade-row .trade-mon:first-of-type { grid-column: 1 / 2; }
+  .trade-swap { display: none; }
+}

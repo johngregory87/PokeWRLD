@@ -4,7 +4,7 @@ const BIOME_SIZE = 480;
 
 export type TileKind = 'water' | 'grass' | 'ground' | 'road' | 'bridge' | 'plaza';
 export type Biome = 'grassland' | 'meadow' | 'forest' | 'jungle' | 'mountain' | 'desert' | 'swamp' | 'tundra' | 'savanna' | 'river' | 'coast' | 'ocean';
-export type BuildingKind = 'centre' | 'shop' | 'house' | 'inn' | 'casino';
+export type BuildingKind = 'centre' | 'shop' | 'house' | 'inn' | 'casino' | 'travel' | 'trade';
 /** Scenery placed by the world generator. Obstacles block walking; the rest are decoration. */
 export type Feature = 'boulder' | 'log' | 'stump' | 'berry' | 'haybale' | 'menhir' | 'bench' | 'well' | 'signpost' | 'falls';
 const OBSTACLES: ReadonlySet<Feature> = new Set(['boulder', 'log', 'haybale', 'menhir', 'bench', 'well']);
@@ -162,7 +162,7 @@ export class World {
     return nearest!.biome;
   }
 
-  private settlementAtGrid(gx: number, gz: number): Settlement | null {
+  settlementAtGrid(gx: number, gz: number): Settlement | null {
     const key = `${gx},${gz}`;
     if (this.settlementCache.has(key)) return this.settlementCache.get(key)!;
     const roll = this.hash(gx, gz, 81);
@@ -211,7 +211,9 @@ export class World {
         const kind: BuildingKind = dz === -serviceOffset && dx === -serviceOffset ? 'centre'
           : dz === -serviceOffset && dx === serviceOffset ? 'shop'
           : dz === serviceOffset && dx === -serviceOffset ? 'inn'
-          : settlement.kind === 'city' && dz === serviceOffset && dx === serviceOffset ? 'casino' : 'house';
+          : settlement.kind === 'city' && dz === serviceOffset && dx === serviceOffset ? 'casino'
+          : settlement.kind === 'city' && dz === -serviceOffset && dx === -12 ? 'travel'
+          : settlement.kind === 'city' && dz === -serviceOffset && dx === 12 ? 'trade' : 'house';
         const roll = this.hash(settlement.x + dx, settlement.z + dz, 91);
         if (kind === 'house' && roll < (settlement.kind === 'city' ? 0.12 : 0.32)) continue;
         buildings.push({ x: settlement.x + dx, z: settlement.z + dz, kind, width: 3, depth: 3, city: settlement.kind === 'city' });

@@ -441,6 +441,7 @@ export class WorldView {
     if (walking) this.playerWalkPhase += distance * 9;
     this.characters.pose(this.playerRig, this.playerWalkPhase, walking && !this.reducedMotion ? 1 : 0);
     this.characters.pose(this.interior.resident, performance.now() / 600, 0);
+    for (const rig of this.interior.extras) this.characters.pose(rig, 0, 0);
     this.lastPlayerX = x;
     this.lastPlayerZ = z;
     const focusX = x * 0.35;

@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { CharacterFactory, type CharacterRig } from './characters';
 import type { Building } from './world';
 
-export type InteriorInteraction = 'shop' | 'nurse' | 'pc' | 'house' | 'inn' | 'slots' | 'blackjack' | null;
+export type InteriorInteraction = 'shop' | 'nurse' | 'pc' | 'house' | 'inn' | 'slots' | 'blackjack' | 'travel' | 'trade' | null;
 
 const tmp = new THREE.Color();
 
@@ -32,6 +32,8 @@ function colour(geometry: THREE.BufferGeometry, hex: number, jitter = 0.025, see
 export class InteriorScene {
   readonly group = new THREE.Group();
   readonly resident: CharacterRig;
+  /** Extra idle people, e.g. trainers waiting at the trade centre. */
+  readonly extras: CharacterRig[] = [];
   private readonly solid: THREE.BufferGeometry[] = [];
   private readonly glowing: THREE.BufferGeometry[] = [];
   private readonly geometries: THREE.BufferGeometry[] = [];
@@ -41,15 +43,17 @@ export class InteriorScene {
     const kind = building.kind;
     const seed = Math.abs(building.x * 17 + building.z * 31) | 0;
     const hotel = kind === 'inn' && building.city === true;
-    const wall = kind === 'centre' ? 0xfff4ec : kind === 'shop' ? 0xeef4f6 : kind === 'casino' ? 0x4a2a5a : hotel ? 0xe8e0d2 : kind === 'inn' ? 0xf4e4c8 : [0xf1e2c6, 0xe7eadb, 0xf2dccf][seed % 3];
-    const wainscot = kind === 'centre' ? 0xf28b86 : kind === 'shop' ? 0x8fb7da : kind === 'casino' ? 0x2a1636 : hotel ? 0x2f3f5f : kind === 'inn' ? 0x7a8f5a : [0x9b7a5a, 0x6f8f7a, 0xa0705f][seed % 3];
-    const trim = kind === 'centre' ? 0xe2463f : kind === 'shop' ? 0x2f6fcf : kind === 'casino' ? 0xe8b830 : hotel ? 0xc9a24a : kind === 'inn' ? 0x6b4b34 : 0x6b4b34;
+    const wall = kind === 'travel' ? 0xe8f4fb : kind === 'trade' ? 0xeaf3ec : kind === 'centre' ? 0xfff4ec : kind === 'shop' ? 0xeef4f6 : kind === 'casino' ? 0x4a2a5a : hotel ? 0xe8e0d2 : kind === 'inn' ? 0xf4e4c8 : [0xf1e2c6, 0xe7eadb, 0xf2dccf][seed % 3];
+    const wainscot = kind === 'travel' ? 0x2f8fb0 : kind === 'trade' ? 0x3f9a6a : kind === 'centre' ? 0xf28b86 : kind === 'shop' ? 0x8fb7da : kind === 'casino' ? 0x2a1636 : hotel ? 0x2f3f5f : kind === 'inn' ? 0x7a8f5a : [0x9b7a5a, 0x6f8f7a, 0xa0705f][seed % 3];
+    const trim = kind === 'travel' ? 0xf2a23a : kind === 'trade' ? 0x2a6f8a : kind === 'centre' ? 0xe2463f : kind === 'shop' ? 0x2f6fcf : kind === 'casino' ? 0xe8b830 : hotel ? 0xc9a24a : kind === 'inn' ? 0x6b4b34 : 0x6b4b34;
 
     // Floor.
     for (let ix = 0; ix < 10; ix++) for (let iz = 0; iz < 8; iz++) {
       const x = -4.5 + ix, z = -3.5 + iz;
       let c: number;
       if (kind === 'casino') c = (ix + iz) % 2 ? 0x8a1f2f : 0x7a1a28;
+      else if (kind === 'travel') c = (ix + iz) % 2 ? 0xf4efe4 : 0xd8ecf2;
+      else if (kind === 'trade') c = (ix + iz) % 2 ? 0xe4efe6 : 0xcfe2d4;
       else if (hotel) c = (ix + iz) % 2 ? 0x2f4870 : 0x2a4066;
       else if (kind === 'inn') c = [0x9a5a3a, 0x8f5536, 0xa36040][(ix * 3 + iz * 7 + seed) % 3];
       else if (kind === 'centre') c = (ix + iz) % 2 ? 0xfdf8f2 : 0xf6d9d4;
@@ -94,6 +98,8 @@ export class InteriorScene {
     else if (kind === 'shop') this.shop(seed);
     else if (kind === 'inn') this.inn(hotel);
     else if (kind === 'casino') this.casino();
+    else if (kind === 'travel') this.travel();
+    else if (kind === 'trade') this.tradeHall();
     else this.house(seed);
 
     const merged = mergeGeometries(this.solid)!;
@@ -115,13 +121,98 @@ export class InteriorScene {
       this.materials.push(glowMaterial);
     }
 
-    const outfit = kind === 'centre' ? 1 : kind === 'shop' ? 4 : kind === 'inn' ? 2 : kind === 'casino' ? 5 : [2, 3, 5, 6][seed % 4];
+    const outfit = kind === 'travel' ? 3 : kind === 'trade' ? 6 : kind === 'centre' ? 1 : kind === 'shop' ? 4 : kind === 'inn' ? 2 : kind === 'casino' ? 5 : [2, 3, 5, 6][seed % 4];
     this.resident = characters.create(outfit, false);
     this.resident.root.scale.setScalar(1.2);
-    const spot: Record<string, [number, number]> = { house: [1.5, -1.5], centre: [0, -2.75], shop: [1.65, -2.75], inn: [-3.0, -2.85], casino: [0, -2.95] };
+    const spot: Record<string, [number, number]> = { house: [1.5, -1.5], centre: [0, -2.75], shop: [1.65, -2.75], inn: [-3.0, -2.85], casino: [0, -2.95], travel: [0, -2.75], trade: [0, -2.75] };
     this.resident.root.position.set(spot[kind][0], 0, spot[kind][1]);
     this.resident.root.rotation.y = 0;
     this.group.add(this.resident.root);
+    if (kind === 'trade') {
+      for (const [x, z, ry, outfitIndex] of [[-3.6, 1.2, Math.PI / 2, 2], [3.6, 0.4, -Math.PI / 2, 5], [3.6, 2.2, -Math.PI / 2, 3], [-3.6, -0.4, Math.PI / 2, 4]] as const) {
+        const rig = characters.create(outfitIndex, true);
+        rig.root.scale.setScalar(1.15);
+        rig.root.position.set(x, 0, z);
+        rig.root.rotation.y = ry;
+        this.group.add(rig.root);
+        this.extras.push(rig);
+      }
+    }
+  }
+
+  private travel(): void {
+    // Booking counter: blocked |x| < 2.6, -2.3 < z < -1.0.
+    this.box(5.0, 1.0, 0.9, 0, 0.5, -1.65, 0x2f8fb0);
+    this.box(5.15, 0.1, 1.05, 0, 1.05, -1.65, 0xf8f4ea);
+    this.box(5.0, 0.1, 0.06, 0, 0.75, -1.18, 0xf2a23a);
+    for (const x of [-1.6, 1.4]) {
+      this.box(0.45, 0.03, 0.32, x, 1.12, -1.6, 0x3a4048);
+      this.glow(0.4, 0.28, 0.03, x, 1.3, -1.85, 0x9fe0ff);
+    }
+    for (let i = 0; i < 4; i++) this.box(0.28, 0.02, 0.4, -0.4 + i * 0.32, 1.11, -1.45, [0xf2a23a, 0xe2463f, 0x3f9a6a, 0x2f6fcf][i], 0.2 * (i - 1.5));
+    // Departures board on the back wall.
+    this.box(4.2, 1.1, 0.08, 0, 2.0, -3.92, 0x1f2a36);
+    for (let r = 0; r < 4; r++) {
+      this.glow(1.6, 0.12, 0.03, -1.0, 2.38 - r * 0.24, -3.87, 0xffd060);
+      this.glow(0.7, 0.12, 0.03, 0.6, 2.38 - r * 0.24, -3.87, r % 2 ? 0x7fe08a : 0xffd060);
+      this.glow(0.6, 0.12, 0.03, 1.5, 2.38 - r * 0.24, -3.87, 0x9fe0ff);
+    }
+    // Travel posters.
+    for (const [z, a, b] of [[-2.2, 0x3fb0d8, 0xf2d14a], [0, 0x4f9a43, 0xf4f0e6], [2.2, 0xe08a3a, 0x7a4fb0]] as const) {
+      this.box(0.06, 1.1, 0.8, -4.92, 1.7, z, 0xffffff);
+      this.box(0.07, 0.55, 0.7, -4.91, 1.5, z, a);
+      this.box(0.07, 0.35, 0.7, -4.91, 1.95, z, b);
+      this.ball(0.12, -4.88, 2.05, z + 0.15, 0xfff2a0);
+    }
+    // Globe on a stand: blocked by circle at (3.4, 1.4).
+    this.cyl(0.25, 0.35, 0.1, 3.4, 0.05, 1.4, 0x6b4b34, 12);
+    this.cyl(0.05, 0.05, 0.75, 3.4, 0.45, 1.4, 0xc9a24a, 8);
+    this.ball(0.48, 3.4, 1.25, 1.4, 0x3f8fd0);
+    for (const [dy, dz, r] of [[0.2, 0.1, 0.22], [-0.1, -0.2, 0.2], [0.05, 0.3, 0.14]] as const) this.ball(r, 3.4 + 0.3, 1.25 + dy, 1.4 + dz, 0x5fb04a);
+    const ring = new THREE.TorusGeometry(0.56, 0.03, 6, 24);
+    ring.rotateY(Math.PI / 2);
+    ring.translate(3.4, 1.25, 1.4);
+    this.solid.push(colour(ring, 0xc9a24a));
+    // Suitcases and seats.
+    this.box(0.7, 0.5, 0.25, -3.2, 0.25, 2.9, 0xb04a4a);
+    this.box(0.5, 0.65, 0.22, -2.5, 0.33, 3.0, 0x2f6fcf);
+    this.box(0.25, 0.05, 0.05, -3.2, 0.55, 2.9, 0x3a2a24);
+    for (const x of [2.3, 3.1, 3.9]) { this.box(0.65, 0.45, 0.6, x, 0.22, 3.1, 0x2f8fb0); this.box(0.65, 0.5, 0.12, x, 0.6, 3.38, 0x2f8fb0); }
+    this.rug(2.6, 1.6, 0, 1.4, 0xf2a23a, 0xf4efe4);
+    this.plant(-4.3, -3.3, 1.0);
+    this.plant(4.3, -3.3, 1.0);
+  }
+
+  private tradeHall(): void {
+    // Trade terminal counter: blocked |x| < 3.1, -2.3 < z < -1.0.
+    this.box(6.0, 1.0, 0.9, 0, 0.5, -1.65, 0x2a6f8a);
+    this.box(6.15, 0.1, 1.05, 0, 1.05, -1.65, 0xf2f6f2);
+    for (const x of [-2.0, 0, 2.0]) {
+      this.box(0.9, 0.04, 0.5, x, 1.12, -1.55, 0x3a4048);
+      const screen = new THREE.BoxGeometry(0.85, 0.55, 0.05);
+      screen.rotateX(-0.3);
+      screen.translate(x, 1.45, -1.95);
+      this.solid.push(colour(screen, 0x2a3038));
+      this.glow(0.75, 0.45, 0.02, x, 1.46, -1.91, 0x8ff0c4);
+      this.ball(0.1, x - 0.25, 1.18, -1.35, 0xe2463f);
+      this.ball(0.1, x + 0.25, 1.18, -1.35, 0x2f6fcf);
+    }
+    // Big swap board on the back wall.
+    this.box(5.0, 1.2, 0.08, 0, 2.05, -3.92, 0x1f3a2e);
+    for (let i = 0; i < 5; i++) {
+      this.glow(0.7, 0.7, 0.03, -2.0 + i, 2.05, -3.87, [0xf2d14a, 0x8ff0c4, 0xffa0b0, 0x9fc8ff, 0xc8a0ff][i]);
+    }
+    this.glow(4.6, 0.06, 0.03, 0, 2.55, -3.87, 0x8ff0c4);
+    // Benches along the side walls where trainers wait.
+    for (const sx of [-1, 1]) {
+      this.box(0.55, 0.42, 3.4, sx * 4.45, 0.21, 0.9, 0x6b4b34);
+      this.box(0.15, 0.55, 3.4, sx * 4.82, 0.65, 0.9, 0x6b4b34);
+    }
+    this.rug(3.2, 2.0, 0, 1.3, 0x3f9a6a, 0xeaf3ec);
+    this.plant(-4.3, -3.3, 1.0);
+    this.plant(4.3, -3.3, 1.0);
+    this.plant(-4.3, 3.2, 0.9);
+    this.plant(4.3, 3.2, 0.9);
   }
 
   private box(w: number, h: number, d: number, x: number, y: number, z: number, c: number, ry = 0): void {
@@ -405,6 +496,16 @@ export class InteriorScene {
       if (x > 3.9 && z > 0.3 && z < 1.9) return false;
       if (x < -2.6 && z > 2.25) return false;
     }
+    if (this.building.kind === 'travel') {
+      if (Math.abs(x) < 2.6 && z > -2.3 && z < -1.0) return false;
+      if (Math.hypot(x - 3.4, z - 1.4) < 0.75) return false;
+      if (x < -2.0 && z > 2.6) return false;
+      if (x > 1.8 && z > 2.6) return false;
+    }
+    if (this.building.kind === 'trade') {
+      if (Math.abs(x) < 3.1 && z > -2.3 && z < -1.0) return false;
+      if (Math.abs(x) > 3.2 && z > -0.9 && z < 2.7) return false;
+    }
     if (this.building.kind === 'casino') {
       if (x < -3.7 && z > -3.4 && z < 2.3) return false;
       if (Math.abs(x) < 1.75 && z > -2.65 && z < -0.85) return false;
@@ -422,6 +523,11 @@ export class InteriorScene {
     } else if (this.building.kind === 'inn') {
       if (x < -1.1 && z > -1.0 && z < 0.25) return 'inn';
       if (x > 3.0 && z > 0.1 && z < 2.1) return 'pc';
+    } else if (this.building.kind === 'travel') {
+      if (Math.abs(x) < 2.6 && z > -1.0 && z < 0.25) return 'travel';
+    } else if (this.building.kind === 'trade') {
+      if (Math.abs(x) < 3.1 && z > -1.0 && z < 0.25) return 'trade';
+      if (Math.abs(x) > 2.7 && z > -1.0 && z < 2.8) return 'trade';
     } else if (this.building.kind === 'casino') {
       if (x < -2.9 && z > -3.2 && z < 2.2) return 'slots';
       if (Math.abs(x) < 1.9 && z > -0.85 && z < 0.25) return 'blackjack';

@@ -54,6 +54,9 @@ export interface SaveData {
   berries?: number;
   /** Berry bush key → game time it was last picked. */
   harvested?: Record<string, number>;
+  /** The seed this adventure began in, and other worlds visited by ticket (most recent first). */
+  homeSeed?: string;
+  visitedWorlds?: string[];
 }
 
 export interface Battle {

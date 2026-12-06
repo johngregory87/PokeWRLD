@@ -41,6 +41,8 @@ Beyond tall grass, rivers, lakes and the sea, the countryside has ponds (some fe
 
 Every town has a Bed & Breakfast and every city a Grand Hotel. Pay at reception (₽120 at a B&B, ₽300 at a hotel) to sleep until 7 a.m. and wake with your party fully healed; the room's laptop opens your PC storage. Cities are paved, lined with street trees and lamps, and built up with glass skyscrapers, apartment blocks, offices and shopfronts whose windows light up at night. Each city also has the Lucky Casino: a slot machine (bets ₽20–₽250, three of a kind pays up to ×50, any two ×1.5) and a blackjack table (dealer stands on 17, blackjack pays 3 to 2). Both keep a small house edge, so you'll lose over time on average.
 
+Cities also have a Travel Agency and a Trade Centre. The agency sells tickets to three brand-new worlds each day (₽1,000), each described by its main landscapes and how many cities lie nearby; you keep your party, items, money and Pokédex and arrive in the new world's first town. Worlds you've left appear as ₽500 return trips. At the Trade Centre ten trainers offer one trade each — they want Pokémon from the surrounding routes and offer species from far-off regions. The line-up is different in every city and changes at midnight. You hand over your lowest-level non-shiny copy, from storage first, and receive the new Pokémon at the same level.
+
 Music is synthesised live: each place has its own key, tempo, chord progression, instruments and drum style, with melodies that answer each other and a softer mood at night.
 
 ## Interface

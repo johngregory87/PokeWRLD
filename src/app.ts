@@ -26,7 +26,7 @@ const overlayElement = document.querySelector<HTMLDivElement>('#overlay')!;
 const dialogElement = document.querySelector<HTMLDivElement>('#dialog')!;
 const keys = new Set<string>();
 
-type Panel = 'starter' | 'party' | 'bag' | 'dex' | 'centre' | 'pc' | 'shop' | 'house' | 'inn' | 'casino' | 'trader' | 'settings' | null;
+type Panel = 'starter' | 'party' | 'bag' | 'dex' | 'centre' | 'pc' | 'shop' | 'house' | 'inn' | 'casino' | 'travel' | 'trade' | 'trader' | 'settings' | null;
 let casinoTab: 'slots' | 'blackjack' = 'slots';
 let slotBet = SLOT_BETS[0];
 let blackjackBet = BLACKJACK_BETS[0];
@@ -617,7 +617,150 @@ function tradeOffer(trader: TraderSite): { request: number; offer: number; key: 
   for (const char of `${game.data.seed}:${trader.key}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
   const request = pool.length ? pool[(hash >>> 0) % pool.length].id : (hash >>> 0) % SPECIES_COUNT + 1;
   const offer = ((request + 199 + ((hash >>> 8) % 500)) % SPECIES_COUNT) + 1;
-  return { request, offer, key: trader.key };
+  // Trades are remembered per world; the first world keeps its older, unprefixed keys.
+  const home = game.data.homeSeed ?? game.data.seed;
+  return { request, offer, key: game.data.seed === home && game.data.trades.includes(trader.key) ? trader.key : `${game.data.seed}|${trader.key}` };
+}
+
+// ───────── Travel agency and trade centre ─────────
+const NEW_WORLD_FARE = 1000;
+const RETURN_FARE = 500;
+const TRADE_TRAINERS = ['Ava', 'Ben', 'Cleo', 'Dev', 'Esme', 'Finn', 'Gia', 'Hugo', 'Iris', 'Jude', 'Kai', 'Lena', 'Milo', 'Nia', 'Omar', 'Pip', 'Quinn', 'Rosa', 'Sam', 'Tara', 'Uma', 'Vic', 'Wren', 'Yusuf', 'Zoe'];
+const TRAINER_TITLES = ['Ace Trainer', 'Hiker', 'Swimmer', 'Collector', 'Bug Catcher', 'Breeder', 'Ranger', 'Camper', 'Scientist', 'Fisher', 'Picnicker', 'Veteran'];
+const TRAINER_COLOURS = ['#e2463f', '#2f6fcf', '#3f9a4a', '#e0a020', '#9b4ab5', '#2a8f8a', '#d0607a', '#6a5acd'];
+const PLACE_A = ['Amber', 'Azure', 'Cinder', 'Coral', 'Ember', 'Frost', 'Golden', 'Ivory', 'Jade', 'Lunar', 'Misty', 'Opal', 'Rose', 'Silver', 'Sunny', 'Velvet', 'Wild', 'Willow'];
+const PLACE_B = ['Isles', 'Reach', 'Highlands', 'Coast', 'Vale', 'Frontier', 'Expanse', 'Lowlands', 'Shores', 'Wilds', 'Basin', 'Heights'];
+
+function hashString(text: string): number {
+  let hash = 2166136261;
+  for (const char of text) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  return hash >>> 0;
+}
+function seededRandom(text: string): () => number {
+  let state = hashString(text) || 1;
+  return () => { state = (Math.imul(state ^ (state >>> 15), 2246822519) + 0x9e3779b9) >>> 0; state ^= state << 13; state ^= state >>> 17; state ^= state << 5; return (state >>> 0) / 4294967296; };
+}
+const gameDay = () => Math.floor((game.data.time ?? 0) / 24);
+const pick = <T,>(list: readonly T[], random: () => number): T => list[Math.floor(random() * list.length)];
+
+function regionName(seed: string): string {
+  const random = seededRandom(`region:${seed}`);
+  return `${pick(PLACE_A, random)} ${pick(PLACE_B, random)}`;
+}
+
+interface Destination { seed: string; name: string; town: string; biome: Biome; visited: boolean; landscape: string; cities: number }
+function destinationFor(seed: string, visited: boolean): Destination {
+  const there = new World(seed);
+  const town = there.settlementNear(1.5, 1.5);
+  // Survey the surrounding regions so each ticket describes the land you'll explore.
+  const counts = new Map<Biome, number>();
+  let cities = 0;
+  for (let rx = -3; rx <= 3; rx++) for (let rz = -3; rz <= 3; rz++) {
+    for (const [ox, oz] of [[20, 20], [70, 30], [40, 75]]) {
+      const biome = there.tile(rx * 96 + ox, rz * 96 + oz).biome;
+      if (biome !== 'ocean' && biome !== 'river' && biome !== 'coast') counts.set(biome, (counts.get(biome) ?? 0) + 1);
+    }
+    if (there.settlementAtGrid(rx, rz)?.kind === 'city') cities++;
+  }
+  const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([biome]) => biome);
+  const main = ranked[0] ?? there.tile(1, 1).biome;
+  const landscape = ranked.slice(0, 3).map((biome) => BIOME_NAMES[biome].toLowerCase()).join(', ');
+  return { seed, name: regionName(seed), town: town?.name ?? 'the wilds', biome: main, visited, landscape: landscape ? landscape[0].toUpperCase() + landscape.slice(1) : 'Unknown lands', cities };
+}
+
+/** Three fresh worlds on sale today at this agency. */
+function ticketsToday(building: Building): Destination[] {
+  const random = seededRandom(`${game.data.seed}:${building.x},${building.z}:tickets:${gameDay()}`);
+  return Array.from({ length: 3 }, () => {
+    let seed = '';
+    for (let i = 0; i < 8; i++) seed += '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(random() * 32)];
+    return destinationFor(seed, false);
+  });
+}
+
+function travelTo(seed: string, fare: number): void {
+  if (game.data.money < fare) { showMessage('You need a little more money for that ticket.'); return; }
+  if (seed === game.data.seed) return;
+  game.data.money -= fare;
+  game.data.homeSeed ??= game.data.seed;
+  const previous = game.data.seed;
+  game.data.visitedWorlds = [previous, ...(game.data.visitedWorlds ?? []).filter((entry) => entry !== previous && entry !== seed)].slice(0, 8);
+  game.data.seed = seed;
+  game.data.x = 1.5; game.data.z = 1.5; game.data.heading = Math.PI;
+  game.data.inside = undefined;
+  game.data.harvested = {};
+  game.data.trackedLocationIndex = 0;
+  game.data.trackedMisses = 0;
+  const arrival = destinationFor(seed, true);
+  document.body.classList.add('travelling');
+  audio.play('door');
+  setTimeout(() => {
+    startSession(game.data);
+    save(true);
+    showMessage(`Welcome to the ${arrival.name}! You arrive in ${arrival.town}.`);
+  }, 700);
+  setTimeout(() => document.body.classList.remove('travelling'), 2200);
+}
+
+interface CityTrade { index: number; trainer: string; title: string; colour: string; request: number; offer: number; key: string }
+function cityTrades(building: Building): CityTrade[] {
+  const settlement = world.settlementNear(building.x, building.z);
+  const sx = settlement?.x ?? building.x, sz = settlement?.z ?? building.z;
+  const rx = Math.round(sx / 96), rz = Math.round(sz / 96);
+  const day = gameDay();
+  const random = seededRandom(`${game.data.seed}:${sx},${sz}:trades:${day}`);
+  // Requests come from nearby routes, so they can be caught; offers come from far-off regions.
+  const near: number[] = [];
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const habitat of ['grass', 'water'] as const) {
+    for (const entry of encounterPool(rx + dx, rz + dz, habitat)) {
+      const rarity = rarityOf(entry);
+      if (rarity !== 'legendary' && rarity !== 'mythical' && minimumWildLevel(entry) <= 30 && !near.includes(entry.id)) near.push(entry.id);
+    }
+  }
+  if (!near.length) near.push(10, 13, 16, 19);
+  const names = [...TRADE_TRAINERS];
+  const trades: CityTrade[] = [];
+  for (let index = 0; index < 10; index++) {
+    const name = names.splice(Math.floor(random() * names.length), 1)[0];
+    const request = pick(near, random);
+    let offer = request;
+    for (let tries = 0; tries < 12 && (offer === request || ['legendary', 'mythical'].includes(rarityOf(species(offer)))); tries++) {
+      const far = encounterPool(rx + Math.round((random() - 0.5) * 40), rz + Math.round((random() - 0.5) * 40), random() < 0.75 ? 'grass' : 'water');
+      offer = pick(far, random).id;
+    }
+    if (offer === request) offer = (request % SPECIES_COUNT) + 1;
+    trades.push({ index, trainer: name, title: pick(TRAINER_TITLES, random), colour: pick(TRAINER_COLOURS, random), request, offer, key: `${game.data.seed}|${sx},${sz}|day${day}|${index}` });
+  }
+  return trades;
+}
+
+/** Remove the most expendable Pokémon of a species: stored before party, non-shiny before shiny, lowest level first. */
+function takeForTrade(speciesId: number): Pokemon | null {
+  const candidates = [
+    ...game.data.storage.map((mon) => ({ mon, party: false })),
+    ...game.data.party.map((mon) => ({ mon, party: true })),
+  ].filter(({ mon }) => mon.speciesId === speciesId)
+    .sort((a, b) => Number(a.mon.shiny) - Number(b.mon.shiny) || Number(a.party) - Number(b.party) || a.mon.level - b.mon.level);
+  const chosen = candidates[0];
+  if (!chosen) return null;
+  const list = chosen.party ? game.data.party : game.data.storage;
+  list.splice(list.indexOf(chosen.mon), 1);
+  return chosen.mon;
+}
+
+function receiveFromTrade(speciesId: number, level: number): Pokemon {
+  const received = makePokemon(speciesId, level);
+  if (game.data.party.length < 6) game.data.party.push(received);
+  else game.data.storage.push(received);
+  if (!game.data.caught.includes(speciesId)) game.data.caught.push(speciesId);
+  if (!game.data.seen.includes(speciesId)) game.data.seen.push(speciesId);
+  return received;
+}
+
+function formatGameCountdown(hours: number): string {
+  const total = Math.max(1, Math.round(hours * 60));
+  const h = Math.floor(total / 60), m = total % 60;
+  return h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
 }
 
 function ownedPokemon(speciesId: number): { party: number; storage: number; shiny: number; total: number } {
@@ -916,6 +1059,43 @@ function renderPanel(): void {
         <div class="heal-row"><button class="btn-primary" data-action="sleep" ${game.data.money < price ? 'disabled' : ''}>${icon('bed')}Sleep until morning · ₽${price}</button></div>
         <p class="muted">It's ${clockText(hour)} now. ${game.data.money < price ? 'You need a little more money for a room.' : 'Your room also has a laptop with access to your PC storage.'}</p>`,
       footer: `<span class="money-banner" style="margin-right:auto">${icon('coin')}₽${game.data.money.toLocaleString()}</span><button data-action="open-laptop">${icon('pc')}Use the room laptop</button>` });
+  } else if (panel === 'travel' && activeBuilding) {
+    const tickets = ticketsToday(activeBuilding);
+    const visited = (game.data.visitedWorlds ?? []).slice(0, 4).map((seed) => destinationFor(seed, true));
+    const ticket = (d: Destination) => {
+      const fare = d.visited ? RETURN_FARE : NEW_WORLD_FARE;
+      return `<div class="ticket"><div class="ticket-icon" style="--hud-accent:${BIOME_ACCENTS[d.biome]}">${biomeIcon(d.biome)}</div>
+        <div class="ticket-text"><strong>${d.name}</strong><small>${d.landscape}</small><small>${d.cities ? `${d.cities} cit${d.cities === 1 ? 'y' : 'ies'} nearby` : 'Towns only nearby'}</small><small class="ticket-seed">Seed ${d.seed}</small></div>
+        <button class="${d.visited ? '' : 'btn-primary'} btn-small" data-action="travel-go" data-seed="${d.seed}" data-fare="${fare}" ${game.data.money < fare ? 'disabled' : ''}>${d.visited ? 'Return' : 'Go'} · ₽${fare.toLocaleString()}</button></div>`;
+    };
+    dialogElement.innerHTML = sheet({ theme: 'travel', icon: 'plane', title: 'Travel Agency', subtitle: `${world.settlementNear(activeBuilding.x, activeBuilding.z)?.name ?? ''} · Departures`,
+      body: `<div class="speech">Fancy somewhere completely new? Each ticket takes you to a whole different world. Your party, items, money and Pokédex all come with you.</div>
+        <h3>Today's destinations</h3><div class="ticket-list">${tickets.map(ticket).join('')}</div>
+        ${visited.length ? `<h3>Return trips</h3><div class="ticket-list">${visited.map(ticket).join('')}</div>` : ''}
+        <p class="muted">You're in the ${regionName(game.data.seed)} (seed ${game.data.seed}). New destinations go on sale every morning at midnight. You'll always arrive in the first town of the new world.</p>`,
+      footer: `<span class="money-banner" style="margin-right:auto">${icon('coin')}₽${game.data.money.toLocaleString()}</span>` });
+  } else if (panel === 'trade' && activeBuilding) {
+    const trades = cityTrades(activeBuilding);
+    const ids = trades.flatMap((trade) => [trade.request, trade.offer]);
+    const missing = ids.filter((id) => !hasSpriteCode(id));
+    if (missing.length) void loadSpriteCode(missing).then(() => { if (panel === 'trade') renderPanel(); });
+    const done = trades.filter((trade) => game.data.trades.includes(trade.key)).length;
+    const untilMidnight = 24 - ((game.data.time ?? 0) % 24);
+    dialogElement.innerHTML = sheet({ theme: 'trade', icon: 'trade', title: 'Trade Centre', subtitle: `${world.settlementNear(activeBuilding.x, activeBuilding.z)?.name ?? ''} · ${10 - done} trades open`,
+      body: `<div class="speech">Ten trainers are looking to swap today. Each will trade once — and at midnight a new crowd arrives with new offers.</div>
+        <div class="trade-list">${trades.map((trade) => {
+          const owned = ownedPokemon(trade.request).total;
+          const traded = game.data.trades.includes(trade.key);
+          return `<div class="trade-row${traded ? ' done' : ''}">
+            <div class="trainer-badge" style="--badge:${trade.colour}">${trade.trainer[0]}</div>
+            <div class="trade-who"><strong>${trade.trainer}</strong><small>${trade.title}</small></div>
+            <div class="trade-mon"><span class="trade-role">Wants</span>${portrait(trade.request, 'mini')}<span>${displayName(species(trade.request).name)}<small class="${owned ? 'trade-owned' : 'trade-missing'}">You own ${owned}</small></span></div>
+            <div class="trade-swap">${icon('trade')}</div>
+            <div class="trade-mon"><span class="trade-role">Offers</span>${portrait(trade.offer, 'mini')}<span>${displayName(species(trade.offer).name)}<small>${game.data.caught.includes(trade.offer) ? 'Caught' : game.data.seen.includes(trade.offer) ? 'Seen' : 'New!'}</small></span></div>
+            ${traded ? '<span class="trade-done">Traded ✓</span>' : `<button class="btn-small ${owned ? 'btn-primary' : ''}" data-action="city-trade" data-index="${trade.index}" ${owned ? '' : 'disabled'}>Trade</button>`}
+          </div>`;
+        }).join('')}</div>
+        <p class="muted">You give your lowest-level non-shiny one, from storage first, and get the new Pokémon at the same level. Offers change at midnight (in ${formatGameCountdown(untilMidnight)} — about ${Math.max(1, Math.round(untilMidnight))} real minute${Math.round(untilMidnight) === 1 ? '' : 's'}).</p>` });
   } else if (panel === 'casino') {
     const tabs = `<div class="segmented casino-tabs"><button data-action="casino-tab" data-value="slots" aria-pressed="${casinoTab === 'slots'}">Slots</button><button data-action="casino-tab" data-value="blackjack" aria-pressed="${casinoTab === 'blackjack'}">Blackjack</button></div>`;
     let body = '';
@@ -982,7 +1162,7 @@ function interact(): void {
       else panel = interaction === 'nurse' ? 'centre' : interaction;
       audio.play('menu');
       renderPanel();
-    } else showMessage(building?.kind === 'centre' ? 'Walk up to the nurse or the PC.' : building?.kind === 'shop' ? 'Walk up to the shopkeeper at the counter.' : building?.kind === 'inn' ? 'Walk up to the reception desk, or use the laptop by the window.' : building?.kind === 'casino' ? 'Walk up to a slot machine or the blackjack table.' : 'Walk up to the resident to talk.');
+    } else showMessage(building?.kind === 'centre' ? 'Walk up to the nurse or the PC.' : building?.kind === 'shop' ? 'Walk up to the shopkeeper at the counter.' : building?.kind === 'inn' ? 'Walk up to the reception desk, or use the laptop by the window.' : building?.kind === 'casino' ? 'Walk up to a slot machine or the blackjack table.' : building?.kind === 'travel' ? 'Walk up to the booking counter.' : building?.kind === 'trade' ? 'Walk up to the trade counter or a waiting trainer.' : 'Walk up to the resident to talk.');
     return;
   }
   const trader = view.nearbyTrader(game.data.x, game.data.z);
@@ -1150,6 +1330,22 @@ dialogElement.addEventListener('click', (event) => {
   if (action === 'heal') { game.heal(); audio.play('heal'); showMessage('Your party is fully healed.'); }
   if (action === 'feed-berry') { const text = game.feedBerry(target.dataset.uid ?? ''); if (text.includes('recovered')) audio.play('heal'); showMessage(text); renderPanel(); save(); return; }
   if (action === 'sleep') { sleepAtInn(); return; }
+  if (action === 'travel-go') { travelTo(target.dataset.seed ?? '', Number(target.dataset.fare)); return; }
+  if (action === 'city-trade' && activeBuilding) {
+    const trade = cityTrades(activeBuilding).find((entry) => entry.index === Number(target.dataset.index));
+    if (!trade || game.data.trades.includes(trade.key)) return;
+    const given = takeForTrade(trade.request);
+    if (!given) { showMessage(`You need ${displayName(species(trade.request).name)} for this trade.`); return; }
+    const received = receiveFromTrade(trade.offer, given.level);
+    // Forget finished trades from earlier days so saves stay small.
+    game.data.trades = game.data.trades.filter((key) => !/\|day(\d+)\|/.test(key) || Number(key.match(/\|day(\d+)\|/)![1]) >= gameDay());
+    game.data.trades.push(trade.key);
+    audio.play('trade');
+    showMessage(`${trade.trainer} traded you ${monName(received)} for ${monName(given)}!`);
+    renderPanel();
+    save();
+    return;
+  }
   if (action === 'open-laptop') { panel = 'pc'; audio.play('menu'); renderPanel(); return; }
   if (action === 'casino-tab') { casinoTab = target.dataset.value === 'blackjack' ? 'blackjack' : 'slots'; audio.play('menu'); renderPanel(); return; }
   if (action === 'slot-bet') { slotBet = Number(target.dataset.value); audio.play('menu'); renderPanel(); return; }
@@ -1246,16 +1442,10 @@ dialogElement.addEventListener('click', (event) => {
   if (action === 'trade' && activeTrader) {
     const trade = tradeOffer(activeTrader);
     if (game.data.trades.includes(trade.key)) return;
-    const partyIndex = game.data.party.findIndex((mon) => mon.speciesId === trade.request);
-    const storageIndex = game.data.storage.findIndex((mon) => mon.speciesId === trade.request);
-    if (partyIndex < 0 && storageIndex < 0) showMessage(`You need ${displayName(species(trade.request).name)} for this trade.`);
+    const given = takeForTrade(trade.request);
+    if (!given) showMessage(`You need ${displayName(species(trade.request).name)} for this trade.`);
     else {
-      const given = partyIndex >= 0 ? game.data.party.splice(partyIndex, 1)[0] : game.data.storage.splice(storageIndex, 1)[0];
-      const received = makePokemon(trade.offer, given.level);
-      if (game.data.party.length < 6) game.data.party.push(received);
-      else game.data.storage.push(received);
-      if (!game.data.caught.includes(trade.offer)) game.data.caught.push(trade.offer);
-      if (!game.data.seen.includes(trade.offer)) game.data.seen.push(trade.offer);
+      const received = receiveFromTrade(trade.offer, given.level);
       game.data.trades.push(trade.key);
       audio.play('trade');
       showMessage(`Traded for ${monName(received)}!`);
@@ -1448,7 +1638,7 @@ function updateEnvironment(dt: number, biome: Biome): void {
   }
 }
 
-function setPlace(name: string, sub: string, iconKey: Biome | 'town' | 'city' | 'inside' | 'centre' | 'shop' | 'inn' | 'casino', accent: string): void {
+function setPlace(name: string, sub: string, iconKey: Biome | 'town' | 'city' | 'inside' | 'centre' | 'shop' | 'inn' | 'casino' | 'travel' | 'trade', accent: string): void {
   const key = `${name}|${sub}|${iconKey}`;
   if (key === placeKey) return;
   placeKey = key;
@@ -1549,12 +1739,12 @@ function frame(now: number): void {
     const kind = world.buildingAt(inside.x, inside.z)?.kind;
     const town = world.settlementNear(inside.x, inside.z)?.name ?? '';
     const insideBuilding = world.buildingAt(inside.x, inside.z);
-    const roomName = kind === 'centre' ? 'Pokémon Centre' : kind === 'shop' ? 'Poké Mart' : kind === 'inn' ? (insideBuilding?.city ? 'Grand Hotel' : 'Bed & Breakfast') : kind === 'casino' ? 'Lucky Casino' : 'House';
-    const roomIcon = kind === 'centre' || kind === 'shop' || kind === 'inn' || kind === 'casino' ? kind : 'inside';
-    setPlace(roomName, town ? `${town} · indoors` : 'Indoors', roomIcon, kind === 'centre' ? '#e2463f' : kind === 'shop' ? '#2f6fcf' : kind === 'inn' ? '#5f7f3a' : kind === 'casino' ? '#9b3ab5' : '#8a6a4a');
+    const roomName = kind === 'centre' ? 'Pokémon Centre' : kind === 'shop' ? 'Poké Mart' : kind === 'inn' ? (insideBuilding?.city ? 'Grand Hotel' : 'Bed & Breakfast') : kind === 'casino' ? 'Lucky Casino' : kind === 'travel' ? 'Travel Agency' : kind === 'trade' ? 'Trade Centre' : 'House';
+    const roomIcon = kind === 'centre' || kind === 'shop' || kind === 'inn' || kind === 'casino' || kind === 'travel' || kind === 'trade' ? kind : 'inside';
+    setPlace(roomName, town ? `${town} · indoors` : 'Indoors', roomIcon, kind === 'centre' ? '#e2463f' : kind === 'shop' ? '#2f6fcf' : kind === 'inn' ? '#5f7f3a' : kind === 'casino' ? '#9b3ab5' : kind === 'travel' ? '#2f8fb0' : kind === 'trade' ? '#2a6f8a' : '#8a6a4a');
     const interaction = view.interiorInteractionAt(inside.px, inside.pz);
-    hintLabel = interaction === 'nurse' ? 'Talk to the nurse' : interaction === 'pc' ? (kind === 'inn' ? 'Use the laptop' : 'Use the PC') : interaction === 'shop' ? 'Shop' : interaction === 'house' ? 'Chat' : interaction === 'inn' ? 'Book a room' : interaction === 'slots' ? 'Play slots' : interaction === 'blackjack' ? 'Play blackjack' : '';
-    touchInteractButton.textContent = interaction === 'pc' ? (kind === 'inn' ? 'Laptop' : 'Use PC') : interaction === 'nurse' ? 'Nurse' : interaction === 'shop' ? 'Shop' : interaction === 'inn' ? 'Room' : interaction === 'slots' ? 'Slots' : interaction === 'blackjack' ? 'Cards' : 'Talk';
+    hintLabel = interaction === 'nurse' ? 'Talk to the nurse' : interaction === 'pc' ? (kind === 'inn' ? 'Use the laptop' : 'Use the PC') : interaction === 'shop' ? 'Shop' : interaction === 'house' ? 'Chat' : interaction === 'inn' ? 'Book a room' : interaction === 'slots' ? 'Play slots' : interaction === 'blackjack' ? 'Play blackjack' : interaction === 'travel' ? 'Buy a ticket' : interaction === 'trade' ? 'See today\'s trades' : '';
+    touchInteractButton.textContent = interaction === 'pc' ? (kind === 'inn' ? 'Laptop' : 'Use PC') : interaction === 'nurse' ? 'Nurse' : interaction === 'shop' ? 'Shop' : interaction === 'inn' ? 'Room' : interaction === 'slots' ? 'Slots' : interaction === 'blackjack' ? 'Cards' : interaction === 'travel' ? 'Tickets' : interaction === 'trade' ? 'Trades' : 'Talk';
     fishButton.hidden = true;
   } else {
     view.update(game.data.x, game.data.z, dt, keys.has('shift'), panel !== null);
