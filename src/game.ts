@@ -1,5 +1,16 @@
 import { availableEncounterPool, availableMoves, displayName, encounterPool, habitat as speciesHabitat, homeRegion, minimumWildLevel, move, randomStarter, RARITY_WEIGHT, rarityOf, ROSTER_VERSION, SPECIES, species, STARTER_IDS, typeEffectiveness, type Move, type Species } from './species';
 import type { Biome } from './world';
+import type { Rarity } from './species';
+
+const SELL_BASE: Record<Rarity, number> = { common: 60, uncommon: 120, rare: 250, 'very rare': 500, legendary: 2500, mythical: 4000 };
+
+/** What the PC pays for a Pokémon: rarer, stronger and higher-level ones are worth more; shinies ×5. */
+export function sellPrice(mon: { speciesId: number; level: number; shiny?: boolean }): number {
+  const entry = species(mon.speciesId);
+  const total = entry.stats.reduce((sum, stat) => sum + stat, 0);
+  const value = SELL_BASE[rarityOf(entry)] * (total / 300) * (1 + mon.level / 20) * (mon.shiny ? 5 : 1);
+  return Math.max(20, Math.round(value / 10) * 10);
+}
 
 export interface Pokemon {
   uid: string;

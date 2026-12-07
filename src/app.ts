@@ -1,5 +1,5 @@
 import './style.css';
-import { BALLS, BERRY_REGROW_HOURS, Game, isNocturnal, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData } from './game';
+import { BALLS, BERRY_REGROW_HOURS, Game, isNocturnal, sellPrice, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData } from './game';
 import { dexNumber, displayName, encounterPool, habitat as speciesHabitat, minimumWildLevel, rarityOf, ROSTER_VERSION, SPECIES, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { World, type Biome, type Building, type TraderSite } from './world';
 import { WorldView, type GraphicsQuality } from './view';
@@ -976,9 +976,9 @@ function renderPanel(): void {
     if (stored.some((mon) => !hasSpriteCode(mon.speciesId, mon.shiny))) void Promise.all([loadSpriteCode(stored.filter((m) => !m.shiny).map((m) => m.speciesId)), loadSpriteCode(stored.filter((m) => m.shiny).map((m) => m.speciesId), true)]).then(() => { if (panel === 'pc') renderPanel(); });
     dialogElement.innerHTML = sheet({ theme: 'pc', icon: 'pc', title: 'Storage PC', subtitle: 'Arrange your party, store or sell Pokémon',
       body: `<h3>Party · ${game.data.party.length}/6</h3>
-        <div class="mon-grid">${game.data.party.map((mon) => monCard(mon, `${evolutionButtons(mon)}<button class="btn-small" data-action="store" data-uid="${mon.uid}">Store</button><button class="btn-small" data-action="sell" data-uid="${mon.uid}">Sell</button>`)).join('')}</div>
+        <div class="mon-grid">${game.data.party.map((mon) => monCard(mon, `${evolutionButtons(mon)}<button class="btn-small" data-action="store" data-uid="${mon.uid}">Store</button><button class="btn-small" data-action="sell" data-uid="${mon.uid}">Sell · ₽${sellPrice(mon).toLocaleString()}</button>`)).join('')}</div>
         <h3>Storage · ${game.data.storage.length}</h3>
-        <div class="storage-list">${stored.map((mon) => `<div class="storage-item">${portrait(mon.speciesId, 'mini', mon.shiny)}<div><strong>${shinyMark(mon.shiny)}${displayName(species(mon.speciesId).name)}</strong><small>Lv ${mon.level}</small><div class="mon-actions">${evolutionButtons(mon)}<button class="btn-small" data-action="withdraw" data-uid="${mon.uid}">To party</button><button class="btn-small" data-action="sell" data-uid="${mon.uid}">Sell</button></div></div></div>`).join('') || '<p class="muted">No stored Pokémon yet.</p>'}</div>
+        <div class="storage-list">${stored.map((mon) => `<div class="storage-item">${portrait(mon.speciesId, 'mini', mon.shiny)}<div><strong>${shinyMark(mon.shiny)}${displayName(species(mon.speciesId).name)}</strong><small>Lv ${mon.level}</small><div class="mon-actions">${evolutionButtons(mon)}<button class="btn-small" data-action="withdraw" data-uid="${mon.uid}">To party</button><button class="btn-small" data-action="sell" data-uid="${mon.uid}">Sell · ₽${sellPrice(mon).toLocaleString()}</button></div></div></div>`).join('') || '<p class="muted">No stored Pokémon yet.</p>'}</div>
         ${pageCount > 1 ? `<div class="pager"><button class="icon-button" data-action="storage-prev" aria-label="Previous page" ${storagePage === 0 ? 'disabled' : ''}>${icon('arrowLeft')}</button><span>Page ${storagePage + 1} / ${pageCount}</span><button class="icon-button" data-action="storage-next" aria-label="Next page" ${storagePage + 1 >= pageCount ? 'disabled' : ''}>${icon('arrowRight')}</button></div>` : ''}` });
   } else if (panel === 'shop') {
     dialogElement.innerHTML = sheet({ theme: 'shop', icon: 'shop', title: 'Poké Mart', subtitle: 'Supplies for every trainer',
@@ -1244,11 +1244,11 @@ function sell(uid: string): void {
     showMessage('Keep at least one usable Pokémon in your party.');
     return;
   }
-  const value = Math.max(50, Math.floor(mon.level * 20 + species(mon.speciesId).stats.reduce((a, b) => a + b, 0) / 12));
+  const value = sellPrice(mon);
   if (partyIndex >= 0) game.data.party.splice(partyIndex, 1);
   else game.data.storage.splice(storageIndex, 1);
   game.data.money += value;
-  showMessage(`Sold ${monName(mon)} for ₽${value}.`);
+  showMessage(`Sold ${monName(mon)} for ₽${value.toLocaleString()}.`);
 }
 
 dialogElement.addEventListener('click', (event) => {

@@ -206,12 +206,14 @@ button:disabled { cursor: not-allowed; }
 .bag-chip.owned-off { opacity: .45; }
 
 /* Storage list */
-.storage-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.storage-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
 .storage-item { display: grid; grid-template-columns: 48px 1fr; gap: 8px; align-items: center; padding: 8px; background: #fff; border: 2px solid var(--line); border-radius: 14px; }
 .storage-item svg, .storage-item .sprite-loading { width: 48px; height: 42px; }
 .storage-item strong { display: block; font-size: 14px; line-height: 1.15; }
 .storage-item small { color: var(--ink-soft); font-weight: 800; font-size: 12px; }
 .storage-item .mon-actions { margin-top: 4px; }
+.storage-item > div { min-width: 0; }
+.storage-item .mon-actions > * { max-width: 100%; min-width: 0; white-space: normal; }
 .pager { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 14px; font-weight: 800; color: var(--ink-soft); }
 
 /* Shop */

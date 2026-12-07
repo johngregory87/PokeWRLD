@@ -3,9 +3,15 @@ import { build } from 'esbuild';
 
 const result = await build({ entryPoints: ['src/game.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
 const encoded = Buffer.from(result.outputFiles[0].contents).toString('base64');
-const { BALLS, Game, makePokemon, maxHp, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, FISHING_SPECIES_IDS, xpProgress } = await import(`data:text/javascript;base64,${encoded}`);
+const { BALLS, Game, makePokemon, sellPrice, maxHp, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, FISHING_SPECIES_IDS, xpProgress } = await import(`data:text/javascript;base64,${encoded}`);
 const controlsBuild = await build({ entryPoints: ['src/controls.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
 const controlsEncoded = Buffer.from(controlsBuild.outputFiles[0].contents).toString('base64');
+// Sell prices: rarer, stronger, higher-level and shiny Pokémon are worth more.
+const priceOf = (id, level, shiny = false) => sellPrice({ speciesId: id, level, shiny });
+assert.ok(priceOf(149, 50) > priceOf(16, 50), 'Dragonite should outsell Pidgey');
+assert.ok(priceOf(16, 40) > priceOf(16, 5), 'Higher level should sell for more');
+assert.ok(priceOf(16, 5, true) >= priceOf(16, 5) * 4.5, 'Shinies should sell for about five times as much');
+assert.ok(priceOf(150, 70) > priceOf(149, 70), 'Legendaries should be worth the most');
 const { steer, TURN_RATE } = await import(`data:text/javascript;base64,${controlsEncoded}`);
 const speciesBuild = await build({ entryPoints: ['src/species.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
 const speciesEncoded = Buffer.from(speciesBuild.outputFiles[0].contents).toString('base64');
