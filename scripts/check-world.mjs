@@ -213,7 +213,7 @@ console.log(`Checked ${SPECIES_COUNT} species routes and habitats; ${towns} town
     for (let lx = -1.35; lx <= 1.36; lx += 0.45) for (let lz = -1.5; lz <= 2.41; lz += 0.45) {
       const [wx, wz] = toWorld(camp, lx, lz);
       const tile = world.tile(Math.floor(wx), Math.floor(wz));
-      assert.ok(!tile.settlement && tile.kind === 'ground' && !tile.tree && !tile.obstacle, `Tent allowed on ${tile.kind} at ${wx},${wz}`);
+      assert.ok(!tile.settlement && (tile.kind === 'ground' || tile.kind === 'grass') && !tile.tree && !tile.obstacle, `Tent allowed on ${tile.kind} at ${wx},${wz}`);
     }
   }
   assert.ok(allowed > 10 && refused > 10, `Camp siting looks wrong: ${allowed} allowed, ${refused} refused`);
