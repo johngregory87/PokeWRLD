@@ -500,6 +500,11 @@ body.reduced-motion *, body.reduced-motion *::before, body.reduced-motion *::aft
   #walk-button.active .walk-label { background: #e3f7f6; }
   #walk-button.running .walk-label { background: var(--yellow); }
   #walk-button.running .walk-run-hint { opacity: 0; }
+  .walk-lock-hint { position: absolute; left: 0; bottom: calc(100% + 6px); padding: 3px 9px; border-radius: 999px; background: var(--ink); color: #fff; font-weight: 900; font-size: 12px; white-space: nowrap; opacity: 0; transition: opacity .15s; pointer-events: none; }
+  #walk-button.running:not(.locked) .walk-lock-hint { opacity: .9; }
+  #walk-button.locked { background: #ffe9a8; }
+  #walk-button.locked .walk-label { background: var(--yellow); gap: 4px; display: flex; align-items: center; justify-content: center; }
+  #walk-button.locked .walk-label .icon { width: 16px; height: 16px; }
   .turn-button { display: grid; place-items: center; width: 76px; height: 76px; border-radius: 24px; border: 3px solid var(--ink); background: var(--paper); box-shadow: 0 4px 0 var(--ink); font-size: 26px; color: var(--ink); touch-action: none; user-select: none; -webkit-user-select: none; transition: transform .06s, box-shadow .06s; }
   .turn-button.active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); background: #e3f7f6; }
   .mini-mon { width: 44px; padding: 2px; }

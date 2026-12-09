@@ -1895,29 +1895,49 @@ let joystickForward = 0;
 // Button control scheme: Walk on the left (slide up to run), turn buttons on the right.
 let buttonForward = 0;
 const turnHeld = new Map<number, number>();
+/** Walk button locked into running (slide up, then pull left). Tap Walk again to stop. */
+let walkLocked = false;
+let unlockWalk = () => {};
 {
   const walk = document.querySelector<HTMLDivElement>('#walk-button')!;
   const label = walk.querySelector<HTMLSpanElement>('.walk-label')!;
-  let pointer: number | null = null, startY = 0;
+  let pointer: number | null = null, startY = 0, startX = 0, unlockTap = false;
+  const setWalkLocked = (locked: boolean) => {
+    walkLocked = locked;
+    walk.classList.toggle('locked', locked);
+    walk.setAttribute('aria-label', locked ? 'Running (locked): tap to stop' : 'Walk: hold to walk forward, slide up to run, then left to lock');
+    if (locked) { buttonForward = 1; keys.add('runslide'); label.innerHTML = `${icon('lock')}Run`; label.style.transform = ''; }
+    else { buttonForward = 0; keys.delete('runslide'); label.textContent = 'Walk'; walk.classList.remove('active', 'running'); }
+  };
+  unlockWalk = () => { if (walkLocked) setWalkLocked(false); };
   walk.addEventListener('pointerdown', (event) => {
     event.preventDefault();
     if (pointer !== null) return;
     walk.setPointerCapture(event.pointerId);
-    pointer = event.pointerId; startY = event.clientY;
+    pointer = event.pointerId; startY = event.clientY; startX = event.clientX;
+    // A tap while locked stops running.
+    unlockTap = walkLocked;
+    if (unlockTap) return;
     buttonForward = 1;
     walk.classList.add('active');
   });
   walk.addEventListener('pointermove', (event) => {
-    if (event.pointerId !== pointer) return;
+    if (event.pointerId !== pointer || walkLocked) return;
     const up = Math.max(0, Math.min(56, startY - event.clientY));
-    label.style.transform = `translateY(${-up}px)`;
+    const left = Math.max(0, Math.min(60, startX - event.clientX));
     const run = up > 34;
+    label.style.transform = `translate(${run ? -left : 0}px, ${-up}px)`;
     if (run !== walk.classList.contains('running')) { walk.classList.toggle('running', run); label.textContent = run ? 'Run' : 'Walk'; if (run) navigator.vibrate?.(10); }
     if (run) keys.add('runslide'); else keys.delete('runslide');
+    // Running and pulled left: lock it on.
+    if (run && left > 36) { navigator.vibrate?.(15); setWalkLocked(true); }
   });
   const end = (event: PointerEvent) => {
     if (event.pointerId !== pointer) return;
-    pointer = null; buttonForward = 0;
+    pointer = null;
+    if (unlockTap) { setWalkLocked(false); unlockTap = false; return; }
+    if (walkLocked) return;
+    buttonForward = 0;
     keys.delete('runslide');
     walk.classList.remove('active', 'running');
     label.textContent = 'Walk';
@@ -2176,6 +2196,7 @@ function frame(now: number): void {
   const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
   const turnInput = Math.max(-1, Math.min(1, joystickTurn + buttonTurn() + Number(keys.has('d') || keys.has('arrowright')) - Number(keys.has('a') || keys.has('arrowleft'))));
+  if (walkLocked && (game.battle || panel || settings.controls !== 'buttons')) unlockWalk();
   const forwardInput = Math.max(-1, Math.min(1, joystickForward + buttonForward + Number(keys.has('w') || keys.has('arrowup')) - Number(keys.has('s') || keys.has('arrowdown'))));
   const motion = !game.battle && !panel ? steer(game.data.heading, turnInput, forwardInput, dt) : { heading: game.data.heading, x: 0, z: 0 };
   game.data.heading = motion.heading;
