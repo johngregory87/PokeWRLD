@@ -8,15 +8,15 @@ const MARGIN = 3;
 const SPAN = CHUNK_SIZE + MARGIN * 2;
 
 export const GROUND_COLOURS: Record<Biome, number> = {
-  grassland: 0x8dc95e, meadow: 0xa8d66a, forest: 0x5f9f4b, jungle: 0x45924a, mountain: 0x9ea58a,
+  grassland: 0x58a836, meadow: 0x6cb540, forest: 0x4c9838, jungle: 0x3a8c3c, mountain: 0x8f9f72,
   desert: 0xeacf92, swamp: 0x728b4f, tundra: 0xe9f2f3, savanna: 0xd0c16b, coast: 0xecdba3,
-  river: 0x8dc95e, ocean: 0xecdba3,
+  river: 0x58a836, ocean: 0xecdba3,
 };
 
 export const TALL_GRASS_COLOURS: Record<Biome, number> = {
-  grassland: 0x4ea83a, meadow: 0x68bd40, forest: 0x3b8d38, jungle: 0x2c8a3a, mountain: 0x6a9a50,
+  grassland: 0x2f8f2c, meadow: 0x45a532, forest: 0x267a2c, jungle: 0x1f7a33, mountain: 0x4f8a3e,
   desert: 0xc9aa55, swamp: 0x5b8338, tundra: 0xc6dde2, savanna: 0xcdb24a, coast: 0xa8bb56,
-  river: 0x4ea83a, ocean: 0xa8bb56,
+  river: 0x2f8f2c, ocean: 0xa8bb56,
 };
 
 const RELIEF: Record<Biome, number> = {
@@ -64,19 +64,23 @@ function tileColour(info: TileInfo, out: THREE.Color, x: number, z: number): THR
     out.setHex(0xdccb92).lerp(mixColour.setHex(0x2b6d78), Math.min(1, (info.depth - 1) / 2.5));
     return out;
   }
-  if (tile.kind === 'road') return out.setHex(0xd2b07c);
-  if (tile.kind === 'plaza' || info.path) return out.setHex(tile.settlement?.kind === 'city' ? 0xb9b6b0 : 0xdcd0b6);
-  if (tile.settlement?.kind === 'city' && tile.kind === 'ground') return out.setHex(0xd6d2ca);
+  // Packed-earth routes; smooth grey streets in towns and cities, edged with warm kerbs (see buildTerrain).
+  if (tile.kind === 'road') return out.setHex(0xc48d55);
+  if (tile.kind === 'plaza' || info.path) return out.setHex(tile.settlement?.kind === 'city' ? 0x6f6e73 : 0x9b9794);
+  if (tile.settlement?.kind === 'city' && tile.kind === 'ground') return out.setHex(0x948f86);
   out.setHex(GROUND_COLOURS[tile.biome]);
   if (tile.kind === 'grass') out.multiplyScalar(0.72).lerp(mixColour.setHex(TALL_GRASS_COLOURS[tile.biome]), 0.35);
-  if (tile.settlement && tile.kind === 'ground' && tile.biome !== 'desert' && tile.biome !== 'tundra') out.lerp(mixColour.setHex(0x9fd46c), 0.4);
+  if (tile.settlement && tile.kind === 'ground' && tile.biome !== 'desert' && tile.biome !== 'tundra') out.lerp(mixColour.setHex(0x55a535), 0.45);
   if (info.shore) {
     const shoreHex = tile.biome === 'swamp' ? 0x7c7752 : tile.biome === 'tundra' ? 0xdfe6e2 : tile.biome === 'coast' || tile.biome === 'desert' ? 0xf0e0ac : 0xd9cf98;
     out.lerp(mixColour.setHex(shoreHex), tile.biome === 'coast' ? 0.85 : 0.5);
   }
   // Large, soft hue drift keeps open fields from looking flat.
   const drift = valueNoise(x * 0.045, z * 0.045, 7);
-  if (tile.biome !== 'tundra' && tile.biome !== 'desert') out.lerp(mixColour.setHex(0xc4cf63), Math.max(0, drift - 0.45) * 0.45);
+  if (tile.biome !== 'tundra' && tile.biome !== 'desert') {
+    out.lerp(mixColour.setHex(0x9cc944), Math.max(0, drift - 0.55) * 0.5);
+    out.lerp(mixColour.setHex(0x3f8a2e), Math.max(0, 0.42 - drift) * 0.55);
+  }
   return out;
 }
 
@@ -162,9 +166,13 @@ export function buildTerrain(world: World, cx: number, cz: number): ChunkTerrain
     positions[index * 3 + 1] = h;
     positions[index * 3 + 2] = z;
     const shade = 0.93 + valueNoise(x * 0.6, z * 0.6, 9) * 0.12;
-    colours[index * 3] = sum.r / n * shade;
-    colours[index * 3 + 1] = sum.g / n * shade;
-    colours[index * 3 + 2] = sum.b / n * shade;
+    sum.multiplyScalar(1 / n);
+    // A warm earth kerb where streets and paths meet grass, like a tidy flower-bed edge.
+    if (natural > 0 && cobble > 0) sum.lerp(mixColour.setHex(0xc98244), 0.75);
+    else if (natural > 0 && dirt > 0) sum.lerp(mixColour.setHex(0xa8743e), 0.35);
+    colours[index * 3] = sum.r * shade;
+    colours[index * 3 + 1] = sum.g * shade;
+    colours[index * 3 + 2] = sum.b * shade;
     surfaces[index * 3] = natural / n;
     surfaces[index * 3 + 1] = cobble / n;
     surfaces[index * 3 + 2] = dirt / n;
