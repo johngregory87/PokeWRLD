@@ -1211,8 +1211,31 @@ function pickBush(x: number, z: number): void {
   save();
 }
 
+let baitWaiting = false;
+const onRaft = () => !game.data.inside && world.tile(Math.floor(game.data.x), Math.floor(game.data.z)).kind === 'water';
+
+/** Toss bait over the side of the raft and wait for a bite. */
+function throwBait(): void {
+  if (game.battle || panel || baitWaiting || !onRaft()) return;
+  baitWaiting = true;
+  baitButton.classList.add('waiting');
+  audio.play('fish');
+  showMessage('You toss some bait over the side…');
+  setTimeout(() => {
+    baitWaiting = false;
+    baitButton.classList.remove('waiting');
+    if (game.battle || panel || !onRaft()) return;
+    const tile = world.tile(Math.floor(game.data.x), Math.floor(game.data.z));
+    if (Math.random() < 0.85 && game.beginEncounter(Math.round(game.data.x / 96), Math.round(game.data.z / 96), 'water', tile.biome, isNight())) {
+      renderBattle();
+      save();
+    } else showMessage('Nothing took the bait. Try again.');
+  }, settings.reducedMotion ? 400 : 1200 + Math.random() * 900);
+}
+
 function fish(): void {
   if (game.battle || panel) return;
+  if (onRaft()) { throwBait(); return; }
   if (game.data.inside) { showMessage('Go outside to fish.'); return; }
   if (!game.data.rod) { showMessage('Buy a fishing rod from a Poké Mart first.'); return; }
   if (!world.isWaterEdge(game.data.x, game.data.z)) { showMessage('Stand on land beside water to fish.'); return; }
@@ -1464,7 +1487,8 @@ document.querySelector<HTMLButtonElement>('#bag-button')!.addEventListener('clic
 document.querySelector<HTMLButtonElement>('#dex-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { audio.play('menu'); panel = 'dex'; renderPanel(); } });
 document.querySelector<HTMLButtonElement>('#settings-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { audio.play('menu'); panel = 'settings'; renderPanel(); } });
 document.querySelector<HTMLButtonElement>('#fish-button')!.addEventListener('click', fish);
-for (const [selector, name] of [['#bag-button', 'bag'], ['#dex-button', 'dex'], ['#fish-button', 'fish'], ['#settings-button', 'settings']] as const) {
+document.querySelector<HTMLButtonElement>('#bait-button')!.addEventListener('click', throwBait);
+for (const [selector, name] of [['#bag-button', 'bag'], ['#dex-button', 'dex'], ['#fish-button', 'fish'], ['#bait-button', 'bait'], ['#settings-button', 'settings']] as const) {
   document.querySelector(`${selector} .hud-button-icon`)!.innerHTML = icon(name);
 }
 document.querySelector<HTMLDivElement>('#party-strip')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { audio.play('menu'); panel = 'party'; renderPanel(); } });
@@ -1594,6 +1618,7 @@ const partyStripElement = document.querySelector<HTMLDivElement>('#party-strip')
 const walletElement = document.querySelector<HTMLDivElement>('#wallet')!;
 const controlsHintElement = document.querySelector<HTMLDivElement>('#controls-hint')!;
 const fishButton = document.querySelector<HTMLButtonElement>('#fish-button')!;
+const baitButton = document.querySelector<HTMLButtonElement>('#bait-button')!;
 let placeKey = '';
 let stripKey = '';
 
@@ -1722,7 +1747,8 @@ function frame(now: number): void {
   audio.setScene(musicScene);
   updateEnvironment(dt, tile.biome);
   audio.update();
-  if (!game.data.inside && !game.battle && !panel && (tile.kind === 'grass' || tile.kind === 'water')) {
+  // Wild Pokémon only jump out of tall grass; on the water you throw bait instead.
+  if (!game.data.inside && !game.battle && !panel && tile.kind === 'grass') {
     encounterDistance += travelled;
     if (encounterDistance >= 1) {
       encounterDistance = 0;
@@ -1731,7 +1757,7 @@ function frame(now: number): void {
         save();
       }
     }
-  } else if (tile.kind !== 'grass' && tile.kind !== 'water') encounterDistance = 0;
+  } else if (tile.kind !== 'grass') encounterDistance = 0;
   let hintLabel = '';
   if (game.data.inside) {
     const inside = game.data.inside;
@@ -1746,16 +1772,19 @@ function frame(now: number): void {
     hintLabel = interaction === 'nurse' ? 'Talk to the nurse' : interaction === 'pc' ? (kind === 'inn' ? 'Use the laptop' : 'Use the PC') : interaction === 'shop' ? 'Shop' : interaction === 'house' ? 'Chat' : interaction === 'inn' ? 'Book a room' : interaction === 'slots' ? 'Play slots' : interaction === 'blackjack' ? 'Play blackjack' : interaction === 'travel' ? 'Buy a ticket' : interaction === 'trade' ? 'See today\'s trades' : '';
     touchInteractButton.textContent = interaction === 'pc' ? (kind === 'inn' ? 'Laptop' : 'Use PC') : interaction === 'nurse' ? 'Nurse' : interaction === 'shop' ? 'Shop' : interaction === 'inn' ? 'Room' : interaction === 'slots' ? 'Slots' : interaction === 'blackjack' ? 'Cards' : interaction === 'travel' ? 'Tickets' : interaction === 'trade' ? 'Trades' : 'Talk';
     fishButton.hidden = true;
+    baitButton.hidden = true;
   } else {
     view.update(game.data.x, game.data.z, dt, keys.has('shift'), panel !== null);
     const biomeName = BIOME_NAMES[tile.biome];
     if (tile.settlement) setPlace(tile.settlement.name, `${tile.settlement.kind === 'city' ? 'City' : 'Town'} · ${biomeName}`, tile.settlement.kind, '#d08a3a');
-    else setPlace(biomeName, tile.kind === 'grass' ? 'Tall grass — wild Pokémon!' : tile.kind === 'water' ? 'Rafting' : tile.kind === 'road' ? 'Route' : tile.kind === 'bridge' ? 'Bridge' : 'Wilds', tile.biome, BIOME_ACCENTS[tile.biome]);
+    else setPlace(biomeName, tile.kind === 'grass' ? 'Tall grass — wild Pokémon!' : tile.kind === 'water' ? 'Rafting — throw bait to fish' : tile.kind === 'road' ? 'Route' : tile.kind === 'bridge' ? 'Bridge' : 'Wilds', tile.biome, BIOME_ACCENTS[tile.biome]);
     const trader = view.nearbyTrader(game.data.x, game.data.z);
     const bush = trader ? null : nearbyBush();
     hintLabel = trader ? 'Talk to trader' : bush ? (bush.ripe ? 'Pick berries' : 'Picked — regrowing') : '';
     touchInteractButton.textContent = trader ? 'Trade' : bush ? 'Pick' : 'Talk';
-    const byWater = world.isWaterEdge(game.data.x, game.data.z);
+    const sailing = tile.kind === 'water';
+    if (baitButton.hidden === sailing) baitButton.hidden = !sailing;
+    const byWater = !sailing && world.isWaterEdge(game.data.x, game.data.z);
     if (fishButton.hidden === byWater) fishButton.hidden = !byWater;
     fishButton.classList.toggle('ready', byWater && game.data.rod);
     fishButton.classList.toggle('unavailable', byWater && !game.data.rod);
@@ -1816,6 +1845,14 @@ if (import.meta.env.DEV) {
           this.teleport(x + 0.5, z + 1.55, Math.PI);
           return `${x},${z}`;
         }
+      }
+      return 'none';
+    },
+    goToWater(this: { teleport(x: number, z: number, heading?: number): void }) {
+      game.data.surf = true;
+      for (let r = 3; r < 300; r++) for (let a = 0; a < 64; a++) {
+        const x = Math.round(Math.cos(a / 10) * r), z = Math.round(Math.sin(a / 10) * r);
+        if ([[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1]].every(([dx, dz]) => world.tile(x + dx, z + dz).kind === 'water')) { this.teleport(x + 0.5, z + 0.5); return `${x},${z}`; }
       }
       return 'none';
     },

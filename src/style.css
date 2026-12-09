@@ -73,7 +73,9 @@ button:disabled { cursor: not-allowed; }
 .hud-button:active { transform: translateY(4px); box-shadow: 0 0 0 var(--ink); }
 #bag-button .hud-button-icon { color: #c9772f; }
 #dex-button .hud-button-icon { color: var(--blue); }
-#fish-button .hud-button-icon { color: #2f9aa8; }
+#fish-button .hud-button-icon, #bait-button .hud-button-icon { color: #2f9aa8; }
+#bait-button:not([hidden]) { background: #e3f7f6; animation: pop-in .25s cubic-bezier(.2, 1.4, .4, 1), nudge 1.6s ease-in-out .25s infinite; }
+#bait-button.waiting { opacity: .6; animation-play-state: paused; }
 #settings-button .hud-button-icon { color: var(--ink-soft); }
 #fish-button.unavailable { opacity: .55; }
 .hud-button[hidden] { display: none; }
