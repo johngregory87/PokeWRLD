@@ -134,7 +134,18 @@ function draw(id: number): string {
 }
 
 const cache = new Map<number, string>();
+// High-resolution Pokémon HOME renders (cropped, 256px WebP), with each image's size so layouts stay the same.
+import homeSizes from './data/home-sprites.json';
+const HOME = homeSizes as unknown as { n: Record<string, [number, number]>; s: Record<string, [number, number]> };
+const BASE = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './';
+
 export function portrait(id: number, className = 'portrait', shiny = false): string {
+  const size = (shiny ? HOME.s : HOME.n)[id];
+  if (size) {
+    const [w, h] = size;
+    const label = `${shiny ? 'Shiny ' : ''}${displayName(species(id).name)}`;
+    return `<svg class="${className} hd-sprite" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}" xmlns="http://www.w3.org/2000/svg"><image href="${BASE}sprites/home/${shiny ? 'shiny/' : ''}${id}.webp" width="${w}" height="${h}" decoding="async"/></svg>`;
+  }
   const sprite = (shiny ? shinySprites : sprites).get(id);
   if (sprite) {
     const [, , colours, x, y, width, height] = sprite;
