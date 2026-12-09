@@ -131,6 +131,9 @@ export class WorldView {
   private camp: { data: Camp; model: CampModel } | null = null;
   /** True while the trainer sits in the camping chair. */
   sitting = false;
+  /** Dev-only camera overrides for screenshots. */
+  debugPitch: number | null = null;
+  debugDistance: number | null = null;
   private fishing: { model: FishingModel; spot: { x: number; z: number }; bite: boolean } | null = null;
   private readonly raftBait = new THREE.Group();
   private raftBaitBerry!: THREE.Object3D;
@@ -1036,9 +1039,9 @@ export class WorldView {
     this.applyEnvironment(dt);
     this.precipitation.update(this.environment, this.cameraTarget, dt, this.reducedMotion);
     // Camera: behind the facing direction, dipping lower while moving.
-    const pitchTarget = this.reducedMotion || !walking ? 0.78 : running ? 0.62 : 0.7;
+    const pitchTarget = this.debugPitch ?? (this.reducedMotion || !walking ? 0.78 : running ? 0.62 : 0.7);
     this.cameraPitch += (pitchTarget - this.cameraPitch) * (this.reducedMotion ? 1 : 1 - Math.exp(-2.2 * dt));
-    const d = this.distance();
+    const d = this.debugDistance ?? this.distance();
     const lookAhead = 1.6;
     this.cameraTarget.set(x + Math.sin(this.cameraYaw) * lookAhead, playerY + 0.6, z + Math.cos(this.cameraYaw) * lookAhead);
     const horizontal = Math.cos(this.cameraPitch) * d;
@@ -1047,6 +1050,13 @@ export class WorldView {
       this.cameraTarget.y + Math.sin(this.cameraPitch) * d,
       this.cameraTarget.z - Math.cos(this.cameraYaw) * horizontal,
     );
+    // Keep the camera above hillsides between it and the trainer.
+    for (const t of [1, 0.75, 0.5]) {
+      const sx = THREE.MathUtils.lerp(this.cameraTarget.x, desired.x, t), sz = THREE.MathUtils.lerp(this.cameraTarget.z, desired.z, t);
+      const lineY = THREE.MathUtils.lerp(this.cameraTarget.y, desired.y, t);
+      const clearance = this.groundHeight(sx, sz) + 1.6 - lineY;
+      if (clearance > 0) desired.y += clearance / t;
+    }
     if (firstFrame || this.reducedMotion) this.camera.position.copy(desired);
     else this.camera.position.lerp(desired, 1 - Math.exp(-8 * dt));
     this.camera.lookAt(this.cameraTarget);

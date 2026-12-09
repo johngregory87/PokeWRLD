@@ -103,6 +103,14 @@ export function campSiteProblem(world: World, camp: Camp): string | null {
     if (tile.kind === 'grass') return 'Wild Pokémon hide in tall grass — find open ground to pitch your tent.';
     if (tile.tree || tile.feature || tile.obstacle || tile.building) return 'There isn\'t enough clear space here. Try a more open spot.';
   }
+  // Tents need fairly level ground.
+  let low = Infinity, high = -Infinity;
+  for (const [lx, lz] of [[-1.35, -1.5], [1.35, -1.5], [-1.35, 2.4], [1.35, 2.4], [1.35, 2.85], [-1.7, 2.1], [2.45, 3.55]] as const) {
+    const [wx, wz] = toWorld(camp, lx, lz);
+    const e = world.elevation(wx, wz);
+    low = Math.min(low, e); high = Math.max(high, e);
+  }
+  if (high - low > 0.7) return 'The ground\'s too steep here. Find a flatter spot for your tent.';
   return null;
 }
 

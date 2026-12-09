@@ -2370,6 +2370,7 @@ if (import.meta.env.DEV) {
   (window as unknown as { __debug: unknown }).__debug = {
     game: () => game,
     world: () => world,
+    view: () => view,
     goToBush(this: { teleport(x: number, z: number, heading?: number): void }) {
       for (let r = 5, a = 0; r < 400; a++, r += 0.05) {
         const x = Math.round(Math.cos(a) * r), z = Math.round(Math.sin(a) * r);
@@ -2413,6 +2414,19 @@ if (import.meta.env.DEV) {
       const l = Math.hypot(site[0], site[1]);
       this.teleport(s.x + site[0] + 0.5 - site[0] / l * 8, s.z + site[1] + 0.5 - site[1] / l * 8, Math.atan2(site[0], site[1]));
       return site.join();
+    },
+    /** Jump to the highest ground near the centre of the nearest region of a biome. */
+    goToBiome(this: { teleport(x: number, z: number, heading?: number): void }, biome: string, offset = 0) {
+      for (let r = 0; r < 12; r++) for (let gz = -r; gz <= r; gz++) for (let gx = -r; gx <= r; gx++) {
+        if (Math.max(Math.abs(gx), Math.abs(gz)) !== r) continue;
+        const cx = Math.round(game.data.x / 480) * 480 + gx * 480, cz = Math.round(game.data.z / 480) * 480 + gz * 480;
+        if (world.landBiome(cx, cz) !== biome) continue;
+        let best = [cx, cz, -1];
+        for (let z = cz - 60; z <= cz + 60; z += 4) for (let x = cx - 60; x <= cx + 60; x += 4) { const e = world.elevation(x, z); if (e > best[2] && world.tile(x, z).kind !== 'water') best = [x, z, e]; }
+        this.teleport(best[0] + 0.5 + offset, best[1] + 0.5 + offset, Math.PI);
+        return best.join();
+      }
+      return 'none';
     },
     goToCampSpot(this: { teleport(x: number, z: number, heading?: number): void }) {
       game.data.campKit = true;

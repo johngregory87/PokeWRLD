@@ -108,6 +108,12 @@ export interface PondSite { x: number; z: number; radius: number; falls: boolean
 
 export interface BoatSite { x: number; z: number; variant: number; heading: number }
 
+/** [rolling hills, mountain ridges] height, by biome. */
+const RELIEF_BY_BIOME: Record<Biome, [number, number]> = {
+  grassland: [3.2, 0], meadow: [2.4, 0], forest: [4.5, 1.5], jungle: [4.2, 2.5], mountain: [5, 15],
+  desert: [3.5, 0], swamp: [0.4, 0], tundra: [4, 6], savanna: [2.6, 0], river: [1.5, 0], coast: [1, 0], ocean: [0, 0],
+};
+
 const smooth = (t: number) => { const c = Math.min(1, Math.max(0, t)); return c * c * (3 - 2 * c); };
 
 function stringSeed(value: string): number {
@@ -496,6 +502,97 @@ export class World {
       if (tile.kind !== 'water' || tile.biome !== 'ocean') return null;
     }
     return { x: x + 0.5, z: z + 0.5, variant: Math.floor(this.hash(cx, cz, 314) * 3), heading: this.hash(cx, cz, 315) * Math.PI * 2 };
+  }
+
+  /**
+   * Height of the land above the base ground level, in world units. Hills roll
+   * across the countryside, mountain regions rise into ridged peaks, and the
+   * land always settles back down to water level at rivers, lakes, the coast and
+   * ponds (so water sits in valleys) and around towns (which sit on flat ground).
+   */
+  elevation(x: number, z: number): number {
+    // Smoothly blended amplitudes from nearby biome centres, so there are no cliffs at biome borders.
+    const gx = Math.round(x / BIOME_SIZE), gz = Math.round(z / BIOME_SIZE);
+    let hills = 0, peaks = 0, weight = 0;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const site = this.biomeSite(gx + dx, gz + dz);
+      const d2 = ((x - site.x) ** 2 + (z - site.z) ** 2) / (230 * 230);
+      const w = Math.exp(-d2 * 2.2);
+      const [h, p] = RELIEF_BY_BIOME[site.biome];
+      hills += h * w; peaks += p * w; weight += w;
+    }
+    hills /= weight; peaks /= weight;
+    if (hills + peaks < 0.05) return 0;
+    // Rolling hills plus broad swells; mountains add sharp ridges on top.
+    const roll = this.fractal(x * 0.016, z * 0.016, 901);
+    const swell = this.noise(x * 0.0055, z * 0.0055, 905);
+    let e = hills * Math.max(0, roll * 0.65 + swell * 0.6 - 0.42) * 2.2;
+    if (peaks > 0.05) {
+      const r1 = 1 - Math.abs(this.noise(x * 0.011, z * 0.011, 911) * 2 - 1);
+      const r2 = 1 - Math.abs(this.noise(x * 0.023, z * 0.023, 913) * 2 - 1);
+      const ridge = r1 * r1 * 0.75 + r2 * r2 * 0.25;
+      e += peaks * Math.max(0, ridge * (0.6 + swell * 0.7) - 0.12) * 1.45;
+    }
+    if (e <= 0) return 0;
+    // Valleys: ease down to the water's edge and to the edge of towns.
+    const water = this.waterDistance(x, z);
+    e *= smooth((water - 1.5) / (6 + Math.min(e, 14) * 0.9));
+    if (e <= 0) return 0;
+    const home = this.settlementAtGrid(Math.round(x / REGION_SIZE), Math.round(z / REGION_SIZE));
+    if (home) {
+      e *= smooth((Math.hypot(x - home.x, z - home.z) - home.radius - 3) / 14);
+      if (home.layout.windmill) {
+        const site = this.windmillSite(home);
+        if (site) e *= smooth((Math.hypot(x - home.x - site[0] - 0.5, z - home.z - site[1] - 0.5) - 3.5) / 6);
+      }
+    }
+    // Roads cut gentler paths through the hills.
+    const road = Math.min(Math.abs(x - this.roadLineX(x, z)), Math.abs(z - this.roadLineZ(x, z)));
+    e *= 0.45 + 0.55 * smooth((road - 1) / 6);
+    return e;
+  }
+
+  /** Rough distance (in tiles) to the nearest lake, river, pond, sea or town stream. Used to carve valleys. */
+  private waterDistance(x: number, z: number): number {
+    const distFromSpawn = Math.hypot(x, z);
+    let d = 99;
+    // The sea only appears beyond 55 tiles from the start; the shore estimate is deliberately cautious.
+    {
+      // Distance to the coast from the shore field and its local slope.
+      const f = this.fractal(x * 0.003, z * 0.003, 11);
+      const gx = this.fractal((x + 3) * 0.003, z * 0.003, 11) - f, gz = this.fractal(x * 0.003, (z + 3) * 0.003, 11) - f;
+      const slope = Math.hypot(gx, gz) / 3;
+      d = Math.min(d, Math.max((f - 0.42) / Math.max(slope, 0.0008) * 0.8, 55 - distFromSpawn));
+    }
+    const regionX = Math.round(x / REGION_SIZE) * REGION_SIZE, regionZ = Math.round(z / REGION_SIZE) * REGION_SIZE;
+    d = Math.min(d, Math.hypot(x - (regionX + 33), z - (regionZ + 13)) - 10);
+    const riverBand = Math.round((x - 58) / BIOME_SIZE);
+    if (riverBand === 0 || this.hash(riverBand, 0, 205) < 0.57) {
+      const riverX = riverBand * BIOME_SIZE + 58 + Math.sin(z * 0.012 + riverBand * 1.7) * 18 + (this.noise(z * 0.015, riverBand * 0.7, 25) - 0.5) * 12;
+      d = Math.min(d, Math.abs(x - riverX) - 2.5);
+    }
+    const riverBandZ = Math.round((z - 236) / BIOME_SIZE);
+    if (this.hash(0, riverBandZ, 206) < 0.5) {
+      const riverZ = riverBandZ * BIOME_SIZE + 236 + Math.sin(x * 0.011 + riverBandZ * 2.3) * 22 + (this.noise(x * 0.015, riverBandZ * 0.9, 26) - 0.5) * 12;
+      d = Math.min(d, Math.abs(z - riverZ) - 2.2);
+    }
+    if (distFromSpawn > 25) {
+      const grid = 40, px = Math.floor(x / grid), pz = Math.floor(z / grid);
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        const site = this.pondSite(px + dx, pz + dz);
+        if (site) d = Math.min(d, Math.hypot(x - site.x, z - site.z) - site.radius - 0.7);
+      }
+    }
+    const home = this.settlementAtGrid(Math.round(x / REGION_SIZE), Math.round(z / REGION_SIZE));
+    const river = home?.layout.river;
+    if (river) {
+      const lx = x - home!.x, lz = z - home!.z;
+      const along = river.axis === 'x' ? lx : lz, across = river.axis === 'x' ? lz : lx;
+      const centre = river.offset + Math.sin(along * 0.17 + river.phase) * 0.9;
+      if (Math.abs(along) <= river.reach) d = Math.min(d, Math.abs(across - centre) - 1.5);
+      d = Math.min(d, Math.hypot(Math.abs(along) - river.reach - 1.5, across - centre) - 4.7);
+    }
+    return d;
   }
 
   /** Lakes, rivers, sea and ponds of the open countryside (not town streams). */

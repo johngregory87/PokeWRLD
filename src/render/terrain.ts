@@ -144,6 +144,7 @@ export function buildTerrain(world: World, cx: number, cz: number): ChunkTerrain
   const colours = new Float32Array(count * 3);
   const surfaces = new Float32Array(count * 3);
   const heights = new Float32Array(count);
+  const lifts = new Float32Array(count);
   const covering = (half: number, base: number): number[] => half % 2 === 0 ? [base + half / 2 - 1, base + half / 2] : [base + (half - 1) / 2];
   const sum = new THREE.Color();
   for (let j = 0; j <= RES; j++) for (let i = 0; i <= RES; i++) {
@@ -165,6 +166,10 @@ export function buildTerrain(world: World, cx: number, cz: number): ChunkTerrain
     base /= n; relief /= n; flat /= n;
     const lift = Math.max(0, fbm(x * 0.07, z * 0.07, 3) * 1.55 - 0.45);
     let h = base + relief * lift;
+    // Hills, mountains and valleys (zero at the water's edge and in towns).
+    const lifted = base > -0.3 ? world.elevation(x, z) * Math.min(1, (base + 0.3) / 0.35) : 0;
+    h += lifted;
+    lifts[j * row + i] = flat > 0 ? 0 : lifted;
     // Wobble the waterline so coasts do not follow the tile grid.
     if (base < 0.0 && base > -0.75) h += (valueNoise(x * 0.55, z * 0.55, 13) - 0.5) * 0.42 + (valueNoise(x * 1.7, z * 1.7, 14) - 0.5) * 0.12;
     if (base > -0.1) h += (valueNoise(x * 0.9, z * 0.9, 5) - 0.5) * 0.05 * (1 - flat);
@@ -184,6 +189,19 @@ export function buildTerrain(world: World, cx: number, cz: number): ChunkTerrain
     surfaces[index * 3] = natural / n;
     surfaces[index * 3 + 1] = cobble / n;
     surfaces[index * 3 + 2] = dirt / n;
+  }
+  // Steep hillsides show bare rock; high peaks get snow caps.
+  const rock = new THREE.Color(0x8a8378), snow = new THREE.Color(0xf4f6f8), tint = new THREE.Color();
+  for (let j = 0; j <= RES; j++) for (let i = 0; i <= RES; i++) {
+    const k = j * row + i, lift = lifts[k];
+    if (lift < 0.6) continue;
+    const hx = heights[j * row + Math.min(RES, i + 1)] - heights[j * row + Math.max(0, i - 1)];
+    const hz = heights[Math.min(RES, j + 1) * row + i] - heights[Math.max(0, j - 1) * row + i];
+    const slope = Math.hypot(hx, hz) / (i > 0 && i < RES ? 1 : 0.5);
+    const rocky = Math.min(1, Math.max(0, (slope - 0.55) * 1.6) + Math.max(0, (lift - 8) / 6));
+    const snowy = Math.min(1, Math.max(0, (lift - 11.5 + valueNoise(i * 0.5 + originX, j * 0.5 + originZ, 21) * 2) / 2.5));
+    tint.setRGB(colours[k * 3], colours[k * 3 + 1], colours[k * 3 + 2]).lerp(rock, rocky * 0.85).lerp(snow, snowy);
+    colours[k * 3] = tint.r; colours[k * 3 + 1] = tint.g; colours[k * 3 + 2] = tint.b;
   }
   const indices: number[] = [];
   const waterIndices: number[] = [];
