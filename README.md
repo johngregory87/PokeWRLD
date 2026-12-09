@@ -59,3 +59,7 @@ npm run build
 ```
 
 `check:world` verifies deterministic generation, encounter coverage, generated portraits and guaranteed habitats for all 1,028 entries, moves, services in sampled settlements, bridge generation, and bounded caches after long travel. `check:game` verifies capture, storage overflow, habitat hints, level/item/trade evolution, battle actions, and faint recovery. `check:audio` verifies distinct scene profiles and varied, in-scale melodies. The full roadmap is in [GAME_PLAN.md](GAME_PLAN.md).
+
+### Newer species (Gen 10)
+
+Sprites for #1–1025 come from a pinned PokeAPI snapshot. Species added after that (currently the three Gen 10 starters, Browt, Pombon and Gecqua) stay out of the starter picker, Pokédex, wild encounters and trades until PokeAPI publishes a sprite for them. Every deploy runs `npm run import:new-sprites` first, which checks PokeAPI and imports any new sprites, so they join the game automatically once art exists. You can run the same command locally.

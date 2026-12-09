@@ -24,6 +24,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run import:new-sprites
       - run: npm run check:world && npm run check:game && npm run check:audio
       - run: npm run build -- --base=./
       - uses: actions/upload-pages-artifact@v3

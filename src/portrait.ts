@@ -3,15 +3,31 @@ import { displayName, species } from './species';
 type SpriteCode = [number, number, Array<[string, string]>, number, number, number, number];
 const spriteLoaders = import.meta.glob<{ default: { start: number; sprites: SpriteCode[] } }>('./data/sprite-code/*.json');
 const shinyLoaders = import.meta.glob<{ default: { start: number; sprites: SpriteCode[] } }>('./data/sprite-code-shiny/*.json');
+// Sprites for species newer than #1025, imported one file per species as PokeAPI publishes them.
+const extraLoaders = import.meta.glob<{ default: SpriteCode }>('./data/sprite-code-extra/*.json');
+const extraShinyLoaders = import.meta.glob<{ default: SpriteCode }>('./data/sprite-code-shiny-extra/*.json');
+const extraTasks = new Map<string, Promise<void>>();
+const hasExtra = (id: number) => `./data/sprite-code-extra/${id}.json` in extraLoaders;
 const spritePages = new Map<number, Promise<void>>();
 const shinyPages = new Map<number, Promise<void>>();
 const sprites = new Map<number, SpriteCode>();
 const shinySprites = new Map<number, SpriteCode>();
-export function hasSpriteCode(id: number, shiny = false): boolean { return id > 1025 || (shiny ? shinySprites : sprites).has(id); }
+export function hasSpriteCode(id: number, shiny = false): boolean { return (id > 1025 && !hasExtra(id)) || (shiny ? shinySprites : sprites).has(id); }
 export async function loadSpriteCode(ids: number[], shiny = false): Promise<void> {
   const pages = shiny ? shinyPages : spritePages;
   const loaders = shiny ? shinyLoaders : spriteLoaders;
   const collection = shiny ? shinySprites : sprites;
+  const extras = ids.filter((id) => id > 1025 && hasExtra(id)).map((id) => {
+    const key = `${shiny ? 's' : 'n'}${id}`;
+    let task = extraTasks.get(key);
+    if (!task) {
+      const loader = (shiny ? extraShinyLoaders : extraLoaders)[`./data/${shiny ? 'sprite-code-shiny-extra' : 'sprite-code-extra'}/${id}.json`];
+      task = loader ? loader().then(({ default: sprite }) => { collection.set(id, sprite); }) : Promise.resolve();
+      extraTasks.set(key, task);
+    }
+    return task;
+  });
+  await Promise.all(extras);
   await Promise.all([...new Set(ids.filter((id) => id <= 1025).map((id) => Math.floor((id - 1) / 48)))].map((page) => {
     let task = pages.get(page);
     if (!task) {
@@ -125,7 +141,7 @@ export function portrait(id: number, className = 'portrait', shiny = false): str
     const image = colours.map(([colour, path]) => `<path fill="${colour}" d="${path}"/>`).join('');
     return `<svg class="${className}" viewBox="${x} ${y} ${width} ${height}" role="img" aria-label="${shiny ? 'Shiny ' : ''}pixel sprite of ${displayName(species(id).name)}" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg">${image}</svg>`;
   }
-  if (id <= 1025) return `<span class="${className} sprite-loading" role="img" aria-label="Loading ${shiny ? 'shiny ' : ''}sprite of ${displayName(species(id).name)}"></span>`;
+  if (id <= 1025 || hasExtra(id)) return `<span class="${className} sprite-loading" role="img" aria-label="Loading ${shiny ? 'shiny ' : ''}sprite of ${displayName(species(id).name)}"></span>`;
   let image = cache.get(id);
   if (!image) { image = draw(id); cache.set(id, image); }
   return `<svg class="${className}${shiny ? ' shiny-preview' : ''}" viewBox="0 0 200 170" role="img" aria-label="${shiny ? 'Shiny ' : ''}code-drawn interpretation of ${displayName(species(id).name)}" xmlns="http://www.w3.org/2000/svg">${image}</svg>`;

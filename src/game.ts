@@ -1,4 +1,4 @@
-import { availableEncounterPool, availableMoves, displayName, encounterPool, habitat as speciesHabitat, homeRegion, minimumWildLevel, move, randomStarter, RARITY_WEIGHT, rarityOf, ROSTER_VERSION, SPECIES, species, STARTER_IDS, typeEffectiveness, type Move, type Species } from './species';
+import { RELEASED_SPECIES, availableEncounterPool, availableMoves, displayName, encounterPool, habitat as speciesHabitat, homeRegion, minimumWildLevel, move, randomStarter, RARITY_WEIGHT, rarityOf, ROSTER_VERSION, SPECIES, species, STARTER_IDS, typeEffectiveness, type Move, type Species } from './species';
 import type { Biome } from './world';
 import type { Rarity } from './species';
 
@@ -458,7 +458,7 @@ export class Game {
     if (trackingHere && !pool.some((entry) => entry.id === tracked)) pool.push(species(tracked));
     if (night) {
       // A couple of nocturnal visitors join each area after dark.
-      const visitors = SPECIES.filter((entry) => isNocturnal(entry) && !entry.legendary && !entry.mythical && !entry.provisional && speciesHabitat(entry.id) === habitat && minimumWildLevel(entry) <= highestWildLevel);
+      const visitors = RELEASED_SPECIES.filter((entry) => isNocturnal(entry) && !entry.legendary && !entry.mythical && !entry.provisional && speciesHabitat(entry.id) === habitat && minimumWildLevel(entry) <= highestWildLevel);
       for (let i = 0; i < 2 && visitors.length; i++) {
         const pick = visitors[Math.abs(rx * 73 + rz * 151 + i * 37) % visitors.length];
         if (!pool.some((entry) => entry.id === pick.id)) pool.push(pick);

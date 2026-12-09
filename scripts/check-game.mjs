@@ -15,7 +15,7 @@ assert.ok(priceOf(150, 70) > priceOf(149, 70), 'Legendaries should be worth the 
 const { steer, TURN_RATE } = await import(`data:text/javascript;base64,${controlsEncoded}`);
 const speciesBuild = await build({ entryPoints: ['src/species.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
 const speciesEncoded = Buffer.from(speciesBuild.outputFiles[0].contents).toString('base64');
-const { STARTER_IDS, randomStarter, rarityOf, RARITY_WEIGHT, species, SPECIES, minimumWildLevel, homeRegion, habitat, availableEncounterPool, availableMoves, move, typeEffectiveness } = await import(`data:text/javascript;base64,${speciesEncoded}`);
+const { STARTER_IDS, isReleased, randomStarter, rarityOf, RARITY_WEIGHT, species, SPECIES, minimumWildLevel, homeRegion, habitat, availableEncounterPool, availableMoves, move, typeEffectiveness } = await import(`data:text/javascript;base64,${speciesEncoded}`);
 
 const originalRandom = Math.random;
 Math.random = () => 0;
@@ -31,10 +31,12 @@ try {
   const curve = steer(Math.PI, 1, 1, 0.2);
   assert.ok(curve.x > 0 && curve.z < 0, 'Turning while moving did not make a curved path');
   assert.equal(Game.fresh('facing-check', 7).data.heading, Math.PI, 'New games should face north');
-  assert.equal(STARTER_IDS.length, 30);
-  assert.equal(new Set(STARTER_IDS).size, 30);
-  assert.ok(STARTER_IDS.every((id) => species(id).evolvesFrom === null));
-  for (let generation = 0; generation < 10; generation++) {
+  // Gen 10 joins only once its sprites are imported.
+  const generations = isReleased(1026) && isReleased(1027) && isReleased(1028) ? 10 : 9;
+  assert.equal(STARTER_IDS.length, generations * 3);
+  assert.equal(new Set(STARTER_IDS).size, generations * 3);
+  assert.ok(STARTER_IDS.every((id) => species(id).evolvesFrom === null && isReleased(id)));
+  for (let generation = 0; generation < generations; generation++) {
     assert.deepEqual(STARTER_IDS.slice(generation * 3, generation * 3 + 3).map((id) => species(id).types[0]), ['grass', 'fire', 'water'], `Generation ${generation + 1} starter group is incomplete`);
   }
   assert.equal(randomStarter(), STARTER_IDS[0]);

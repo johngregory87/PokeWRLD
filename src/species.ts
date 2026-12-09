@@ -1,4 +1,5 @@
 import manifest from './data/species.json';
+import extraSpriteIds from './data/sprite-extra-ids.json';
 
 export interface Species {
   id: number;
@@ -52,10 +53,19 @@ export const ROSTER_VERSION = manifest.version;
 export const SPECIES = manifest.species as Species[];
 export const SPECIES_COUNT = SPECIES.length;
 export const NUMBERED_SPECIES_COUNT = SPECIES.filter((entry) => !entry.provisional).length;
-export const STARTER_IDS = [
+/** Species past #1025 only join the game once a sprite for them has been imported (see scripts/import-new-sprites.mjs). */
+const SPRITED_NEWER = new Set<number>(extraSpriteIds as number[]);
+export function isReleased(id: number): boolean { return id <= 1025 || SPRITED_NEWER.has(id); }
+export const RELEASED_SPECIES = SPECIES.filter((entry) => isReleased(entry.id));
+export const RELEASED_COUNT = RELEASED_SPECIES.length;
+/** Map any id onto a playable species, leaving playable ones unchanged. */
+export function releasedId(id: number): number { return isReleased(id) ? id : ((id - 1) % 1025) + 1; }
+const ALL_STARTER_IDS = [
   1, 4, 7, 152, 155, 158, 252, 255, 258, 387, 390, 393, 495, 498, 501,
   650, 653, 656, 722, 725, 728, 810, 813, 816, 906, 909, 912, 1026, 1027, 1028,
-] as const;
+];
+// Generations are offered three at a time, so a generation appears only when all three starters are playable.
+export const STARTER_IDS: readonly number[] = ALL_STARTER_IDS.filter((_, index, list) => list.slice(index - (index % 3), index - (index % 3) + 3).every(isReleased));
 export type Rarity = 'common' | 'uncommon' | 'rare' | 'very rare' | 'legendary' | 'mythical';
 export const RARITY_WEIGHT: Record<Rarity, number> = {
   common: 48, uncommon: 20, rare: 7, 'very rare': 2, legendary: 0.35, mythical: 0.15,
@@ -166,10 +176,10 @@ export function encounterPool(rx: number, rz: number, tile: 'water' | 'grass'): 
   const index = regionIndices.get(`${rx},${rz}`);
   if (index === undefined) {
     const offset = Math.abs((rx * 499 + rz * 991) % SPECIES_COUNT);
-    const randomPool = Array.from({ length: 10 }, (_, i) => species((offset + i * 31) % SPECIES_COUNT + 1)).filter((entry) => habitat(entry.id) === tile);
+    const randomPool = Array.from({ length: 10 }, (_, i) => species((offset + i * 31) % SPECIES_COUNT + 1)).filter((entry) => habitat(entry.id) === tile && isReleased(entry.id));
     return randomPool.length ? randomPool : [species(tile === 'water' ? 7 : 10)];
   }
-  const localPool = SPECIES.slice(index * 10, index * 10 + 10).filter((entry) => habitat(entry.id) === tile);
+  const localPool = SPECIES.slice(index * 10, index * 10 + 10).filter((entry) => habitat(entry.id) === tile && isReleased(entry.id));
   return localPool.length ? localPool : [species(tile === 'water' ? 7 : 10)];
 }
 

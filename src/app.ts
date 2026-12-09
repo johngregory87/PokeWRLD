@@ -1,6 +1,6 @@
 import './style.css';
 import { BALLS, BERRY_REGROW_HOURS, Game, isNocturnal, sellPrice, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData } from './game';
-import { dexNumber, displayName, encounterPool, habitat as speciesHabitat, minimumWildLevel, rarityOf, ROSTER_VERSION, SPECIES, SPECIES_COUNT, species, STARTER_IDS } from './species';
+import { dexNumber, displayName, encounterPool, habitat as speciesHabitat, isReleased, minimumWildLevel, rarityOf, RELEASED_COUNT, RELEASED_SPECIES, releasedId, ROSTER_VERSION, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { World, type Biome, type Building, type TraderSite } from './world';
 import { WorldView, type GraphicsQuality } from './view';
 import { WEATHER_LABELS, weatherFor, type Weather } from './render/sky';
@@ -594,7 +594,7 @@ function renderDexList(): void {
   const list = dialogElement.querySelector<HTMLDivElement>('#dex-list');
   if (!list) return;
   const query = dexQuery.toLowerCase().trim();
-  const matches = SPECIES.filter((entry) => !query || entry.name.includes(query) || String(entry.id).includes(query));
+  const matches = RELEASED_SPECIES.filter((entry) => !query || entry.name.includes(query) || String(entry.id).includes(query));
   const pageCount = Math.max(1, Math.ceil(matches.length / 48));
   dexPage = Math.min(dexPage, pageCount - 1);
   const selected = species(dexSelected);
@@ -634,8 +634,8 @@ function tradeOffer(trader: TraderSite): { request: number; offer: number; key: 
   const pool = encounterPool(rx, rz, 'grass');
   let hash = 2166136261;
   for (const char of `${game.data.seed}:${trader.key}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
-  const request = pool.length ? pool[(hash >>> 0) % pool.length].id : (hash >>> 0) % SPECIES_COUNT + 1;
-  const offer = ((request + 199 + ((hash >>> 8) % 500)) % SPECIES_COUNT) + 1;
+  const request = pool.length ? pool[(hash >>> 0) % pool.length].id : releasedId((hash >>> 0) % SPECIES_COUNT + 1);
+  const offer = releasedId(((request + 199 + ((hash >>> 8) % 500)) % SPECIES_COUNT) + 1);
   // Trades are remembered per world; the first world keeps its older, unprefixed keys.
   const home = game.data.homeSeed ?? game.data.seed;
   return { request, offer, key: game.data.seed === home && game.data.trades.includes(trader.key) ? trader.key : `${game.data.seed}|${trader.key}` };
@@ -747,7 +747,7 @@ function cityTrades(building: Building): CityTrade[] {
       const far = encounterPool(rx + Math.round((random() - 0.5) * 40), rz + Math.round((random() - 0.5) * 40), random() < 0.75 ? 'grass' : 'water');
       offer = pick(far, random).id;
     }
-    if (offer === request) offer = (request % SPECIES_COUNT) + 1;
+    if (offer === request || !isReleased(offer)) offer = releasedId((request % SPECIES_COUNT) + 1);
     trades.push({ index, trainer: name, title: pick(TRAINER_TITLES, random), colour: pick(TRAINER_COLOURS, random), request, offer, key: `${game.data.seed}|${sx},${sz}|day${day}|${index}` });
   }
   return trades;
@@ -972,8 +972,8 @@ function renderPanel(): void {
   } else if (panel === 'dex') {
     const caughtCount = game.data.caught.length;
     dialogElement.innerHTML = sheet({ theme: 'dex', icon: 'dex', title: 'Pokédex', subtitle: `${caughtCount} caught · ${game.data.seen.length} seen · ✦ ${game.data.shinyCaught.length} shiny`,
-      body: `${caughtCount === SPECIES_COUNT ? '<p class="victory">Pokédex complete! You caught every species in this roster.</p>' : ''}
-        <div class="dex-top"><div class="dex-progress"><strong>${caughtCount} / ${SPECIES_COUNT} caught</strong>${bar(caughtCount, SPECIES_COUNT, 'hp')}</div>
+      body: `${caughtCount >= RELEASED_COUNT ? '<p class="victory">Pokédex complete! You caught every species in this roster.</p>' : ''}
+        <div class="dex-top"><div class="dex-progress"><strong>${caughtCount} / ${RELEASED_COUNT} caught</strong>${bar(caughtCount, RELEASED_COUNT, 'hp')}</div>
         <label class="search">${icon('search')}<input id="dex-search" aria-label="Search Pokédex" placeholder="Name or number" /></label></div>
         <div class="dex-layout"><div><div id="dex-list" class="dex-list"></div><div id="dex-paging" class="pager"></div></div><aside id="dex-preview" class="dex-detail"></aside></div>
         <p class="muted">Roster ${ROSTER_VERSION}${game.data.tracker ? '' : ' · Buy a Tracker at a Poké Mart to locate Pokémon.'}</p>` });
@@ -1308,7 +1308,7 @@ dialogElement.addEventListener('click', (event) => {
       renderPanel();
     } else if (action === 'select-starter') {
       const speciesId = Number(target.dataset.species);
-      if (!STARTER_IDS.slice((starterOffer.generation - 1) * 3, starterOffer.generation * 3).includes(speciesId as typeof STARTER_IDS[number])) return;
+      if (!STARTER_IDS.slice((starterOffer.generation - 1) * 3, starterOffer.generation * 3).includes(speciesId)) return;
       starterOffer.speciesId = speciesId;
       audio.play('menu');
       renderPanel();
@@ -1935,7 +1935,7 @@ function frame(now: number): void {
   compassDialElement.style.transform = `rotate(${view.compassRotation()}rad)`;
   const positionText = `X ${Math.floor(game.data.x)} · Z ${Math.floor(game.data.z)} · Seed ${game.data.seed}`;
   if (positionElement.textContent !== positionText) positionElement.textContent = positionText;
-  progressElement.textContent = `Pokédex ${game.data.caught.length}/${SPECIES_COUNT} · ₽${game.data.money} · ${game.data.balls + game.data.greatBalls + game.data.ultraBalls} balls`;
+  progressElement.textContent = `Pokédex ${game.data.caught.length}/${RELEASED_COUNT} · ₽${game.data.money} · ${game.data.balls + game.data.greatBalls + game.data.ultraBalls} balls`;
   updatePartyStrip();
   document.body.classList.toggle('pre-game', Boolean(starterOffer && !starterOffer.replaceGame));
   if (game.data.tracker && game.data.trackedSpeciesId) {

@@ -11,7 +11,7 @@ async function importSource(entry) {
 const { World, traderPosition } = await importSource('src/world.ts');
 const { InteriorScene } = await importSource('src/interior.ts');
 const { CharacterFactory } = await importSource('src/characters.ts');
-const { SPECIES, SPECIES_COUNT, homeRegion, habitat, encounterPool, availableMoves } = await importSource('src/species.ts');
+const { SPECIES, SPECIES_COUNT, homeRegion, habitat, encounterPool, availableMoves, isReleased } = await importSource('src/species.ts');
 assert.equal(SPECIES_COUNT, 1028);
 assert.equal(SPECIES[0].id, 1);
 assert.equal(SPECIES.at(-1).id, SPECIES_COUNT);
@@ -61,7 +61,8 @@ for (const entry of SPECIES) {
     assert.ok(shinyArt[2].every(([colour, path]) => /^#[0-9a-f]{6}([0-9a-f]{2})?$/.test(colour) && /^[-M0-9 hvz]+$/.test(path)), `Invalid shiny sprite code for ${entry.name}`);
   }
   const [rx, rz] = homeRegion(entry.id);
-  assert.ok(encounterPool(rx, rz, habitat(entry.id)).some((candidate) => candidate.id === entry.id), `Missing encounter route for ${entry.name}`);
+  // Species without sprites yet (newer than #1025) are deliberately kept out of the wild.
+  assert.equal(encounterPool(rx, rz, habitat(entry.id)).some((candidate) => candidate.id === entry.id), isReleased(entry.id), `Encounter route mismatch for ${entry.name}`);
   assert.ok(availableMoves(entry.id, 5).length > 0, `Missing battle move for ${entry.name}`);
   assert.equal(world.tile(rx * 96 - 23, rz * 96 - 17).kind, 'grass', `Missing meadow in ${rx},${rz}`);
   assert.equal(world.tile(rx * 96 + 33, rz * 96 + 13).kind, 'water', `Missing water in ${rx},${rz}`);
