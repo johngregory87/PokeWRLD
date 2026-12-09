@@ -168,6 +168,8 @@ export class CharacterFactory {
     rig.rightArm.rotation.x = step * 0.7;
     rig.body.position.y = Math.abs(Math.sin(phase)) * strength * 0.07;
     rig.body.rotation.z = Math.sin(phase) * strength * 0.045;
+    // Lean into a run.
+    rig.body.rotation.x = strength > 1.1 ? 0.14 : 0;
     rig.head.rotation.z = -rig.body.rotation.z * 0.6;
     // Idle breathing when standing still.
     if (strength < 0.05) rig.body.scale.y = 1 + Math.sin(phase * 0.35 + performance.now() * 0.0025) * 0.012;

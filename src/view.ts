@@ -438,7 +438,7 @@ export class WorldView {
     const dz = this.lastPlayerZ === null ? 0 : z - this.lastPlayerZ;
     const distance = Math.hypot(dx, dz);
     const walking = distance > 0.001 && distance <= dt * 10 + 0.05;
-    if (walking) this.playerWalkPhase += distance * 9;
+    if (walking) this.playerWalkPhase += distance * 2.3;
     this.characters.pose(this.playerRig, this.playerWalkPhase, walking && !this.reducedMotion ? 1 : 0);
     this.characters.pose(this.interior.resident, performance.now() / 600, 0);
     for (const rig of this.interior.extras) this.characters.pose(rig, 0, 0);
@@ -791,7 +791,8 @@ export class WorldView {
     const dz = this.lastPlayerZ === null ? 0 : z - this.lastPlayerZ;
     const distance = Math.hypot(dx, dz);
     const walking = distance > 0.001 && distance <= dt * 10 + 0.05;
-    if (walking) this.playerWalkPhase += distance * 9;
+    // About 1.6 strides a second walking and 2.3 running, with longer strides when running.
+    if (walking) this.playerWalkPhase += distance * (running ? 1.8 : 2.3);
     const turn = Math.atan2(Math.sin(this.desiredCameraYaw - this.cameraYaw), Math.cos(this.desiredCameraYaw - this.cameraYaw));
     this.cameraYaw += turn * (this.reducedMotion ? 1 : 1 - Math.exp(-5 * dt));
     this.characters.pose(this.playerRig, this.playerWalkPhase, walking && !onWater && !this.reducedMotion ? (running ? 1.25 : 1) : 0);
