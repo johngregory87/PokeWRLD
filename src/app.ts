@@ -1144,7 +1144,8 @@ function renderPanel(): void {
     const trade = tradeOffer(activeTrader);
     const traded = game.data.trades.includes(trade.key);
     const missing = [trade.request, trade.offer].filter((id) => !hasSpriteCode(id));
-    if (missing.length) void loadSpriteCode(missing).then(() => { if (panel === 'trader' && activeTrader?.key === trade.key) renderPanel(); });
+    const traderKey = activeTrader.key;
+    if (missing.length) void loadSpriteCode(missing).then(() => { if (panel === 'trader' && activeTrader?.key === traderKey) renderPanel(); });
     const requested = ownedPokemon(trade.request);
     dialogElement.innerHTML = sheet({ theme: 'trader', icon: 'trade', title: 'Wandering trader', subtitle: 'One trade per trainer',
       body: `<div class="speech">${traded ? 'Thanks again for the trade — take good care of it!' : `I'll trade my ${displayName(species(trade.offer).name)} for your ${displayName(species(trade.request).name)}. Deal?`}</div>
