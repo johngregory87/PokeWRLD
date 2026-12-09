@@ -2,7 +2,7 @@ name: Deploy to GitHub Pages
 
 on:
   push:
-    branches: [main]
+    branches: [main, visual-upgrade]
   workflow_dispatch:
 
 permissions:
@@ -18,7 +18,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      # The live game is always built from main, whichever branch triggered the run.
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -27,6 +30,22 @@ jobs:
       - run: npm run import:new-sprites
       - run: npm run check:world && npm run check:game && npm run check:audio
       - run: npm run build -- --base=./
+      # Preview: if a visual-upgrade branch exists, build it into /preview/ beside the live game.
+      - name: Check for preview branch
+        id: preview
+        run: |
+          if git ls-remote --exit-code --heads origin visual-upgrade > /dev/null; then echo "exists=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.preview.outputs.exists == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: visual-upgrade
+          path: preview-src
+      - if: steps.preview.outputs.exists == 'true'
+        working-directory: preview-src
+        run: |
+          npm ci
+          npm run import:new-sprites
+          npm run build -- --base=./ --outDir ../dist/preview --emptyOutDir
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
