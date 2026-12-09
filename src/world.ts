@@ -110,8 +110,8 @@ export interface BoatSite { x: number; z: number; variant: number; heading: numb
 
 /** [rolling hills, mountain ridges] height, by biome. */
 const RELIEF_BY_BIOME: Record<Biome, [number, number]> = {
-  grassland: [3.2, 0], meadow: [2.4, 0], forest: [4.5, 1.5], jungle: [4.2, 2.5], mountain: [5, 15],
-  desert: [3.5, 0], swamp: [0.4, 0], tundra: [4, 6], savanna: [2.6, 0], river: [1.5, 0], coast: [1, 0], ocean: [0, 0],
+  grassland: [6.5, 0], meadow: [5, 0], forest: [8, 2], jungle: [7.5, 3], mountain: [9, 20],
+  desert: [6, 0], swamp: [1.5, 0], tundra: [7.5, 8], savanna: [5.5, 0], river: [3, 0], coast: [2.5, 0], ocean: [0, 0],
 };
 
 const smooth = (t: number) => { const c = Math.min(1, Math.max(0, t)); return c * c * (3 - 2 * c); };
@@ -524,31 +524,34 @@ export class World {
     hills /= weight; peaks /= weight;
     if (hills + peaks < 0.05) return 0;
     // Rolling hills plus broad swells; mountains add sharp ridges on top.
-    const roll = this.fractal(x * 0.016, z * 0.016, 901);
+    // Smooth, low-frequency noise only, so every slope is gentle and walkable.
+    const roll = this.noise(x * 0.013, z * 0.013, 901) * 0.7 + this.noise(x * 0.029, z * 0.029, 902) * 0.3;
     const swell = this.noise(x * 0.0055, z * 0.0055, 905);
-    let e = hills * Math.max(0, roll * 0.65 + swell * 0.6 - 0.42) * 2.2;
+    let e = hills * smooth((roll * 0.7 + swell * 0.6 - 0.3) / 0.75) * 1.15;
     if (peaks > 0.05) {
-      const r1 = 1 - Math.abs(this.noise(x * 0.011, z * 0.011, 911) * 2 - 1);
-      const r2 = 1 - Math.abs(this.noise(x * 0.023, z * 0.023, 913) * 2 - 1);
-      const ridge = r1 * r1 * 0.75 + r2 * r2 * 0.25;
+      // Rounded ridges (a smooth crest rather than a knife edge).
+      const n1 = this.noise(x * 0.009, z * 0.009, 911) * 2 - 1, n2 = this.noise(x * 0.019, z * 0.019, 913) * 2 - 1;
+      const r1 = 1 - n1 * n1, r2 = 1 - n2 * n2;
+      const ridge = r1 * r1 * 0.8 + r2 * r2 * 0.2;
       e += peaks * Math.max(0, ridge * (0.6 + swell * 0.7) - 0.12) * 1.45;
     }
     if (e <= 0) return 0;
     // Valleys: ease down to the water's edge and to the edge of towns.
     const water = this.waterDistance(x, z);
-    e *= smooth((water - 1.5) / (6 + Math.min(e, 14) * 0.9));
+    e *= smooth((water - 1.5) / (8 + Math.min(e, 20) * 1.5));
     if (e <= 0) return 0;
-    const home = this.settlementAtGrid(Math.round(x / REGION_SIZE), Math.round(z / REGION_SIZE));
-    if (home) {
-      e *= smooth((Math.hypot(x - home.x, z - home.z) - home.radius - 3) / 14);
+    // Check the four nearest regions so the flattening never stops abruptly at a region border.
+    const cx = Math.floor(x / REGION_SIZE), cz = Math.floor(z / REGION_SIZE);
+    const ramp = 10 + Math.min(e, 20) * 1.3;
+    for (let dz = 0; dz <= 1; dz++) for (let dx = 0; dx <= 1; dx++) {
+      const home = this.settlementAtGrid(cx + dx, cz + dz);
+      if (!home) continue;
+      e *= smooth((Math.hypot(x - home.x, z - home.z) - home.radius - 3) / ramp);
       if (home.layout.windmill) {
         const site = this.windmillSite(home);
         if (site) e *= smooth((Math.hypot(x - home.x - site[0] - 0.5, z - home.z - site[1] - 0.5) - 3.5) / 6);
       }
     }
-    // Roads cut gentler paths through the hills.
-    const road = Math.min(Math.abs(x - this.roadLineX(x, z)), Math.abs(z - this.roadLineZ(x, z)));
-    e *= 0.45 + 0.55 * smooth((road - 1) / 6);
     return e;
   }
 
@@ -564,8 +567,10 @@ export class World {
       const slope = Math.hypot(gx, gz) / 3;
       d = Math.min(d, Math.max((f - 0.42) / Math.max(slope, 0.0008) * 0.8, 55 - distFromSpawn));
     }
-    const regionX = Math.round(x / REGION_SIZE) * REGION_SIZE, regionZ = Math.round(z / REGION_SIZE) * REGION_SIZE;
-    d = Math.min(d, Math.hypot(x - (regionX + 33), z - (regionZ + 13)) - 10);
+    const cx = Math.floor(x / REGION_SIZE), cz = Math.floor(z / REGION_SIZE);
+    for (let dz = 0; dz <= 1; dz++) for (let dx = 0; dx <= 1; dx++) {
+      d = Math.min(d, Math.hypot(x - ((cx + dx) * REGION_SIZE + 33), z - ((cz + dz) * REGION_SIZE + 13)) - 10);
+    }
     const riverBand = Math.round((x - 58) / BIOME_SIZE);
     if (riverBand === 0 || this.hash(riverBand, 0, 205) < 0.57) {
       const riverX = riverBand * BIOME_SIZE + 58 + Math.sin(z * 0.012 + riverBand * 1.7) * 18 + (this.noise(z * 0.015, riverBand * 0.7, 25) - 0.5) * 12;
@@ -583,9 +588,10 @@ export class World {
         if (site) d = Math.min(d, Math.hypot(x - site.x, z - site.z) - site.radius - 0.7);
       }
     }
-    const home = this.settlementAtGrid(Math.round(x / REGION_SIZE), Math.round(z / REGION_SIZE));
-    const river = home?.layout.river;
-    if (river) {
+    for (let dz = 0; dz <= 1; dz++) for (let dx = 0; dx <= 1; dx++) {
+      const home = this.settlementAtGrid(cx + dx, cz + dz);
+      const river = home?.layout.river;
+      if (!river) continue;
       const lx = x - home!.x, lz = z - home!.z;
       const along = river.axis === 'x' ? lx : lz, across = river.axis === 'x' ? lz : lx;
       const centre = river.offset + Math.sin(along * 0.17 + river.phase) * 0.9;
