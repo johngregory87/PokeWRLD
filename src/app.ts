@@ -75,7 +75,7 @@ let lastTime = performance.now();
 function randomSeed(): string { return Math.random().toString(36).slice(2, 10).toUpperCase(); }
 
 function loadSettings(): UiSettings {
-  const defaults = { largeText: false, highContrast: false, reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches, zoom: 23, music: true, effects: true, volume: 0.55, quality: (window.matchMedia('(pointer: coarse)').matches ? 'low' : 'high') as GraphicsQuality, controls: 'joystick' as 'joystick' | 'buttons' };
+  const defaults = { largeText: false, highContrast: false, reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches, zoom: 23, music: true, effects: true, volume: 0.55, quality: 'high' as GraphicsQuality, controls: 'buttons' as 'joystick' | 'buttons' };
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return defaults;
@@ -89,7 +89,7 @@ function loadSettings(): UiSettings {
       effects: typeof value.effects === 'boolean' ? value.effects : defaults.effects,
       volume: Number.isFinite(value.volume) ? Math.max(0, Math.min(1, value.volume!)) : defaults.volume,
       quality: value.quality === 'high' || value.quality === 'low' ? value.quality : defaults.quality,
-      controls: value.controls === 'buttons' ? 'buttons' : 'joystick',
+      controls: value.controls === 'joystick' || value.controls === 'buttons' ? value.controls : defaults.controls,
     };
   } catch { return defaults; }
 }
@@ -192,6 +192,7 @@ function restoreInterior(): void {
 }
 restoreInterior();
 const settings = loadSettings();
+if (!loadedGame) { settings.quality = 'high'; settings.controls = 'buttons'; }
 const audio = new GameAudio();
 
 function applySettings(): void {
@@ -244,6 +245,11 @@ function startSession(data: SaveData): void {
 
 function beginNewGame(slot: number, seed = randomSeed(), name = ''): void {
   audio.play('menu');
+  // Every new adventure starts on high graphics with the button controls; both can be changed in Settings.
+  settings.quality = 'high';
+  settings.controls = 'buttons';
+  joystickTurn = 0; joystickForward = 0;
+  applySettings();
   starterOffer = { seed, speciesId: null, generation: 1, shiny: Math.random() < 1 / SHINY_ODDS, replaceGame: true, name, step: 'name', slot };
   panel = 'starter';
   renderPanel();
