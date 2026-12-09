@@ -1359,23 +1359,19 @@ function pickBush(x: number, z: number): void {
 let baitWaiting = false;
 const onRaft = () => !game.data.inside && world.tile(Math.floor(game.data.x), Math.floor(game.data.z)).kind === 'water';
 
-/** Toss bait over the side of the raft and wait for a bite. */
+/** Dangle bait off the side of the raft: while it's out, paddling around draws wild Pokémon. Tap again to reel it in. */
 function throwBait(): void {
-  if (game.battle || panel || baitWaiting || !onRaft()) return;
-  baitWaiting = true;
-  baitButton.classList.add('waiting');
-  audio.play('fish');
-  showMessage('You toss some bait over the side…');
-  setTimeout(() => {
-    baitWaiting = false;
-    baitButton.classList.remove('waiting');
-    if (game.battle || panel || !onRaft()) return;
-    const tile = world.tile(Math.floor(game.data.x), Math.floor(game.data.z));
-    if (Math.random() < 0.85 && game.beginEncounter(Math.round(game.data.x / 96), Math.round(game.data.z / 96), 'water', tile.biome, isNight())) {
-      renderBattle();
-      save();
-    } else showMessage('Nothing took the bait. Try again.');
-  }, settings.reducedMotion ? 400 : 1200 + Math.random() * 900);
+  if (game.battle || panel || !onRaft()) return;
+  setBait(!baitWaiting);
+  if (baitWaiting) { audio.play('fish'); showMessage('You dangle some bait over the side. Paddle around to attract Pokémon!'); }
+  else showMessage('You reel the bait back in.');
+}
+
+function setBait(on: boolean): void {
+  baitWaiting = on;
+  baitButton.classList.toggle('active', on);
+  baitButton.querySelector('.hud-button-label')!.textContent = on ? 'Reel in' : 'Bait';
+  view.setBait(on);
 }
 
 // ───────── Fishing ─────────
@@ -2230,17 +2226,19 @@ function frame(now: number): void {
   updateCamp();
   updateFishing(dt);
   audio.update();
-  // Wild Pokémon only jump out of tall grass; on the water you throw bait instead.
-  if (!game.data.inside && !game.battle && !panel && tile.kind === 'grass') {
+  // Wild Pokémon jump out of tall grass, or take the bait trailing off your raft.
+  if (baitWaiting && (game.data.inside || tile.kind !== 'water')) setBait(false);
+  if (!game.data.inside && !game.battle && !panel && (tile.kind === 'grass' || (tile.kind === 'water' && baitWaiting))) {
     encounterDistance += travelled;
     if (encounterDistance >= 1) {
       encounterDistance = 0;
       if (Math.random() < 0.12 && game.beginEncounter(Math.round(game.data.x / 96), Math.round(game.data.z / 96), tile.kind, tile.biome, isNight())) {
+        if (tile.kind === 'water') setBait(false); // The bait got taken.
         renderBattle();
         save();
       }
     }
-  } else if (tile.kind !== 'grass') encounterDistance = 0;
+  } else if (tile.kind !== 'grass' && !(tile.kind === 'water' && baitWaiting)) encounterDistance = 0;
   let hintLabel = '';
   if (game.data.inside) {
     const inside = game.data.inside;
@@ -2259,7 +2257,7 @@ function frame(now: number): void {
     view.update(game.data.x, game.data.z, dt, running(), panel !== null);
     const biomeName = BIOME_NAMES[tile.biome];
     if (tile.settlement) setPlace(tile.settlement.name, `${tile.settlement.kind === 'city' ? 'City' : 'Town'} · ${biomeName}`, tile.settlement.kind, '#d08a3a');
-    else setPlace(biomeName, tile.kind === 'grass' ? 'Tall grass — wild Pokémon!' : tile.kind === 'water' ? 'Rafting — throw bait to fish' : tile.kind === 'road' ? 'Route' : tile.kind === 'bridge' ? 'Bridge' : 'Wilds', tile.biome, BIOME_ACCENTS[tile.biome]);
+    else setPlace(biomeName, tile.kind === 'grass' ? 'Tall grass — wild Pokémon!' : tile.kind === 'water' ? baitWaiting ? 'Rafting — bait out, paddle to attract Pokémon' : 'Rafting — dangle bait to find Pokémon' : tile.kind === 'road' ? 'Route' : tile.kind === 'bridge' ? 'Bridge' : 'Wilds', tile.biome, BIOME_ACCENTS[tile.biome]);
     const trader = view.nearbyTrader(game.data.x, game.data.z);
     const bush = trader ? null : nearbyBush();
     const campHere = game.data.camp;

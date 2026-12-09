@@ -129,7 +129,7 @@ export class WorldView {
   private camp: { data: Camp; model: CampModel } | null = null;
   /** True while the trainer sits in the camping chair. */
   sitting = false;
-  private fishing: { model: FishingModel; spot: { x: number; z: number }; bite: boolean } | null = null;
+  private fishing: { model: FishingModel; spot: { x: number; z: number }; bite: boolean; bait?: boolean } | null = null;
 
   /** Show (or clear) the player's camp. */
   /** Show the trainer fishing with the float at `spot`, or put the rod away (null). */
@@ -150,6 +150,17 @@ export class WorldView {
     }
     this.fishing.spot = spot;
     this.fishing.bite = bite;
+  }
+
+  /** Bait dangling off the side of the raft on a short line (follows the raft). */
+  setBait(on: boolean): void {
+    if (!!this.fishing?.bait === on && (on || !this.fishing)) return;
+    this.setFishing(null);
+    if (!on) return;
+    const model = buildFishing('bait');
+    this.playerRig.root.add(model.rod);
+    this.scene.add(model.scene);
+    this.fishing = { model, spot: { x: this.player.position.x, z: this.player.position.z }, bite: false, bait: true };
   }
 
   setCamp(camp: Camp | null): void {
@@ -928,6 +939,13 @@ export class WorldView {
     } else this.playerRig.root.position.y = 0;
     // Fishing: both hands forward on the rod.
     if (this.fishing) {
+      if (this.fishing.bait) {
+        // Off to the trainer's rod side and trailing a little behind as the raft moves.
+        const h = this.playerRig.root.rotation.y, s = PEOPLE_SCALE;
+        const tx = x + Math.cos(h) * 1.55 * s - Math.sin(h) * 0.25, tz = z - Math.sin(h) * 1.55 * s - Math.cos(h) * 0.25;
+        const k = this.reducedMotion ? 1 : 1 - Math.exp(-6 * dt);
+        this.fishing.spot = { x: THREE.MathUtils.lerp(this.fishing.spot.x, tx, k), z: THREE.MathUtils.lerp(this.fishing.spot.z, tz, k) };
+      }
       this.playerRig.rightArm.rotation.x = -0.95;
       this.playerRig.leftArm.rotation.x = -0.75;
       this.playerRig.leftArm.rotation.z = 0.45;

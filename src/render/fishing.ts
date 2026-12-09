@@ -14,16 +14,20 @@ export interface FishingModel {
 const LINE_POINTS = 18;
 const RIPPLES = 3;
 
-export function buildFishing(): FishingModel {
+/** `float`: a rod cast from the shore. `bait`: bait dangling on a short line off the side of the raft. */
+export function buildFishing(kind: 'float' | 'bait' = 'float'): FishingModel {
   const owned: Array<{ dispose(): void }> = [];
   const mat = (color: number) => { const m = new THREE.MeshLambertMaterial({ color }); owned.push(m); return m; };
   const geo = <T extends THREE.BufferGeometry>(g: T) => { owned.push(g); return g; };
 
   // Rod: held at hand height in front of the right hip, angled up and out over the water.
   const rod = new THREE.Group();
-  rod.position.set(0.3, 0.66, 0.26);
+  rod.position.set(0.3, 0.66, kind === 'bait' ? 0.1 : 0.26);
+  // Off the raft the rod points out over the side instead of straight ahead.
+  if (kind === 'bait') rod.rotation.y = Math.PI / 2;
+  const lean = kind === 'bait' ? 0.95 : 0.62;
   const pivot = new THREE.Group();
-  pivot.rotation.x = 0.62; // lean forward from vertical
+  pivot.rotation.x = lean; // lean forward from vertical
   rod.add(pivot);
   const handle = new THREE.Mesh(geo(new THREE.CylinderGeometry(0.035, 0.04, 0.34, 8)), mat(0x5a3a22));
   handle.position.y = 0.05;
@@ -51,7 +55,16 @@ export function buildFishing(): FishingModel {
   const bottom = new THREE.Mesh(geo(new THREE.SphereGeometry(0.09, 14, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2)), mat(0xf7f4ec));
   const stem = new THREE.Mesh(geo(new THREE.CylinderGeometry(0.012, 0.012, 0.12, 6)), mat(0xe2413a));
   stem.position.y = 0.13;
-  bobber.add(top, bottom, stem);
+  if (kind === 'float') bobber.add(top, bottom, stem);
+  else {
+    // A juicy berry bait on a hook, half under the water.
+    const berry = new THREE.Mesh(geo(new THREE.SphereGeometry(0.1, 12, 8)), mat(0xd8457a));
+    const leaf = new THREE.Mesh(geo(new THREE.ConeGeometry(0.035, 0.08, 6)), mat(0x5aa04a));
+    leaf.position.y = 0.08;
+    const hook = new THREE.Mesh(geo(new THREE.TorusGeometry(0.05, 0.008, 6, 12, Math.PI * 1.3)), mat(0xc9ccd2));
+    hook.position.set(0.03, -0.02, 0);
+    bobber.add(berry, leaf, hook);
+  }
 
   const ringGeometry = geo(new THREE.RingGeometry(0.82, 1, 40));
   ringGeometry.rotateX(-Math.PI / 2);
@@ -73,16 +86,16 @@ export function buildFishing(): FishingModel {
     update(time, dt, spot, bite, reducedMotion) {
       biteTime = bite ? biteTime + dt : 0;
       // Rod sways gently while waiting and jerks when a fish bites.
-      pivot.rotation.x = 0.62 + (reducedMotion ? 0 : bite ? Math.sin(time * 26) * 0.07 + 0.12 : Math.sin(time * 1.3) * 0.025);
+      pivot.rotation.x = lean + (reducedMotion ? 0 : bite ? Math.sin(time * 26) * 0.07 + 0.12 : Math.sin(time * 1.3) * 0.025);
       const bob = reducedMotion ? 0 : bite ? -0.07 - Math.abs(Math.sin(time * 9)) * 0.06 : Math.sin(time * 2.4) * 0.018;
-      const by = WATER_LEVEL + 0.02 + bob;
+      const by = WATER_LEVEL + (kind === 'bait' ? -0.03 : 0.02) + bob;
       bobber.position.set(spot.x, by, spot.z);
       bobber.rotation.z = reducedMotion ? 0 : bite ? Math.sin(time * 17) * 0.35 : Math.sin(time * 1.7) * 0.08;
 
       // Line hangs from the rod tip to the float with a little sag (taut on a bite).
       rod.updateWorldMatrix(true, true);
       tip.getWorldPosition(tipWorld);
-      const sag = bite ? 0.05 : 0.35;
+      const sag = bite ? 0.05 : kind === 'bait' ? 0.12 : 0.35;
       for (let i = 0; i < LINE_POINTS; i++) {
         const t = i / (LINE_POINTS - 1);
         linePositions[i * 3] = THREE.MathUtils.lerp(tipWorld.x, spot.x, t);

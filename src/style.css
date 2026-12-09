@@ -718,3 +718,4 @@ body.travelling::after { content: ''; position: fixed; inset: 0; z-index: 50; po
 #fish-alert .fish-alert-mark::after { content: ''; position: absolute; bottom: -12px; left: 50%; transform: translateX(-50%); border: 7px solid transparent; border-top: 8px solid var(--ink); }
 @keyframes fish-bite { from { transform: translateX(-50%) translateY(0) scale(1); } to { transform: translateX(-50%) translateY(-6px) scale(1.08); } }
 body.reduced-motion #fish-alert .fish-alert-mark { animation: none; }
+#bait-button.active { background: #ffe9f0; animation: none; box-shadow: 0 0 0 3px #d8457a inset, 0 3px 0 var(--ink); }
