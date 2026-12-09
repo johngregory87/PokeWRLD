@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { Building } from '../world';
 import { hash2, rng } from './noise';
 import { stylize } from './shading';
@@ -34,17 +35,53 @@ function box(w: number, h: number, d: number, x: number, y: number, z: number, c
   return coloured(g, colour);
 }
 
+function rbox(w: number, h: number, d: number, x: number, y: number, z: number, colour: number, radius = 0.04, ry = 0): THREE.BufferGeometry {
+  const g = new RoundedBoxGeometry(w, h, d, 2, Math.min(radius, w / 2, h / 2, d / 2) * 0.999);
+  if (ry) g.rotateY(ry);
+  g.translate(x, y, z);
+  return coloured(g, colour, 0.01);
+}
+
+/** Overlapping tile courses for a roof slab, each lifted at its lower edge, with staggered joints. */
+function tileCourses(width: number, slab: number, angle: number, side: number, y: number, z: number, colour: number, rows: number): THREE.BufferGeometry[] {
+  const parts: THREE.BufferGeometry[] = [];
+  const depth = slab / rows;
+  const joint = tmp.setHex(colour).multiplyScalar(0.72).getHex();
+  for (let row = 0; row < rows; row++) {
+    const along = depth * (row + 0.5);
+    const shade = tmp.setHex(colour).multiplyScalar(row % 2 ? 0.94 : 1.02).getHex();
+    const g = new THREE.BoxGeometry(width, 0.05, depth + 0.05);
+    g.rotateX(-0.09 * side);
+    g.translate(0, 0.1, side * along);
+    g.rotateX(side * angle);
+    g.translate(0, y, z);
+    parts.push(coloured(g, shade, 0.0));
+    const tile = 0.36;
+    for (let x = -width / 2 + (row % 2 ? tile / 2 : tile); x < width / 2 - 0.05; x += tile) {
+      const j = new THREE.BoxGeometry(0.022, 0.055, depth * 0.9);
+      j.rotateX(-0.09 * side);
+      j.translate(x, 0.105, side * along);
+      j.rotateX(side * angle);
+      j.translate(0, y, z);
+      parts.push(coloured(j, joint, 0.0));
+    }
+  }
+  return parts;
+}
+
 function cyl(rt: number, rb: number, h: number, x: number, y: number, z: number, colour: number, segments = 8): THREE.BufferGeometry {
   const g = new THREE.CylinderGeometry(rt, rb, h, segments);
   g.translate(x, y, z);
   return coloured(g, colour);
 }
 
-function sphere(r: number, x: number, y: number, z: number, colour: number, sy = 1, detail = 1): THREE.BufferGeometry {
-  const g = new THREE.IcosahedronGeometry(r, detail);
+function sphere(r: number, x: number, y: number, z: number, colour: number, sy = 1, detail = 2): THREE.BufferGeometry {
+  // Smooth-shaded: merge the icosphere's vertices so normals are shared.
+  const g = mergeVertices(new THREE.IcosahedronGeometry(r, detail).deleteAttribute('uv').deleteAttribute('normal'));
+  g.computeVertexNormals();
   g.scale(1, sy, 1);
   g.translate(x, y, z);
-  return coloured(g, colour, 0.07, Math.floor(x * 100 + z * 37));
+  return coloured(g, colour, 0.015, Math.floor(x * 100 + z * 37));
 }
 
 /** Triangular gable mass spanning `width` along x. */
@@ -60,28 +97,31 @@ function gable(width: number, depth: number, rise: number, y: number, z: number,
   return coloured(g, colour);
 }
 
-/** Two roof slabs over a gable, with an overhang and a ridge cap. */
-function gableRoof(width: number, depth: number, rise: number, y: number, z: number, colour: number, overhang = 0.28): THREE.BufferGeometry[] {
+/** Two roof slabs over a gable, with an overhang, overlapping tile courses, bargeboards and a ridge cap. */
+function gableRoof(width: number, depth: number, rise: number, y: number, z: number, colour: number, overhang = 0.28, rows = 4): THREE.BufferGeometry[] {
   const half = depth / 2 + overhang;
   const angle = Math.atan2(rise, depth / 2);
   const slab = half / Math.cos(angle);
+  const span = width + overhang * 1.6;
   const parts: THREE.BufferGeometry[] = [];
+  const top = y + rise + 0.06;
   for (const side of [-1, 1]) {
-    const g = new THREE.BoxGeometry(width + overhang * 1.6, 0.13, slab);
+    const g = new THREE.BoxGeometry(span, 0.12, slab);
     g.translate(0, 0, side * slab / 2);
     g.rotateX(side * angle);
-    g.translate(0, y + rise + 0.06 - Math.sin(angle) * 0, z);
-    parts.push(coloured(g, colour, 0.05, side + 3));
-    // Shingle rows read from above.
-    for (let row = 1; row < 4; row++) {
-      const r = new THREE.BoxGeometry(width + overhang * 1.6 + 0.02, 0.03, 0.05);
-      r.translate(0, 0.075, side * slab * row / 4);
-      r.rotateX(side * angle);
-      r.translate(0, y + rise + 0.06, z);
-      parts.push(coloured(r, tmp.setHex(colour).multiplyScalar(0.82).getHex()));
+    g.translate(0, top, z);
+    parts.push(coloured(g, tmp.setHex(colour).multiplyScalar(0.72).getHex(), 0.0, side + 3));
+    parts.push(...tileCourses(span - 0.1, slab, angle, side, top, z, colour, rows));
+    // Bargeboards trim each gable edge.
+    for (const gx of [-1, 1]) {
+      const b = new THREE.BoxGeometry(0.07, 0.15, slab + 0.05);
+      b.translate(0, 0.03, side * slab / 2);
+      b.rotateX(side * angle);
+      b.translate(gx * (span / 2 + 0.01), top, z);
+      parts.push(coloured(b, 0xf4efe4, 0.0));
     }
   }
-  parts.push(box(width + overhang * 1.6 + 0.04, 0.12, 0.2, 0, y + rise + 0.1, z, tmp.setHex(colour).multiplyScalar(0.75).getHex()));
+  parts.push(rbox(span + 0.06, 0.13, 0.22, 0, top + 0.08, z, tmp.setHex(colour).multiplyScalar(0.7).getHex(), 0.05));
   return parts;
 }
 
@@ -212,6 +252,7 @@ export class BuildingKit {
     const window = (x: number, y: number, z: number, ry: number, w = 0.46, h = 0.5, frame = 0xfbf6ec, shutters?: number, flowers = false) => {
       const dx = Math.sin(ry), dz = Math.cos(ry);
       body.push(box(w + 0.12, h + 0.12, 0.06, x, y, z, frame, ry));
+      body.push(box(w + 0.2, 0.05, 0.14, x + dx * 0.05, y - h / 2 - 0.07, z + dz * 0.05, frame, ry));
       glass.push(box(w, h, 0.07, x + dx * 0.012, y, z + dz * 0.012, 0, ry));
       body.push(box(0.04, h, 0.075, x + dx * 0.02, y, z + dz * 0.02, frame, ry));
       body.push(box(w, 0.04, 0.075, x + dx * 0.02, y, z + dz * 0.02, frame, ry));
@@ -407,40 +448,94 @@ export class BuildingKit {
       const wall = WALLS[variant % WALLS.length];
       const roof = ROOFS[(variant >> 2) % ROOFS.length];
       const door = DOORS[(variant >> 4) % DOORS.length];
-      const H = 1.55 + (variant % 3) * 0.18;
-      const W = 2.5, D = 2.15, z0 = -0.15, base = 0.22, rise = 0.95;
-      body.push(box(2.75, base, 2.5, 0, base / 2, z0, 0xb7ad9c));
+      const timber = [0x6b4b34, 0x5a3c2a, 0x7a5638][variant % 3];
+      const H = 1.6 + (variant % 3) * 0.16;
+      const W = 2.5, D = 2.15, z0 = -0.15, base = 0.26, rise = 1.15;
+      const front = z0 + D / 2, back = z0 - D / 2;
+      // Stone plinth: a band of chunky, slightly irregular blocks.
+      body.push(box(W + 0.12, base, D + 0.12, 0, base / 2, z0, 0x9c9488));
+      for (let i = 0; i < 9; i++) {
+        const sx = -W / 2 + 0.14 + i * (W - 0.28) / 8;
+        if (Math.abs(sx) < 0.45) continue;
+        body.push(rbox(0.26, 0.15 + random() * 0.05, 0.06, sx, base * 0.52, front + 0.065, [0xb8b0a2, 0xa8a094, 0xc4bcae][i % 3], 0.03));
+      }
+      // Plaster walls with dark half-timbering.
       body.push(box(W, H, D, 0, base + H / 2, z0, wall));
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) body.push(box(0.13, H + 0.02, 0.13, sx * (W / 2 - 0.02), base + H / 2, z0 + sz * (D / 2 - 0.02), 0x6b4b34));
-      body.push(box(W + 0.06, 0.12, D + 0.06, 0, base + H - 0.02, z0, 0x6b4b34));
-      // Half-timbering: a mid beam all round and posts framing the door.
-      body.push(box(W + 0.04, 0.09, D + 0.04, 0, base + H * 0.46, z0, 0x6b4b34));
-      for (const x of [-0.52, 0.52]) body.push(box(0.1, H, 0.05, x, base + H / 2, z0 + D / 2 + 0.01, 0x6b4b34));
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) body.push(box(0.14, H + 0.02, 0.14, sx * (W / 2 - 0.02), base + H / 2, z0 + sz * (D / 2 - 0.02), timber));
+      body.push(box(W + 0.06, 0.13, D + 0.06, 0, base + H - 0.02, z0, timber));
+      body.push(box(W + 0.05, 0.1, D + 0.05, 0, base + H * 0.44, z0, timber));
+      for (const x of [-0.5, 0.5]) body.push(box(0.1, H, 0.05, x, base + H / 2, front + 0.012, timber));
+      // Diagonal braces on the side walls.
+      for (const side of [-1, 1]) for (const dz of [-1, 1]) {
+        body.push(box(0.05, H * 0.62, 0.09, side * (W / 2 + 0.012), base + H * 0.72, z0 + dz * 0.5, timber, 0, dz * side * 0.55));
+      }
+      // Gable ends with a timber king post and a round attic window.
       body.push(gable(W, D, rise, base + H + 0.04, z0, wall));
-      body.push(...gableRoof(W, D, rise, base + H + 0.04, z0, roof));
+      // The gables face the sides: a timber king post and a round attic window in each.
+      for (const gx of [-1, 1]) {
+        body.push(box(0.05, rise * 0.8, 0.08, gx * (W / 2 + 0.01), base + H + rise * 0.42, z0, timber));
+        const attic = new THREE.CylinderGeometry(0.17, 0.17, 0.06, 16);
+        attic.rotateZ(Math.PI / 2);
+        attic.translate(gx * (W / 2 + 0.03), base + H + rise * 0.36, z0 + 0.3);
+        body.push(coloured(attic, 0xfbf6ec));
+        const atticGlass = new THREE.CylinderGeometry(0.12, 0.12, 0.07, 16);
+        atticGlass.rotateZ(Math.PI / 2);
+        atticGlass.translate(gx * (W / 2 + 0.035), base + H + rise * 0.36, z0 + 0.3);
+        glass.push(coloured(atticGlass, 0));
+      }
+      // Steep roof with deep eaves, tile courses, bargeboards and a ridge.
+      const overhang = 0.34;
+      body.push(...gableRoof(W, D, rise, base + H + 0.04, z0, roof, overhang, 5));
+      // Skylight on the front slope.
+      if (variant % 2 === 0) {
+        const angle = Math.atan2(rise, D / 2);
+        const g = new THREE.BoxGeometry(0.5, 0.06, 0.42);
+        g.translate(-0.55, 0.13, 0.5);
+        g.rotateX(angle);
+        g.translate(0, base + H + 0.04 + rise + 0.06, z0);
+        body.push(coloured(g, 0xf4efe4));
+        const pane = new THREE.BoxGeometry(0.38, 0.07, 0.3);
+        pane.translate(-0.55, 0.14, 0.5);
+        pane.rotateX(angle);
+        pane.translate(0, base + H + 0.04 + rise + 0.06, z0);
+        glass.push(coloured(pane, 0));
+      }
+      // Brick chimney with a cap.
       const chimneyX = (variant % 2 ? 1 : -1) * 0.72;
-      body.push(box(0.34, 1.0, 0.34, chimneyX, base + H + rise * 0.55 + 0.3, z0 - 0.42, 0xa95f48));
-      body.push(box(0.42, 0.08, 0.42, chimneyX, base + H + rise * 0.55 + 0.82, z0 - 0.42, 0x7d4636));
-      const front = z0 + D / 2;
-      // Porch, door and step.
-      body.push(box(0.9, 1.2, 0.1, 0, base + 0.58, front + 0.04, 0x5c3f2c));
-      body.push(box(0.66, 1.06, 0.08, 0, base + 0.53, front + 0.08, door));
-      glass.push(box(0.3, 0.22, 0.09, 0, base + 0.82, front + 0.085, 0));
-      body.push(sphere(0.045, 0.22, base + 0.5, front + 0.15, 0xf2cf6a, 1, 0));
-      body.push(box(1.1, 0.12, 0.55, 0, 0.12, front + 0.3, 0xc9c0ae));
-      body.push(box(1.2, 0.08, 0.6, 0, base + 1.3, front + 0.28, roof, 0, 0.32));
-      window(-0.78, base + H * 0.55, front + 0.02, 0, 0.46, 0.5, 0xfbf6ec, roof, variant % 3 !== 0);
-      window(0.78, base + H * 0.55, front + 0.02, 0, 0.46, 0.5, 0xfbf6ec, roof, variant % 3 !== 1);
-      for (const side of [-1, 1]) window(side * (W / 2 + 0.02), base + H * 0.55, z0, side * Math.PI / 2, 0.5, 0.48);
-      window(0, base + H * 0.55, z0 - D / 2 - 0.02, Math.PI, 0.5, 0.48);
-      // Little garden at the front corners.
+      body.push(rbox(0.36, 1.15, 0.36, chimneyX, base + H + rise * 0.55 + 0.38, z0 - 0.42, 0xa95f48, 0.03));
+      for (let k = 0; k < 3; k++) body.push(box(0.38, 0.025, 0.38, chimneyX, base + H + rise * 0.55 + 0.1 + k * 0.22, z0 - 0.42, 0x8a4a38));
+      body.push(rbox(0.46, 0.09, 0.46, chimneyX, base + H + rise * 0.55 + 0.98, z0 - 0.42, 0x6d6560, 0.03));
+      // Panelled door in a timber frame, under a little gabled canopy on brackets.
+      body.push(box(0.84, 1.18, 0.08, 0, base + 0.59, front + 0.04, timber));
+      body.push(rbox(0.64, 1.04, 0.08, 0, base + 0.52, front + 0.085, door, 0.02));
+      for (const py of [0.3, 0.68]) body.push(rbox(0.42, 0.26, 0.03, 0, base + py, front + 0.13, tmp.setHex(door).multiplyScalar(0.85).getHex(), 0.015));
+      glass.push(box(0.3, 0.14, 0.09, 0, base + 0.92, front + 0.09, 0));
+      body.push(sphere(0.04, 0.22, base + 0.5, front + 0.16, 0xf2cf6a, 1, 1));
+      body.push(rbox(1.0, 0.1, 0.48, 0, 0.13, front + 0.28, 0xc9c0ae, 0.03));
+      body.push(rbox(0.86, 0.1, 0.32, 0, 0.05, front + 0.5, 0xb8afa0, 0.03));
+      {
+        const canopy = gableRoof(1.0, 0.5, 0.28, base + 1.24, front + 0.27, roof, 0.08, 1);
+        body.push(...canopy);
+        for (const side of [-1, 1]) body.push(box(0.05, 0.2, 0.34, side * 0.45, base + 1.18, front + 0.2, timber, 0, -0.6));
+      }
+      // Lantern by the door.
+      body.push(box(0.12, 0.16, 0.12, 0.6, base + 1.0, front + 0.1, 0x2e3540));
+      glow.push(box(0.08, 0.1, 0.13, 0.6, base + 1.0, front + 0.1, 0xffffff));
+      // Mullioned windows with sills, shutters and window boxes.
+      const shutterColour = tmp.setHex(roof).multiplyScalar(0.9).getHex();
+      window(-0.9, base + H * 0.6, front + 0.02, 0, 0.42, 0.5, 0xfbf6ec, shutterColour, variant % 3 !== 0);
+      window(0.9, base + H * 0.6, front + 0.02, 0, 0.42, 0.5, 0xfbf6ec, shutterColour, variant % 3 !== 1);
+      for (const side of [-1, 1]) window(side * (W / 2 + 0.02), base + H * 0.62, z0, side * Math.PI / 2, 0.5, 0.48);
+      window(0, base + H * 0.6, back - 0.02, Math.PI, 0.5, 0.48);
+      // Rounded shrubs hugging the walls.
       for (const side of [-1, 1]) {
-        body.push(sphere(0.34 + random() * 0.1, side * 1.22, 0.32, front + 0.15, 0x4f9a43, 0.85));
-        body.push(sphere(0.24, side * 1.25, 0.22, front - 0.55, 0x5daa4a, 0.85));
+        body.push(sphere(0.3 + random() * 0.08, side * 1.3, 0.3, front + 0.22, 0x3f8a3a, 0.85));
+        body.push(sphere(0.2, side * 1.05, 0.22, front + 0.32, 0x4f9a43, 0.85));
+        body.push(sphere(0.24, side * 1.32, 0.22, front - 0.6, 0x4a9440, 0.85));
       }
       if (variant % 4 === 0) {
-        body.push(cyl(0.05, 0.05, 0.75, 1.05, 0.38, front + 0.55, 0x6b4b34, 5));
-        body.push(box(0.32, 0.24, 0.42, 1.05, 0.85, front + 0.55, 0xd2463f));
+        body.push(cyl(0.05, 0.05, 0.75, 1.0, 0.38, front + 0.75, 0x6b4b34, 6));
+        body.push(rbox(0.3, 0.24, 0.42, 1.0, 0.85, front + 0.75, 0xd2463f, 0.08));
       }
     } else if (building.kind === 'centre') {
       const H = 2.05, W = 2.75, D = 2.4, z0 = -0.1, base = 0.24;
@@ -502,7 +597,7 @@ export class BuildingKit {
       sign,
     };
     [...body, ...glass, ...glow].forEach((g) => g.dispose());
-    result.body.computeVertexNormals();
+    // Keep each part's own normals: boxes stay crisp, rounded parts stay smooth.
     this.cache.set(key, result);
     return result;
   }

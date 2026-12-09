@@ -73,7 +73,7 @@ export class WorldView {
   private readonly grassMaterial = stylize(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { wind: 0.5, push: true, clouds: true });
   private readonly sprigMaterial = stylize(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { wind: 0.9, push: true, clouds: true });
   private readonly treeMaterial = stylize(new THREE.MeshLambertMaterial({ vertexColors: true }), { wind: 0.012, clouds: true, cutout: true });
-  private readonly propMaterial = stylize(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { clouds: true });
+  private readonly propMaterial = stylize(new THREE.MeshLambertMaterial({ vertexColors: true }), { clouds: true });
   private readonly woodMaterial = stylize(new THREE.MeshLambertMaterial({ vertexColors: true }), { clouds: true });
   private readonly kit = new BuildingKit();
   private readonly geometry: {
