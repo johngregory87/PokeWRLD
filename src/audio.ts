@@ -581,10 +581,17 @@ export class GameAudio {
     if (!context || context.state !== 'running' || !this.effectsEnabled || this.volume === 0) return;
     const at = context.currentTime + 0.005;
     const bus = this.effectsBus!;
-    if (effect === 'step' || effect === 'splash') {
+    if (effect === 'step') {
       if (at - this.lastFootstep < 0.19) return;
       this.lastFootstep = at;
-      this.noise(at, effect === 'splash' ? 0.13 : 0.065, effect === 'splash' ? 0.075 : 0.045, effect === 'splash' ? 1000 : 420, bus);
+      this.noise(at, 0.065, 0.045, 420, bus);
+    } else if (effect === 'splash') {
+      // Rafting: an unhurried paddle stroke — a soft swish through the water and a little plop.
+      if (at - this.lastFootstep < 0.95) return;
+      this.lastFootstep = at;
+      this.noise(at, 0.42, 0.045, 0, bus, 'bandpass', 650 + Math.random() * 150);
+      this.noise(at + 0.08, 0.3, 0.025, 1800, bus);
+      this.tone(210 + Math.random() * 30, at + 0.05, 0.14, 'sine', 0.035, 900, bus, 110);
     } else if (effect === 'door') {
       this.tone(392, at, 0.13, 'sine', 0.16, 2200, bus);
       this.tone(587, at + 0.11, 0.22, 'sine', 0.13, 2200, bus);
