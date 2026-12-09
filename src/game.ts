@@ -387,6 +387,17 @@ export class Game {
     this.battle.playerConfusion = 0;
     this.battle.playerSeeded = false;
     if (this.data.party.some((mon) => mon.hp > 0)) return `${log} ${monName(defender)} fainted! ${monName(this.lead)} stepped in.`;
+    // With a tent pitched, you come round inside it instead of back at the start.
+    const camp = this.data.camp;
+    if (camp) {
+      this.heal();
+      for (const mon of this.data.party) mon.hp = Math.max(1, Math.ceil(maxHp(mon) / 2));
+      this.data.x = camp.x;
+      this.data.z = camp.z;
+      this.data.inside = { x: Math.round(camp.x), z: Math.round(camp.z), px: 0, pz: 1.95, tent: true };
+      this.battle = null;
+      return `${log} Your party fainted. You hurried back to your tent, and your Pokémon came round with half their HP.`;
+    }
     this.data.x = 1.5;
     this.data.z = 1.5;
     this.heal();

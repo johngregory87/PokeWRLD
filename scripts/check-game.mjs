@@ -336,6 +336,18 @@ try {
   assert.equal(game.data.x, 1.5);
   assert.equal(game.data.z, 1.5);
   assert.equal(game.data.party[0].hp, maxHp(game.data.party[0]));
+  // With a tent pitched, a whiteout wakes you inside it with half HP.
+  game.data.camp = { x: 40.5, z: 60.5, heading: 0 };
+  game.data.party[0].hp = 1;
+  assert.ok(game.beginEncounter(0, 0, 'grass'));
+  game.battle.wild.level = 100;
+  game.battle.wild.hp = 9999;
+  for (let i = 0; i < 40 && game.battle; i++) game.attack(game.movesFor(game.lead).find((entry) => entry.power > 0).id);
+  assert.equal(game.battle, null);
+  assert.ok(game.data.inside?.tent, 'Did not wake inside the tent');
+  assert.equal(game.data.party[0].hp, Math.ceil(maxHp(game.data.party[0]) / 2));
+  game.data.camp = undefined;
+  game.data.inside = undefined;
   console.log('Checked steering, fishing rod purchase and 70% bite, raft, XP and evolution, rarity, capture, tracking, battles, and faint recovery.');
 } finally {
   Math.random = originalRandom;

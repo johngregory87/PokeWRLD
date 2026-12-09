@@ -521,6 +521,8 @@ async function endBattleSequence(result: string, foeFainted: boolean): Promise<v
   } else ally?.classList.add('faint');
   await delay(settings.reducedMotion ? 300 : 1900);
   closeBattleOverlay();
+  // Whited out with a tent up: wake inside it.
+  if (game.data.inside?.tent) { restoreInterior(); audio.play('door'); save(); }
   showMessage(result);
 }
 
