@@ -34,8 +34,20 @@ const outfits: Outfit[] = [
   { jacket: 0xb79a4c, shirt: 0xf8ecd0, trousers: 0x625943, hat: 0x5d8057, accent: 0xe5cb80, skin: 0xb77c60, hair: 0xc9a36b, bag: 0x77634a, shoes: 0x4a3f33, hatStyle: 'hair' },
 ];
 
+/** Soft three-band ramp for cel-style shading on people. */
+function toonRamp(): THREE.DataTexture {
+  const tones = new Uint8Array([120, 120, 120, 255, 190, 190, 190, 255, 238, 238, 238, 255, 255, 255, 255, 255]);
+  const ramp = new THREE.DataTexture(tones, 4, 1, THREE.RGBAFormat);
+  ramp.minFilter = THREE.NearestFilter;
+  ramp.magFilter = THREE.NearestFilter;
+  ramp.generateMipmaps = false;
+  ramp.needsUpdate = true;
+  return ramp;
+}
+
 export class CharacterFactory {
-  private readonly materials = new Map<number, THREE.MeshLambertMaterial>();
+  private readonly materials = new Map<number, THREE.MeshToonMaterial>();
+  private readonly ramp = toonRamp();
   private readonly shadowMaterial = new THREE.MeshBasicMaterial({ color: 0x1c2a22, transparent: true, opacity: 0.22, depthWrite: false });
   private readonly shapes = {
     shadow: new THREE.CircleGeometry(0.42, 18),
@@ -65,10 +77,10 @@ export class CharacterFactory {
     badge: new THREE.SphereGeometry(0.05, 8, 6),
   };
 
-  private material(color: number): THREE.MeshLambertMaterial {
+  private material(color: number): THREE.MeshToonMaterial {
     let material = this.materials.get(color);
     if (!material) {
-      material = new THREE.MeshLambertMaterial({ color });
+      material = new THREE.MeshToonMaterial({ color, gradientMap: this.ramp });
       this.materials.set(color, material);
     }
     return material;
@@ -179,6 +191,7 @@ export class CharacterFactory {
   dispose(): void {
     Object.values(this.shapes).forEach((shape) => shape.dispose());
     this.materials.forEach((material) => material.dispose());
+    this.ramp.dispose();
     this.shadowMaterial.dispose();
   }
 }

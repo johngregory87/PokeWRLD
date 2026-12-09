@@ -103,8 +103,8 @@ const SIGN_STYLE: Record<SignKind, { bg: string; fg: string; text: string; board
   trade: { bg: '#2a6f8a', fg: '#eafff4', text: 'TRADE CENTRE', board: ['Trade', 'Centre'], detail: 'New offers every day' },
 };
 
-const ROOFS = [0xc4553f, 0x4f78b0, 0x6f8f45, 0x8d5a8a, 0xd08a3a, 0x5a6a7a];
-const WALLS = [0xf3e6cc, 0xf6eee2, 0xe9d7bd, 0xdfe7e2, 0xf1dccf];
+const ROOFS = [0xd2483a, 0x3a78c8, 0x3f8a46, 0x9358b0, 0xe08a2e, 0x2f7f7a];
+const WALLS = [0xfaf2e2, 0xf6eee2, 0xf2e2c8, 0xeef2ec, 0xf6e4d6];
 const DOORS = [0x7a4b30, 0x3e6f8f, 0x9b3d3d, 0x4f7a45, 0x5b4a7a];
 const FLOWERS = [0xf25c7a, 0xffd34d, 0xf2f2ff, 0xff8f4d, 0xb07cff];
 
@@ -413,6 +413,9 @@ export class BuildingKit {
       body.push(box(W, H, D, 0, base + H / 2, z0, wall));
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) body.push(box(0.13, H + 0.02, 0.13, sx * (W / 2 - 0.02), base + H / 2, z0 + sz * (D / 2 - 0.02), 0x6b4b34));
       body.push(box(W + 0.06, 0.12, D + 0.06, 0, base + H - 0.02, z0, 0x6b4b34));
+      // Half-timbering: a mid beam all round and posts framing the door.
+      body.push(box(W + 0.04, 0.09, D + 0.04, 0, base + H * 0.46, z0, 0x6b4b34));
+      for (const x of [-0.52, 0.52]) body.push(box(0.1, H, 0.05, x, base + H / 2, z0 + D / 2 + 0.01, 0x6b4b34));
       body.push(gable(W, D, rise, base + H + 0.04, z0, wall));
       body.push(...gableRoof(W, D, rise, base + H + 0.04, z0, roof));
       const chimneyX = (variant % 2 ? 1 : -1) * 0.72;

@@ -72,7 +72,7 @@ export class WorldView {
   private readonly waterMat = waterMaterial();
   private readonly grassMaterial = stylize(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { wind: 0.5, push: true, clouds: true });
   private readonly sprigMaterial = stylize(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { wind: 0.9, push: true, clouds: true });
-  private readonly treeMaterial = stylize(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { wind: 0.012, clouds: true, cutout: true });
+  private readonly treeMaterial = stylize(new THREE.MeshLambertMaterial({ vertexColors: true }), { wind: 0.012, clouds: true, cutout: true });
   private readonly propMaterial = stylize(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { clouds: true });
   private readonly woodMaterial = stylize(new THREE.MeshLambertMaterial({ vertexColors: true }), { clouds: true });
   private readonly kit = new BuildingKit();
@@ -342,11 +342,13 @@ export class WorldView {
     this.scene.add(this.interiorLight);
     this.scene.background = new THREE.Color(0x2a2430);
     this.scene.fog = null;
-    this.hemi.intensity = 1.3;
-    this.hemi.color.setHex(0xfff4e0);
-    this.hemi.groundColor.setHex(0x7a6448);
-    this.sun.intensity = 1.2;
+    // Warm daylight through the windows with softer fill, so furniture casts readable shadows.
+    this.hemi.intensity = 0.95;
+    this.hemi.color.setHex(0xfff1dc);
+    this.hemi.groundColor.setHex(0x8a6a50);
+    this.sun.intensity = 2.1;
     this.sun.color.setHex(0xfff0d6);
+    this.post.setLook(0.18, 0);
     this.raft.visible = false;
     this.lastPlayerX = null;
     this.lastPlayerZ = null;
@@ -390,12 +392,14 @@ export class WorldView {
     this.hemi.groundColor.copy(light.hemiGround);
     this.hemi.intensity = light.hemiIntensity + flicker * 2.5;
     this.renderer.toneMappingExposure = light.exposure;
+    this.post.setLook(this.interior ? 0.22 : 0.28 + light.night * 0.55, light.night);
     sharedUniforms.uCloudStrength.value = light.clouds;
     sharedUniforms.uWet.value += (light.wet - sharedUniforms.uWet.value) * Math.min(1, dt * 0.25);
     const waterTint = sharedUniforms.uWaterLight.value.setRGB(1, 1, 1).lerp(new THREE.Color(0.32, 0.4, 0.66), light.night * 0.85);
     waterTint.multiplyScalar(1 - (1 - light.fogScale) * 0.25 + flicker * 0.4);
     this.waterMat.uniforms.uLight.value.copy(waterTint);
     this.waterMat.uniforms.uSun.value.copy(light.sunDirection);
+    this.waterMat.uniforms.uSky.value.copy(light.sky);
     this.kit.setNight(light.night);
     // The trainer lights a torch once it gets dark.
     const lit = light.night > 0.3 && !this.interior;
@@ -542,6 +546,11 @@ export class WorldView {
           const lx = s.x + 0.5 + dx, lz = s.z + 0.5 + dz;
           if (this.world.buildingAt(Math.floor(lx), Math.floor(lz))) continue;
           this.kit.lamp(lx, height(lx, lz), lz, group);
+        }
+        // Front gardens: flower beds by the door and a little white picket fence along each garden path.
+        if (s.kind === 'town') for (const b of this.world.buildings(s)) {
+          if (b.kind !== 'house' && b.kind !== 'inn') continue;
+          this.frontGarden(b.x + 0.5, b.z, height, bridgeParts);
         }
       }
       if (tile.feature) {
@@ -738,6 +747,49 @@ export class WorldView {
       root.add(face);
     }
     group.add(root);
+  }
+
+  private frontGarden(cx: number, bz: number, height: (x: number, z: number) => number, parts: THREE.BufferGeometry[]): void {
+    const seed = Math.floor(hash2(Math.floor(cx), bz, 909) * 1000);
+    const blooms = [[0xf2d14a, 0xffe680], [0xe8506a, 0xff9fb0], [0xf2f2f2, 0xfff6c8], [0xb87ae8, 0xe0c0ff]][seed % 4];
+    for (const side of [-1, 1]) {
+      // Flower bed hugging the house front.
+      const bx = cx + side * 0.92, bzz = bz + 1.36;
+      const y = height(bx, bzz);
+      const bed = new THREE.BoxGeometry(0.7, 0.14, 0.34);
+      bed.translate(bx, y + 0.07, bzz);
+      parts.push(this.tint(bed, 0x6a4a32));
+      const rim = new THREE.BoxGeometry(0.76, 0.1, 0.4);
+      rim.translate(bx, y + 0.04, bzz);
+      parts.push(this.tint(rim, 0xc9b9a0));
+      for (let i = 0; i < 5; i++) {
+        const leaf = new THREE.IcosahedronGeometry(0.11, 0);
+        leaf.translate(bx - 0.27 + i * 0.135, y + 0.2, bzz + (i % 2 ? 0.05 : -0.05));
+        parts.push(this.tint(leaf, 0x3f8a34));
+        const bloom = new THREE.IcosahedronGeometry(0.065, 0);
+        bloom.translate(bx - 0.27 + i * 0.135, y + 0.3, bzz + (i % 2 ? 0.06 : -0.04));
+        parts.push(this.tint(bloom, blooms[i % 2]));
+      }
+      // Picket fence along the garden path out to the street.
+      const fx = cx + side * 0.62;
+      for (let k = 0; k < 6; k++) {
+        const pz = bz + 1.85 + k * 0.26;
+        const py = height(fx, pz);
+        const picket = new THREE.BoxGeometry(0.07, 0.42, 0.05);
+        picket.translate(fx, py + 0.21, pz);
+        parts.push(this.tint(picket, 0xf6f3ec));
+        const tip = new THREE.ConeGeometry(0.05, 0.08, 4);
+        tip.rotateY(Math.PI / 4);
+        tip.translate(fx, py + 0.46, pz);
+        parts.push(this.tint(tip, 0xf6f3ec));
+      }
+      for (const ry of [0.13, 0.32]) {
+        const rail = new THREE.BoxGeometry(0.04, 0.05, 1.36);
+        const mz = bz + 1.85 + 0.65;
+        rail.translate(fx, height(fx, mz) + ry, mz);
+        parts.push(this.tint(rail, 0xe8e4da));
+      }
+    }
   }
 
   private bridgeTile(x: number, z: number, parts: THREE.BufferGeometry[]): void {

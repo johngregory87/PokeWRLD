@@ -76,6 +76,20 @@ function blob(radius: number, detail: number, seed: number, roughness: number): 
   return base;
 }
 
+/** Point canopy normals away from a centre so leaf clumps shade as one soft, rounded mass. */
+function roundNormals(geometry: THREE.BufferGeometry, cx: number, cy: number, cz: number, amount = 0.75): THREE.BufferGeometry {
+  const p = geometry.getAttribute('position');
+  const n = geometry.getAttribute('normal');
+  const radial = new THREE.Vector3(), own = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    radial.set(p.getX(i) - cx, (p.getY(i) - cy) * 0.8 + 0.25, p.getZ(i) - cz).normalize();
+    own.fromBufferAttribute(n, i);
+    own.lerp(radial, amount).normalize();
+    n.setXYZ(i, own.x, own.y, own.z);
+  }
+  return geometry;
+}
+
 /** Tall-grass tuft: a fan of tapered blades. Greyscale gradient; tinted per instance. */
 export function tuftGeometry(blades: number, height: number, spread: number, seed: number, baseShade = 0.32): THREE.BufferGeometry {
   const random = rng(seed);
@@ -145,19 +159,23 @@ export function treeGeometry(kind: TreeKind, seed: number): THREE.BufferGeometry
   if (kind === 'broadleaf' || kind === 'jungle') {
     const big = kind === 'jungle' ? 1.25 : 1;
     trunk(1.15 * big, 0.17 * big);
-    const dark = kind === 'jungle' ? 0x2f7a3c : 0x3f8a3a, light = kind === 'jungle' ? 0x6fbf55 : 0x93d25a;
-    const blobs = 3 + Math.floor(random() * 2);
-    for (let i = 0; i < blobs; i++) {
-      const angle = (i / blobs) * Math.PI * 2 + random();
-      const radius = (0.62 + random() * 0.28) * big;
-      const off = i === 0 ? 0 : 0.42 * big;
-      parts.push(paint(at(blob(radius, 1, seed + i, 0.22), Math.cos(angle) * off, (1.55 + random() * 0.45 + (i === 0 ? 0.25 : 0)) * big, Math.sin(angle) * off), { colour: dark, top: light, y0: 1.0 * big, y1: 2.55 * big, jitter: 0.08, seed: seed + i }));
+    const dark = kind === 'jungle' ? 0x1f6a36 : 0x2a762c, light = kind === 'jungle' ? 0x62b44e : 0x7cc749;
+    // A big, soft crown of overlapping leaf clumps, shaded as one rounded mass.
+    const clumps = 6 + Math.floor(random() * 3);
+    const centreY = 1.95 * big;
+    for (let i = 0; i < clumps; i++) {
+      const angle = (i / clumps) * Math.PI * 2 + random() * 0.6;
+      const ring = i === 0 ? 0 : (0.45 + random() * 0.2) * big;
+      const radius = (i === 0 ? 0.85 : 0.5 + random() * 0.18) * big;
+      const y = centreY + (i === 0 ? 0.15 : (random() - 0.35) * 0.7) * big;
+      const clump = paint(at(blob(radius, 2, seed + i, 0.1), Math.cos(angle) * ring, y, Math.sin(angle) * ring), { colour: dark, top: light, y0: 1.2 * big, y1: 2.85 * big, jitter: 0.025, seed: seed + i });
+      parts.push(roundNormals(clump, 0, centreY, 0));
     }
   } else if (kind === 'pine' || kind === 'snowpine') {
     trunk(0.9, 0.15, 0x6a4a33);
     const tiers = [[0.95, 1.05, 0.95], [0.74, 0.95, 1.55], [0.52, 0.85, 2.08], [0.3, 0.6, 2.5]];
     tiers.forEach(([r, h, y], i) => {
-      const cone = at(new THREE.ConeGeometry(r, h, 7, 1), 0, y, 0, 0, random() * 2);
+      const cone = at(new THREE.ConeGeometry(r, h, 9, 1), 0, y, 0, 0, random() * 2);
       parts.push(paint(cone, kind === 'snowpine'
         ? { colour: 0x2f6a4c, top: 0xf2f8fa, y0: y - h * 0.1, y1: y + h * 0.5, jitter: 0.06, seed: seed + i }
         : { colour: 0x2b6a45, top: 0x55a05f, y0: y - h / 2, y1: y + h / 2, jitter: 0.07, seed: seed + i }));

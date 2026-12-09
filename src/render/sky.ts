@@ -64,15 +64,15 @@ export interface Lighting {
 }
 
 const KEYS: Array<{ hour: number; sky: number; sun: number; sunI: number; hemi: number; hemiI: number }> = [
-  { hour: 0, sky: 0x161d38, sun: 0x9fb4ff, sunI: 0.38, hemi: 0x45537f, hemiI: 0.4 },
-  { hour: 4.5, sky: 0x1b2444, sun: 0x9fb4ff, sunI: 0.38, hemi: 0x45537f, hemiI: 0.42 },
-  { hour: 6, sky: 0xf2b48f, sun: 0xffb27a, sunI: 1.5, hemi: 0xd9c6d6, hemiI: 1.0 },
-  { hour: 8, sky: 0xd4e8ea, sun: 0xffeccc, sunI: 2.5, hemi: 0xdff1ff, hemiI: 1.45 },
-  { hour: 12, sky: 0xcfe6e4, sun: 0xfff3dc, sunI: 2.8, hemi: 0xdff1ff, hemiI: 1.6 },
-  { hour: 16.5, sky: 0xd6e4dc, sun: 0xffe2b0, sunI: 2.5, hemi: 0xe6eef8, hemiI: 1.45 },
-  { hour: 18.5, sky: 0xeeb48c, sun: 0xffb27e, sunI: 1.7, hemi: 0xe6d2cc, hemiI: 1.08 },
-  { hour: 20, sky: 0x3a3560, sun: 0x8a9aff, sunI: 0.6, hemi: 0x5a5a90, hemiI: 0.62 },
-  { hour: 24, sky: 0x161d38, sun: 0x9fb4ff, sunI: 0.38, hemi: 0x45537f, hemiI: 0.4 },
+  { hour: 0, sky: 0x141c3a, sun: 0x9fb4ff, sunI: 0.42, hemi: 0x3f4f86, hemiI: 0.38 },
+  { hour: 4.5, sky: 0x19234a, sun: 0x9fb4ff, sunI: 0.42, hemi: 0x3f4f86, hemiI: 0.4 },
+  { hour: 6, sky: 0xf4b48a, sun: 0xffa868, sunI: 2.1, hemi: 0xc8b8e0, hemiI: 0.8 },
+  { hour: 8, sky: 0xbfe0f6, sun: 0xffe6bf, sunI: 3.1, hemi: 0xb8d6ff, hemiI: 0.82 },
+  { hour: 12, sky: 0xb6dcf6, sun: 0xfff1d8, sunI: 3.4, hemi: 0xbcd8ff, hemiI: 0.88 },
+  { hour: 16.5, sky: 0xc4def0, sun: 0xffdca4, sunI: 3.2, hemi: 0xc4d8f6, hemiI: 0.82 },
+  { hour: 18.5, sky: 0xf2ae80, sun: 0xff9f62, sunI: 2.4, hemi: 0xd8c0d8, hemiI: 0.85 },
+  { hour: 20, sky: 0x37336a, sun: 0x8a9aff, sunI: 0.7, hemi: 0x52548e, hemiI: 0.55 },
+  { hour: 24, sky: 0x141c3a, sun: 0x9fb4ff, sunI: 0.42, hemi: 0x3f4f86, hemiI: 0.38 },
 ];
 
 const a = new THREE.Color(), b = new THREE.Color();
@@ -101,7 +101,8 @@ export function lightingFor(env: Environment, out?: Lighting): Lighting {
   const azimuth = -Math.PI * 0.85 + arc * Math.PI * 0.9;
   result.sunDirection.set(Math.cos(azimuth) * (1 - elevation * 0.5), elevation + 0.25, Math.sin(azimuth) * 0.6 + 0.35).normalize();
   result.night = hour < 5 || hour > 20.5 ? 1 : hour < 6.5 ? (6.5 - hour) / 1.5 : hour > 18.8 ? Math.min(1, (hour - 18.8) / 1.7) : 0;
-  result.hemiGround.setHex(0x7a6448).lerp(a.setHex(0x2a2a40), result.night);
+  // Ground bounce picks up the grass colour, which keeps shadows lively rather than grey.
+  result.hemiGround.setHex(0x5f7d3c).lerp(a.setHex(0x26283e), result.night);
 
   // Weather dims the sun, greys the sky and pulls the fog in.
   const w = env.strength;
@@ -113,7 +114,7 @@ export function lightingFor(env: Environment, out?: Lighting): Lighting {
   result.clouds = 0.16 + { clear: 0, cloudy: 0.2, rain: 0.28, storm: 0.38, snow: 0.18, fog: 0.05, sandstorm: 0.08 }[env.weather] * w;
   result.fogScale = 1 - { clear: 0, cloudy: 0.05, rain: 0.28, storm: 0.38, snow: 0.35, fog: 0.62, sandstorm: 0.55 }[env.weather] * w;
   result.wet = (env.weather === 'rain' || env.weather === 'storm' ? 1 : 0) * w;
-  result.exposure = 1.08 + result.night * 0.12 - grey * 0.12;
+  result.exposure = 0.96 + result.night * 0.2 - grey * 0.06;
   return result;
 }
 

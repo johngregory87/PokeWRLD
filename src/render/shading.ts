@@ -215,8 +215,9 @@ export function waterMaterial(): THREE.ShaderMaterial {
     depthWrite: false,
     fog: true,
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
-      uShallow: { value: new THREE.Color(0x74d9cc) },
-      uDeep: { value: new THREE.Color(0x2b78a8) },
+      uShallow: { value: new THREE.Color(0x5fd8cf) },
+      uDeep: { value: new THREE.Color(0x1d6cb0) },
+      uSky: { value: new THREE.Color(0xb6dcf6) },
       uFoam: { value: new THREE.Color(0xf4fbff) },
       uSun: { value: new THREE.Vector3(-0.45, 0.8, 0.4).normalize() },
       uLight: { value: new THREE.Color(1, 1, 1) },
@@ -245,6 +246,7 @@ export function waterMaterial(): THREE.ShaderMaterial {
       uniform vec3 uFoam;
       uniform vec3 uSun;
       uniform vec3 uLight;
+      uniform vec3 uSky;
       varying float vDepth;
       varying vec3 vWorld;
       #include <fog_pars_fragment>
@@ -256,11 +258,19 @@ export function waterMaterial(): THREE.ShaderMaterial {
         float waves = n1 + n2;
         vec3 normal = normalize(vec3((n1 - 0.5) * 0.9, 1.0, (n2 - 0.5) * 0.9));
         vec3 colour = mix(uShallow, uDeep, smoothstep(0.05, 0.95, d));
-        float spec = pow(max(dot(reflect(-uSun, normal), vec3(0.0, 0.94, 0.33)), 0.0), 40.0);
+        vec3 view = normalize(cameraPosition - vWorld);
+        float spec = pow(max(dot(reflect(-uSun, normal), view), 0.0), 60.0);
+        // Fresnel: glancing water mirrors the sky.
+        float fresnel = 0.04 + 0.42 * pow(1.0 - max(dot(view, normal), 0.0), 4.0);
+        // Soft sunlit ripple bands in the shallows (ridged noise, two drifting layers).
+        float r1 = 1.0 - abs(texture2D(uDetail, p * 0.16 + uTime * vec2(0.018, 0.011)).r * 2.0 - 1.0);
+        float r2 = 1.0 - abs(texture2D(uDetail, p * 0.21 - uTime * vec2(0.014, -0.02)).r * 2.0 - 1.0);
+        float caustic = pow(min(r1, r2), 10.0) * (1.0 - smoothstep(0.15, 0.9, d)) * 0.3;
         float glint = texture2D(uDetail, p * 0.45 + uTime * vec2(0.05, -0.04)).r * texture2D(uDetail, p * 0.38 - uTime * vec2(0.03, 0.05)).r;
         float sparkle = smoothstep(0.53, 0.6, glint) * smoothstep(0.2, 0.6, d);
         colour *= 0.93 + 0.14 * n1;
-        colour += vec3(1.0, 0.98, 0.9) * (spec * 0.35 + sparkle * 0.6);
+        colour = mix(colour, uSky * 1.05, fresnel);
+        colour += vec3(1.0, 0.98, 0.9) * (spec * 0.8 + sparkle * 0.35 + caustic);
         float edge = 1.0 - smoothstep(0.0, 0.2 + 0.08 * sin(uTime * 1.6 + p.x * 1.3 + p.y * 0.7), d);
         float foamBreak = smoothstep(0.38, 0.62, texture2D(uDetail, p * 0.35 + uTime * 0.03).b);
         float foam = clamp(edge * (0.55 + 0.45 * foamBreak), 0.0, 1.0);
