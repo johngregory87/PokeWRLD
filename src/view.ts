@@ -129,7 +129,11 @@ export class WorldView {
   private camp: { data: Camp; model: CampModel } | null = null;
   /** True while the trainer sits in the camping chair. */
   sitting = false;
-  private fishing: { model: FishingModel; spot: { x: number; z: number }; bite: boolean; bait?: boolean } | null = null;
+  private fishing: { model: FishingModel; spot: { x: number; z: number }; bite: boolean } | null = null;
+  private readonly raftBait = new THREE.Group();
+  private raftBaitBerry!: THREE.Object3D;
+  private raftBaitLine!: THREE.BufferAttribute;
+  private raftBaitRipple!: THREE.Mesh;
 
   /** Show (or clear) the player's camp. */
   /** Show the trainer fishing with the float at `spot`, or put the rod away (null). */
@@ -152,16 +156,31 @@ export class WorldView {
     this.fishing.bite = bite;
   }
 
-  /** Bait dangling off the side of the raft on a short line (follows the raft). */
-  setBait(on: boolean): void {
-    if (!!this.fishing?.bait === on && (on || !this.fishing)) return;
-    this.setFishing(null);
-    if (!on) return;
-    const model = buildFishing('bait');
-    this.playerRig.root.add(model.rod);
-    this.scene.add(model.scene);
-    this.fishing = { model, spot: { x: this.player.position.x, z: this.player.position.z }, bite: false, bait: true };
+  private buildRaftBait(): void {
+    // A little peg on the raft's edge with a short line down to a berry on a hook.
+    const peg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.28, 6), new THREE.MeshLambertMaterial({ color: 0x5a3a22 }));
+    peg.position.set(0.66, 0.32, -0.3);
+    const berry = new THREE.Group();
+    const fruit = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 8), new THREE.MeshLambertMaterial({ color: 0xd8457a }));
+    const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.07, 6), new THREE.MeshLambertMaterial({ color: 0x5aa04a }));
+    leaf.position.y = 0.075;
+    berry.add(fruit, leaf);
+    const geometry = new THREE.BufferGeometry();
+    this.raftBaitLine = new THREE.BufferAttribute(new Float32Array(6), 3);
+    geometry.setAttribute('position', this.raftBaitLine);
+    const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: 0xf2f2ee }));
+    line.frustumCulled = false;
+    const ring = new THREE.RingGeometry(0.8, 1, 32);
+    ring.rotateX(-Math.PI / 2);
+    this.raftBaitRipple = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
+    this.raftBaitBerry = berry;
+    this.raftBait.add(peg, berry, line, this.raftBaitRipple);
+    this.raftBait.visible = false;
+    this.raft.add(this.raftBait);
   }
+
+  /** A berry tied to the edge of the raft, hanging in the water. */
+  setBait(on: boolean): void { this.raftBait.visible = on; }
 
   setCamp(camp: Camp | null): void {
     if (this.camp) {
@@ -318,6 +337,7 @@ export class WorldView {
     this.raft.add(raftMesh);
     this.raft.visible = false;
     this.player.add(this.raft);
+    this.buildRaftBait();
     this.scene.add(this.player);
   }
 
@@ -919,6 +939,20 @@ export class WorldView {
     const playerY = onWater ? WATER_LEVEL + 0.08 + bob : groundY;
     this.player.position.set(x, this.lastPlayerX === null ? playerY : THREE.MathUtils.lerp(this.player.position.y, playerY, 1 - Math.exp(-14 * dt)), z);
     if (onWater) this.raft.rotation.z = this.reducedMotion ? 0 : Math.sin(sharedUniforms.uTime.value * 1.7) * 0.04;
+    if (this.raftBait.visible) {
+      // Raft-local: the water surface sits just below the logs.
+      const t = sharedUniforms.uTime.value, still = this.reducedMotion;
+      const waterY = WATER_LEVEL - playerY;
+      const bx = 0.84 + (still ? 0 : Math.sin(t * 1.9) * 0.025), bz = -0.3 + (still ? 0 : Math.cos(t * 1.3) * 0.03);
+      this.raftBaitBerry.position.set(bx, waterY + 0.01 + (still ? 0 : Math.sin(t * 2.6) * 0.015), bz);
+      const p = this.raftBaitLine.array as Float32Array;
+      p.set([0.66, 0.46, -0.3, bx, waterY + 0.08, bz]);
+      this.raftBaitLine.needsUpdate = true;
+      const phase = still ? 0.5 : (t / 2.2) % 1;
+      this.raftBaitRipple.position.set(bx, waterY + 0.015, bz);
+      this.raftBaitRipple.scale.setScalar(0.12 + phase * 0.35);
+      (this.raftBaitRipple.material as THREE.MeshBasicMaterial).opacity = (1 - phase) * 0.4;
+    }
     sharedUniforms.uPlayer.value.set(x, playerY, z);
     const firstFrame = this.lastPlayerX === null;
     const dx = this.lastPlayerX === null ? 0 : x - this.lastPlayerX;
@@ -939,13 +973,6 @@ export class WorldView {
     } else this.playerRig.root.position.y = 0;
     // Fishing: both hands forward on the rod.
     if (this.fishing) {
-      if (this.fishing.bait) {
-        // Off to the trainer's rod side and trailing a little behind as the raft moves.
-        const h = this.playerRig.root.rotation.y, s = PEOPLE_SCALE;
-        const tx = x + Math.cos(h) * 1.55 * s - Math.sin(h) * 0.25, tz = z - Math.sin(h) * 1.55 * s - Math.cos(h) * 0.25;
-        const k = this.reducedMotion ? 1 : 1 - Math.exp(-6 * dt);
-        this.fishing.spot = { x: THREE.MathUtils.lerp(this.fishing.spot.x, tx, k), z: THREE.MathUtils.lerp(this.fishing.spot.z, tz, k) };
-      }
       this.playerRig.rightArm.rotation.x = -0.95;
       this.playerRig.leftArm.rotation.x = -0.75;
       this.playerRig.leftArm.rotation.z = 0.45;
