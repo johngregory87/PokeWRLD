@@ -520,6 +520,14 @@ export class Game {
     return 'encounter';
   }
 
+  /** Reel in a hooked fish: start a battle with a water Pokémon. */
+  hookFish(): boolean {
+    if (!this.data.rod || this.battle) return false;
+    const chosen = species(FISHING_SPECIES_IDS[Math.floor(Math.random() * FISHING_SPECIES_IDS.length)]);
+    this.startWildBattle(chosen);
+    return true;
+  }
+
   attack(moveId: number): string {
     if (!this.battle) return '';
     const attacker = this.lead;

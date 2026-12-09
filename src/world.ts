@@ -271,6 +271,37 @@ export class World {
     return [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => this.tile(tx + dx, tz + dz).kind === 'water');
   }
 
+  /**
+   * Where a cast from (x, z) lands: the nearest water within a couple of steps,
+   * favouring water in front of you. Null when you're not on land near water.
+   */
+  fishingSpot(x: number, z: number, heading: number, reach = 2.6): { x: number; z: number } | null {
+    const tx = Math.floor(x), tz = Math.floor(z);
+    const here = this.tile(tx, tz).kind;
+    if (here === 'water' || here === 'bridge') return null;
+    const fx = Math.sin(heading), fz = Math.cos(heading);
+    const r = Math.ceil(reach);
+    let best: { x: number; z: number } | null = null, bestScore = Infinity;
+    for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+      if (this.tile(tx + dx, tz + dz).kind !== 'water') continue;
+      const cx = tx + dx + 0.5, cz = tz + dz + 0.5;
+      const vx = cx - x, vz = cz - z, d = Math.hypot(vx, vz);
+      if (d > reach + 0.5) continue;
+      const score = d - 1.2 * (vx * fx + vz * fz) / Math.max(d, 1e-3);
+      if (score < bestScore) { bestScore = score; best = { x: cx, z: cz }; }
+    }
+    if (!best) return null;
+    // Cast out past the edge: carry the float on while it's still over water, up to ~3.5 steps.
+    const vx = best.x - x, vz = best.z - z, d = Math.hypot(vx, vz) || 1;
+    let out = best;
+    for (let step = d + 0.4; step <= 3.6; step += 0.4) {
+      const ox = x + (vx / d) * step, oz = z + (vz / d) * step;
+      if (this.tile(Math.floor(ox), Math.floor(oz)).kind !== 'water') break;
+      out = { x: ox, z: oz };
+    }
+    return out;
+  }
+
   private oceanIslandAt(x: number, z: number): boolean {
     const grid = 32;
     const gx = Math.floor(x / grid), gz = Math.floor(z / grid);

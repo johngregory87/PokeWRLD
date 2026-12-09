@@ -6,6 +6,7 @@ import { InteriorScene, type InteriorInteraction } from './interior';
 import { buildTerrain, heightIn, GROUND_COLOURS, TALL_GRASS_COLOURS, WATER_LEVEL, type ChunkTerrain } from './render/terrain';
 import { BUILDING_SCALE } from './render/buildings';
 import { buildCamp, type CampModel } from './render/camp';
+import { buildFishing, type FishingModel } from './render/fishing';
 import type { Camp } from './camp';
 /** People outdoors are drawn a little smaller than the houses' doors. */
 const PEOPLE_SCALE = 0.74;
@@ -128,8 +129,29 @@ export class WorldView {
   private camp: { data: Camp; model: CampModel } | null = null;
   /** True while the trainer sits in the camping chair. */
   sitting = false;
+  private fishing: { model: FishingModel; spot: { x: number; z: number }; bite: boolean } | null = null;
 
   /** Show (or clear) the player's camp. */
+  /** Show the trainer fishing with the float at `spot`, or put the rod away (null). */
+  setFishing(spot: { x: number; z: number } | null, bite = false): void {
+    if (!spot) {
+      if (!this.fishing) return;
+      this.playerRig.root.remove(this.fishing.model.rod);
+      this.scene.remove(this.fishing.model.scene);
+      this.fishing.model.dispose();
+      this.fishing = null;
+      return;
+    }
+    if (!this.fishing) {
+      const model = buildFishing();
+      this.playerRig.root.add(model.rod);
+      this.scene.add(model.scene);
+      this.fishing = { model, spot, bite };
+    }
+    this.fishing.spot = spot;
+    this.fishing.bite = bite;
+  }
+
   setCamp(camp: Camp | null): void {
     if (this.camp) {
       this.scene.remove(this.camp.model.group);
@@ -904,6 +926,13 @@ export class WorldView {
       this.playerRig.body.position.y = 0;
       this.playerRig.root.position.y = 0.14;
     } else this.playerRig.root.position.y = 0;
+    // Fishing: both hands forward on the rod.
+    if (this.fishing) {
+      this.playerRig.rightArm.rotation.x = -0.95;
+      this.playerRig.leftArm.rotation.x = -0.75;
+      this.playerRig.leftArm.rotation.z = 0.45;
+      this.fishing.model.update(sharedUniforms.uTime.value, dt, this.fishing.spot, this.fishing.bite, this.reducedMotion);
+    } else this.playerRig.leftArm.rotation.z = -0.12;
     if (this.camp) {
       this.camp.model.group.position.y = this.groundHeight(this.camp.data.x, this.camp.data.z) - 0.02;
       this.camp.model.update(sharedUniforms.uTime.value, this.lighting.night, this.reducedMotion);

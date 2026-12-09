@@ -56,7 +56,7 @@ const LAST_SLOT_KEY = 'pokewrld.lastSlot';
 const slotKey = (slot: number): string => `pokewrld.slot.${slot}`;
 let currentSlot = 1;
 let pendingSlotAction: string | null = null;
-interface UiSettings { largeText: boolean; highContrast: boolean; reducedMotion: boolean; zoom: number; music: boolean; effects: boolean; volume: number; quality: GraphicsQuality; controls: 'joystick' | 'buttons' }
+interface UiSettings { largeText: boolean; highContrast: boolean; reducedMotion: boolean; zoom: number; music: boolean; effects: boolean; volume: number; quality: GraphicsQuality; controls: 'joystick' | 'buttons'; simpleFishing: boolean }
 const SETTINGS_KEY = 'pokewrld.settings.v1';
 let panel: Panel = null;
 let starterOffer: StarterOffer | null = null;
@@ -76,7 +76,7 @@ let lastTime = performance.now();
 function randomSeed(): string { return Math.random().toString(36).slice(2, 10).toUpperCase(); }
 
 function loadSettings(): UiSettings {
-  const defaults = { largeText: false, highContrast: false, reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches, zoom: 19, music: true, effects: true, volume: 0.55, quality: 'high' as GraphicsQuality, controls: 'buttons' as 'joystick' | 'buttons' };
+  const defaults = { largeText: false, highContrast: false, reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches, zoom: 19, music: true, effects: true, volume: 0.55, quality: 'high' as GraphicsQuality, controls: 'buttons' as 'joystick' | 'buttons', simpleFishing: false };
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return defaults;
@@ -91,6 +91,7 @@ function loadSettings(): UiSettings {
       volume: Number.isFinite(value.volume) ? Math.max(0, Math.min(1, value.volume!)) : defaults.volume,
       quality: value.quality === 'high' || value.quality === 'low' ? value.quality : defaults.quality,
       controls: value.controls === 'joystick' || value.controls === 'buttons' ? value.controls : defaults.controls,
+      simpleFishing: typeof value.simpleFishing === 'boolean' ? value.simpleFishing : defaults.simpleFishing,
     };
   } catch { return defaults; }
 }
@@ -1098,7 +1099,7 @@ function renderPanel(): void {
         ${shopCard('potion', 'Potion', 300, 'Restores 20 HP in battle', 'buy-potion', game.data.potions)}
         ${shopCard('stone', 'Evolution Item', 500, 'Evolves item-triggered Pokémon', 'buy-stone', game.data.stones)}
         ${shopCard('cable', 'Link Cable', 500, 'Evolves trade-triggered Pokémon', 'buy-cable', game.data.linkCables)}
-        ${shopCard('rod', 'Fishing Rod', ROD_PRICE, 'Fish from the shore (F)', 'buy-rod', undefined, game.data.rod)}
+        ${shopCard('rod', 'Fishing Rod', ROD_PRICE, 'Fish from the shore (F) — tap the ripples when a fish bites', 'buy-rod', undefined, game.data.rod)}
         ${shopCard('tracker', 'Pokémon Tracker', TRACKER_PRICE, 'Locate any species from the Pokédex', 'buy-tracker', undefined, game.data.tracker)}
         ${shopCard('raft', 'Raft', RAFT_PRICE, 'Sail rivers, lakes and oceans', 'buy-raft', undefined, game.data.surf)}
         ${shopCard('camp', 'Camping Kit', CAMP_KIT_PRICE, 'Tent, chair, table and campfire', 'buy-camp', undefined, game.data.campKit)}
@@ -1115,7 +1116,7 @@ function renderPanel(): void {
       ['cable', 'Link Cable', game.data.linkCables, 'Evolves trade-triggered Pokémon'],
     ];
     const keyItems: Array<[ItemKind, string, boolean, string]> = [
-      ['rod', 'Fishing Rod', game.data.rod, 'Fish from the shore with F'],
+      ['rod', 'Fishing Rod', game.data.rod, 'Fish near water with F, then tap the ripples on a bite'],
       ['tracker', 'Pokémon Tracker', game.data.tracker, 'Track species from the Pokédex'],
       ['raft', 'Raft', game.data.surf, 'Sail across rivers, lakes and seas'],
       ['camp', 'Camping Kit', !!game.data.campKit, game.data.camp ? 'Your tent is pitched — use the backpack by the door to pack up' : 'Pitch a tent out in the wild'],
@@ -1133,6 +1134,7 @@ function renderPanel(): void {
       body: `<div class="setting-list">
         <div class="setting"><span>Graphics<small>High adds shadows, depth of field and denser grass</small></span><div class="segmented"><button data-action="quality" data-value="high" aria-pressed="${settings.quality === 'high'}">High</button><button data-action="quality" data-value="low" aria-pressed="${settings.quality === 'low'}">Low</button></div></div>
         <div class="setting"><span>Touch controls<small>Joystick, or Walk on the left (slide up to run) with turn buttons on the right</small></span><div class="segmented"><button data-action="controls" data-value="joystick" aria-pressed="${settings.controls !== 'buttons'}">Joystick</button><button data-action="controls" data-value="buttons" aria-pressed="${settings.controls === 'buttons'}">Buttons</button></div></div>
+        <div class="setting"><span>Fishing<small>Normal: bites come in 2–8 s and you tap the ripples within 2 s. Simple: a bite in 2 s that reels itself in</small></span><div class="segmented"><button data-action="fishing-mode" data-value="normal" aria-pressed="${!settings.simpleFishing}">Normal</button><button data-action="fishing-mode" data-value="simple" aria-pressed="${settings.simpleFishing}">Simple</button></div></div>
         <div class="setting"><span>Camera zoom<small>How much of the world you can see</small></span><div class="stepper"><button class="icon-button" data-action="zoom-in" aria-label="Zoom in">+</button><strong>${settings.zoom}</strong><button class="icon-button" data-action="zoom-out" aria-label="Zoom out">−</button></div></div>
         ${toggle('reduced-motion', 'Reduced motion', 'Steady camera and fewer animations', settings.reducedMotion)}
         ${toggle('large-text', 'Large text', 'Bigger interface text', settings.largeText)}
@@ -1289,6 +1291,7 @@ function nearbyBuilding(): Building | null {
 
 function interact(): void {
   if (game.battle || panel) return;
+  if (fishing) { if (fishing.bite !== null) hookFish(); return; }
   if (game.data.inside) {
     const inside = game.data.inside;
     const building = currentBuilding();
@@ -1375,17 +1378,76 @@ function throwBait(): void {
   }, settings.reducedMotion ? 400 : 1200 + Math.random() * 900);
 }
 
+// ───────── Fishing ─────────
+const FISH_BITE_WINDOW = 2;
+const fishAlert = document.querySelector<HTMLButtonElement>('#fish-alert')!;
+/** Line in the water: waiting for a bite, or a fish on the hook (tap within 2 s). */
+let fishing: { spot: { x: number; z: number }; x: number; z: number; wait: number; bite: number | null } | null = null;
+
+function castSpot() { return world.fishingSpot(game.data.x, game.data.z, game.data.heading); }
+
 function fish(): void {
   if (game.battle || panel) return;
   if (onRaft()) { throwBait(); return; }
+  if (fishing) { fishing.bite !== null ? hookFish() : reelIn('You reel your line back in.'); return; }
   if (game.data.inside) { showMessage('Go outside to fish.'); return; }
   if (!game.data.rod) { showMessage('Buy a fishing rod from a Poké Mart first.'); return; }
-  if (!world.isWaterEdge(game.data.x, game.data.z)) { showMessage('Stand on land beside water to fish.'); return; }
+  const spot = castSpot();
+  if (!spot) { showMessage('Get a little closer to the water to fish.'); return; }
+  if (view.sitting) standUp();
   audio.play('fish');
-  const result = game.castRod();
-  if (result === 'encounter') { renderBattle(); save(); }
-  else showMessage('Nothing bit the line. Try again.');
+  game.data.heading = Math.atan2(spot.x - game.data.x, spot.z - game.data.z);
+  view.setFacing(game.data.heading);
+  const wait = settings.simpleFishing ? 2 : 2 + Math.random() * 6;
+  fishing = { spot, x: game.data.x, z: game.data.z, wait, bite: null };
+  view.setFishing(spot);
+  showMessage(settings.simpleFishing ? 'You cast your line…' : `You cast your line… ${touchMode ? 'tap' : 'click'} the ripples when a fish bites!`);
 }
+
+function reelIn(message?: string): void {
+  if (!fishing) return;
+  fishing = null;
+  view.setFishing(null);
+  fishAlert.hidden = true;
+  if (message) showMessage(message);
+}
+
+function hookFish(): void {
+  if (!fishing || fishing.bite === null) return;
+  reelIn();
+  if (game.hookFish()) { renderBattle(); save(); }
+}
+
+function updateFishing(dt: number): void {
+  if (!fishing) { fishAlert.hidden = true; return; }
+  // Walking off, opening a menu or a battle starting puts the rod away.
+  if (game.battle || game.data.inside || Math.hypot(game.data.x - fishing.x, game.data.z - fishing.z) > 0.15) { reelIn(game.battle || game.data.inside ? undefined : 'You reel your line back in.'); return; }
+  if (panel) { reelIn(); return; }
+  if (fishing.bite === null) {
+    fishing.wait -= dt;
+    if (fishing.wait <= 0) {
+      fishing.bite = 0;
+      view.setFishing(fishing.spot, true);
+      audio.play('fish');
+      if (!settings.simpleFishing) showMessage(touchMode ? 'Something\'s biting! Tap the ripples!' : 'Something\'s biting! Click the ripples or press F!');
+    }
+  } else {
+    fishing.bite += dt;
+    // Simple mode reels itself in after a short moment so you can see the bite.
+    if (settings.simpleFishing && fishing.bite > 0.6) { hookFish(); return; }
+    if (fishing.bite > FISH_BITE_WINDOW) { reelIn('It got away…'); return; }
+  }
+  const showAlert = fishing.bite !== null;
+  fishAlert.hidden = !showAlert;
+  if (showAlert) {
+    const p = view.project(fishing.spot.x, -0.2, fishing.spot.z);
+    fishAlert.style.left = `${p.x}px`;
+    fishAlert.style.top = `${p.y}px`;
+  }
+}
+
+fishAlert.addEventListener('pointerdown', (event) => { event.preventDefault(); event.stopPropagation(); hookFish(); });
+fishAlert.addEventListener('click', (event) => { event.stopPropagation(); hookFish(); });
 
 // ───────── Camping ─────────
 let campHealTimer = 0;
@@ -1638,6 +1700,7 @@ dialogElement.addEventListener('click', (event) => {
   if (action === 'quality' && (target.dataset.value === 'high' || target.dataset.value === 'low')) { settings.quality = target.dataset.value; applySettings(); }
   if (action === 'large-text') { settings.largeText = !settings.largeText; applySettings(); }
   if (action === 'high-contrast') { settings.highContrast = !settings.highContrast; applySettings(); }
+  if (action === 'fishing-mode') { settings.simpleFishing = target.dataset.value === 'simple'; applySettings(); renderPanel(); return; }
   if (action === 'reduced-motion') { settings.reducedMotion = !settings.reducedMotion; applySettings(); }
   if (action === 'toggle-music') { settings.music = !settings.music; applySettings(); void audio.unlock(); }
   if (action === 'toggle-effects') { settings.effects = !settings.effects; applySettings(); void audio.unlock(); audio.play('menu'); }
@@ -2165,6 +2228,7 @@ function frame(now: number): void {
   audio.setScene(musicScene);
   updateEnvironment(dt, tile.biome);
   updateCamp();
+  updateFishing(dt);
   audio.update();
   // Wild Pokémon only jump out of tall grass; on the water you throw bait instead.
   if (!game.data.inside && !game.battle && !panel && tile.kind === 'grass') {
@@ -2204,7 +2268,7 @@ function frame(now: number): void {
     hintLabel = view.sitting ? 'Get up' : chair ? 'Sit in the camping chair' : pack ? 'Pack up camp' : trader ? 'Talk to the trader' : bush ? (bush.ripe ? 'Pick berries' : 'Check the bush') : '';
     const sailing = tile.kind === 'water';
     if (baitButton.hidden === sailing) baitButton.hidden = !sailing;
-    const byWater = !sailing && world.isWaterEdge(game.data.x, game.data.z);
+    const byWater = !sailing && !game.data.inside && (fishing !== null || castSpot() !== null);
     if (fishButton.hidden === byWater) fishButton.hidden = !byWater;
     fishButton.classList.toggle('ready', byWater && game.data.rod);
     fishButton.classList.toggle('unavailable', byWater && !game.data.rod);
@@ -2295,6 +2359,17 @@ if (import.meta.env.DEV) {
       }
       return 'none';
     },
+    goToShore(this: { teleport(x: number, z: number, heading?: number): void }) {
+      game.data.rod = true;
+      for (let r = 3; r < 300; r++) for (let a = 0; a < 64; a++) {
+        const x = Math.round(Math.cos(a / 10) * r), z = Math.round(Math.sin(a / 10) * r);
+        const t = world.tile(x, z).kind;
+        if (t !== 'water' && t !== 'bridge' && world.tile(x + 2, z).kind === 'water' && world.tile(x + 3, z).kind === 'water' && world.tile(x + 1, z).kind !== 'water') { this.teleport(x + 0.5, z + 0.5, Math.PI / 2); return `${x},${z}`; }
+      }
+      return 'none';
+    },
+    fishState: () => fishing && { wait: fishing.wait, bite: fishing.bite },
+    fishBite: () => { if (fishing) fishing.wait = 0; return !!fishing; },
     openBuilding(kind: string, panelName: Panel) {
       for (let r = 0; r < 40; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
         const b = world.buildingAt(Math.floor(game.data.x) + dx, Math.floor(game.data.z) + dz);
