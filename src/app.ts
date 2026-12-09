@@ -21,6 +21,7 @@ const trackingElement = document.querySelector<HTMLDivElement>('#tracking')!;
 const compassDialElement = document.querySelector<SVGSVGElement>('#compass-dial')!;
 const messageElement = document.querySelector<HTMLDivElement>('#message')!;
 const interactionHintElement = document.querySelector<HTMLButtonElement>('#interaction-hint')!;
+const partyStripElement = document.querySelector<HTMLDivElement>('#party-strip')!;
 /** Phones and tablets get "Tap to…" prompts; keyboards get "Press E to…". */
 const touchQuery = window.matchMedia('(pointer: coarse)');
 let touchMode = touchQuery.matches;
@@ -31,7 +32,7 @@ window.addEventListener('pointerdown', (event) => {
 }, { capture: true });
 window.addEventListener('keydown', () => { if (touchMode && !touchQuery.matches) { touchMode = false; interactionHintElement.dataset.label = ''; } }, { capture: true });
 let runLocked = false;
-const running = () => runLocked || keys.has('shift') || keys.has('runhold');
+const running = () => runLocked || keys.has('shift') || keys.has('runhold') || keys.has('runslide');
 const overlayElement = document.querySelector<HTMLDivElement>('#overlay')!;
 const dialogElement = document.querySelector<HTMLDivElement>('#dialog')!;
 const keys = new Set<string>();
@@ -54,7 +55,7 @@ const LAST_SLOT_KEY = 'pokewrld.lastSlot';
 const slotKey = (slot: number): string => `pokewrld.slot.${slot}`;
 let currentSlot = 1;
 let pendingSlotAction: string | null = null;
-interface UiSettings { largeText: boolean; highContrast: boolean; reducedMotion: boolean; zoom: number; music: boolean; effects: boolean; volume: number; quality: GraphicsQuality }
+interface UiSettings { largeText: boolean; highContrast: boolean; reducedMotion: boolean; zoom: number; music: boolean; effects: boolean; volume: number; quality: GraphicsQuality; controls: 'joystick' | 'buttons' }
 const SETTINGS_KEY = 'pokewrld.settings.v1';
 let panel: Panel = null;
 let starterOffer: StarterOffer | null = null;
@@ -74,7 +75,7 @@ let lastTime = performance.now();
 function randomSeed(): string { return Math.random().toString(36).slice(2, 10).toUpperCase(); }
 
 function loadSettings(): UiSettings {
-  const defaults = { largeText: false, highContrast: false, reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches, zoom: 23, music: true, effects: true, volume: 0.55, quality: (window.matchMedia('(pointer: coarse)').matches ? 'low' : 'high') as GraphicsQuality };
+  const defaults = { largeText: false, highContrast: false, reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches, zoom: 23, music: true, effects: true, volume: 0.55, quality: (window.matchMedia('(pointer: coarse)').matches ? 'low' : 'high') as GraphicsQuality, controls: 'joystick' as 'joystick' | 'buttons' };
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return defaults;
@@ -88,6 +89,7 @@ function loadSettings(): UiSettings {
       effects: typeof value.effects === 'boolean' ? value.effects : defaults.effects,
       volume: Number.isFinite(value.volume) ? Math.max(0, Math.min(1, value.volume!)) : defaults.volume,
       quality: value.quality === 'high' || value.quality === 'low' ? value.quality : defaults.quality,
+      controls: value.controls === 'buttons' ? 'buttons' : 'joystick',
     };
   } catch { return defaults; }
 }
@@ -196,6 +198,7 @@ function applySettings(): void {
   document.body.classList.toggle('large-text', settings.largeText);
   document.body.classList.toggle('high-contrast', settings.highContrast);
   document.body.classList.toggle('reduced-motion', settings.reducedMotion);
+  document.body.classList.toggle('button-controls', settings.controls === 'buttons');
   view.setQuality(settings.quality);
   view.setReducedMotion(settings.reducedMotion);
   view.setZoom(settings.zoom);
@@ -1032,6 +1035,7 @@ function renderPanel(): void {
     dialogElement.innerHTML = sheet({ theme: 'settings', icon: 'settings', title: 'Settings', subtitle: 'Display, sound and controls',
       body: `<div class="setting-list">
         <div class="setting"><span>Graphics<small>High adds shadows, depth of field and denser grass</small></span><div class="segmented"><button data-action="quality" data-value="high" aria-pressed="${settings.quality === 'high'}">High</button><button data-action="quality" data-value="low" aria-pressed="${settings.quality === 'low'}">Low</button></div></div>
+        <div class="setting"><span>Touch controls<small>Joystick, or Walk on the left (slide up to run) with turn buttons on the right</small></span><div class="segmented"><button data-action="controls" data-value="joystick" aria-pressed="${settings.controls !== 'buttons'}">Joystick</button><button data-action="controls" data-value="buttons" aria-pressed="${settings.controls === 'buttons'}">Buttons</button></div></div>
         <div class="setting"><span>Camera zoom<small>How much of the world you can see</small></span><div class="stepper"><button class="icon-button" data-action="zoom-in" aria-label="Zoom in">+</button><strong>${settings.zoom}</strong><button class="icon-button" data-action="zoom-out" aria-label="Zoom out">−</button></div></div>
         ${toggle('reduced-motion', 'Reduced motion', 'Steady camera and fewer animations', settings.reducedMotion)}
         ${toggle('large-text', 'Large text', 'Bigger interface text', settings.largeText)}
@@ -1415,6 +1419,7 @@ dialogElement.addEventListener('click', (event) => {
     if (action === 'slot-new') { beginNewGame(slot); return; }
     if (slot !== currentSlot) { try { localStorage.removeItem(slotKey(slot)); } catch { /* storage unavailable */ } showMessage(`Slot ${slot} deleted.`); }
   } else if (action !== 'slot-new' && action !== 'slot-delete') pendingSlotAction = null;
+  if (action === 'controls') { settings.controls = target.dataset.value === 'buttons' ? 'buttons' : 'joystick'; joystickTurn = 0; joystickForward = 0; applySettings(); }
   if (action === 'quality' && (target.dataset.value === 'high' || target.dataset.value === 'low')) { settings.quality = target.dataset.value; applySettings(); }
   if (action === 'large-text') { settings.largeText = !settings.largeText; applySettings(); }
   if (action === 'high-contrast') { settings.highContrast = !settings.highContrast; applySettings(); }
@@ -1501,7 +1506,30 @@ document.querySelector<HTMLButtonElement>('#bait-button')!.addEventListener('cli
 for (const [selector, name] of [['#bag-button', 'bag'], ['#dex-button', 'dex'], ['#fish-button', 'fish'], ['#bait-button', 'bait'], ['#settings-button', 'settings']] as const) {
   document.querySelector(`${selector} .hud-button-icon`)!.innerHTML = icon(name);
 }
-document.querySelector<HTMLDivElement>('#party-strip')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { audio.play('menu'); panel = 'party'; renderPanel(); } });
+// Party button: tap to fold the party list out (and back in); tap a Pokémon to open the Party screen.
+const partyButton = document.querySelector<HTMLButtonElement>('#party-button')!;
+const setPartyOpen = (open: boolean) => {
+  partyStripElement.hidden = !open;
+  partyButton.setAttribute('aria-expanded', String(open));
+  partyButton.classList.toggle('open', open);
+};
+partyButton.addEventListener('click', (event) => {
+  event.stopPropagation();
+  if (game.battle || starterOffer) return;
+  audio.play('menu');
+  setPartyOpen(partyStripElement.hidden);
+});
+document.querySelector<HTMLDivElement>('#party-strip')!.addEventListener('click', (event) => {
+  event.stopPropagation();
+  if (game.battle || starterOffer) return;
+  audio.play('menu');
+  setPartyOpen(false);
+  panel = 'party';
+  renderPanel();
+});
+window.addEventListener('pointerdown', (event) => {
+  if (!partyStripElement.hidden && !(event.target as HTMLElement).closest('#party-wrap')) setPartyOpen(false);
+});
 function exportSave(): void {
   save();
   const blob = new Blob([JSON.stringify(game.data, null, 2)], { type: 'application/json' });
@@ -1556,6 +1584,58 @@ const joystickElement = document.querySelector<HTMLDivElement>('#joystick')!;
 const joystickThumbElement = document.querySelector<HTMLDivElement>('#joystick-thumb')!;
 let joystickTurn = 0;
 let joystickForward = 0;
+// Button control scheme: Walk on the left (slide up to run), turn buttons on the right.
+let buttonForward = 0;
+const turnHeld = new Map<number, number>();
+{
+  const walk = document.querySelector<HTMLDivElement>('#walk-button')!;
+  const label = walk.querySelector<HTMLSpanElement>('.walk-label')!;
+  let pointer: number | null = null, startY = 0;
+  walk.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    if (pointer !== null) return;
+    walk.setPointerCapture(event.pointerId);
+    pointer = event.pointerId; startY = event.clientY;
+    buttonForward = 1;
+    walk.classList.add('active');
+  });
+  walk.addEventListener('pointermove', (event) => {
+    if (event.pointerId !== pointer) return;
+    const up = Math.max(0, Math.min(56, startY - event.clientY));
+    label.style.transform = `translateY(${-up}px)`;
+    const run = up > 34;
+    if (run !== walk.classList.contains('running')) { walk.classList.toggle('running', run); label.textContent = run ? 'Run' : 'Walk'; if (run) navigator.vibrate?.(10); }
+    if (run) keys.add('runslide'); else keys.delete('runslide');
+  });
+  const end = (event: PointerEvent) => {
+    if (event.pointerId !== pointer) return;
+    pointer = null; buttonForward = 0;
+    keys.delete('runslide');
+    walk.classList.remove('active', 'running');
+    label.textContent = 'Walk';
+    label.style.transform = '';
+  };
+  walk.addEventListener('pointerup', end);
+  walk.addEventListener('pointercancel', end);
+  walk.addEventListener('lostpointercapture', end);
+  for (const button of Array.from(document.querySelectorAll<HTMLDivElement>('.turn-button'))) {
+    const direction = Number(button.dataset.turn);
+    button.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      button.setPointerCapture(event.pointerId);
+      turnHeld.set(event.pointerId, direction);
+      button.classList.add('active');
+    });
+    const release = (event: PointerEvent) => {
+      if (!turnHeld.delete(event.pointerId)) return;
+      if (![...turnHeld.values()].includes(direction)) button.classList.remove('active');
+    };
+    button.addEventListener('pointerup', release);
+    button.addEventListener('pointercancel', release);
+    button.addEventListener('lostpointercapture', release);
+  }
+}
+const buttonTurn = () => { let turn = 0; for (const value of turnHeld.values()) turn += value; return Math.max(-1, Math.min(1, turn)); };
 let joystickPointer: number | null = null;
 const joystickDeadZone = 0.12;
 
@@ -1656,7 +1736,7 @@ const BIOME_ACCENTS: Record<Biome, string> = {
 };
 const placeIconElement = document.querySelector<HTMLDivElement>('#place-icon')!;
 const placeSubElement = document.querySelector<HTMLDivElement>('#place-sub')!;
-const partyStripElement = document.querySelector<HTMLDivElement>('#party-strip')!;
+
 const walletElement = document.querySelector<HTMLDivElement>('#wallet')!;
 const controlsHintElement = document.querySelector<HTMLDivElement>('#controls-hint')!;
 const fishButton = document.querySelector<HTMLButtonElement>('#fish-button')!;
@@ -1722,6 +1802,11 @@ function updatePartyStrip(): void {
   const missing = game.data.party.filter((mon) => !hasSpriteCode(mon.speciesId, mon.shiny));
   if (missing.length) void Promise.all([loadSpriteCode(missing.filter((m) => !m.shiny).map((m) => m.speciesId)), loadSpriteCode(missing.filter((m) => m.shiny).map((m) => m.speciesId), true)]).then(() => { stripKey = ''; });
   const lead = game.lead;
+  const leadElement = document.querySelector<HTMLSpanElement>('#party-button .party-lead')!;
+  leadElement.innerHTML = lead ? portrait(lead.speciesId, 'mini', lead.shiny) : icon('ball');
+  document.querySelector<HTMLSpanElement>('#party-button .party-count')!.textContent = String(game.data.party.length);
+  const hurt = game.data.party.some((mon) => mon.hp < maxHp(mon) * 0.35);
+  document.querySelector('#party-button')!.classList.toggle('hurt', hurt);
   partyStripElement.innerHTML = game.data.party.map((mon) => `<div class="party-row${mon === lead ? ' lead' : ''}${mon.hp <= 0 ? ' fainted' : ''}" title="${monName(mon)} · Lv ${mon.level} · ${mon.hp}/${maxHp(mon)} HP">${mon.shiny ? icon('sparkle', 'shiny-dot') : ''}${portrait(mon.speciesId, 'mini', mon.shiny)}<div class="party-row-info"><span class="party-row-name">${displayName(species(mon.speciesId).name)}</span><small>Lv ${mon.level}</small>${health(mon)}</div></div>`).join('');
   const balls = game.data.balls + game.data.greatBalls + game.data.ultraBalls;
   walletElement.innerHTML = `<span class="wallet-chip dex">${icon('dex')}${game.data.caught.length}</span><span class="wallet-chip">${icon('ball')}${balls}</span><span class="wallet-chip">${icon('coin')}${game.data.money.toLocaleString()}</span>`;
@@ -1730,8 +1815,8 @@ function updatePartyStrip(): void {
 function frame(now: number): void {
   const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
-  const turnInput = Math.max(-1, Math.min(1, joystickTurn + Number(keys.has('d') || keys.has('arrowright')) - Number(keys.has('a') || keys.has('arrowleft'))));
-  const forwardInput = Math.max(-1, Math.min(1, joystickForward + Number(keys.has('w') || keys.has('arrowup')) - Number(keys.has('s') || keys.has('arrowdown'))));
+  const turnInput = Math.max(-1, Math.min(1, joystickTurn + buttonTurn() + Number(keys.has('d') || keys.has('arrowright')) - Number(keys.has('a') || keys.has('arrowleft'))));
+  const forwardInput = Math.max(-1, Math.min(1, joystickForward + buttonForward + Number(keys.has('w') || keys.has('arrowup')) - Number(keys.has('s') || keys.has('arrowdown'))));
   const motion = !game.battle && !panel ? steer(game.data.heading, turnInput, forwardInput, dt) : { heading: game.data.heading, x: 0, z: 0 };
   game.data.heading = motion.heading;
   const mx = motion.x, mz = motion.z;

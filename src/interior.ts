@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CharacterFactory, type CharacterRig } from './characters';
 import type { Building } from './world';
+import { stylize } from './render/shading';
 
 export type InteriorInteraction = 'shop' | 'nurse' | 'pc' | 'house' | 'inn' | 'slots' | 'blackjack' | 'travel' | 'trade' | null;
 
@@ -105,7 +106,8 @@ export class InteriorScene {
     const merged = mergeGeometries(this.solid)!;
     this.solid.forEach((g) => g.dispose());
     merged.computeVertexNormals();
-    const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+    // Walls and furniture between the camera and the trainer dither away, since the camera now turns with you.
+    const material = stylize(new THREE.MeshLambertMaterial({ vertexColors: true }), { cutout: true });
     const mesh = new THREE.Mesh(merged, material);
     mesh.receiveShadow = true;
     mesh.castShadow = true;

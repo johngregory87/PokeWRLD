@@ -417,7 +417,7 @@ export class WorldView {
   private updateCutout(): void {
     const p = this.cutScratch.set(this.player.position.x, this.player.position.y + 0.9, this.player.position.z).project(this.camera);
     this.renderer.getDrawingBufferSize(this.bufferSize);
-    const radius = this.bufferSize.y * (this.interior ? 0.0 : 0.085) * (23 / Math.max(16, this.viewHeight));
+    const radius = this.bufferSize.y * (this.interior ? 0.16 : 0.085) * (23 / Math.max(16, this.viewHeight));
     sharedUniforms.uCut.value.set((p.x * 0.5 + 0.5) * this.bufferSize.x, (p.y * 0.5 + 0.5) * this.bufferSize.y, radius, p.z * 0.5 + 0.5 - 0.0004);
   }
 
@@ -444,11 +444,15 @@ export class WorldView {
     for (const rig of this.interior.extras) this.characters.pose(rig, 0, 0);
     this.lastPlayerX = x;
     this.lastPlayerZ = z;
-    const focusX = x * 0.35;
-    const focusZ = z * 0.2 - 0.3;
-    const d = this.distance() * 0.84;
-    this.camera.position.set(focusX, Math.sin(1.0) * d, focusZ + Math.cos(1.0) * d);
-    this.camera.lookAt(focusX, 0.4, focusZ);
+    // Follow behind the trainer, turning with them, but steeper than outdoors so walls hide less.
+    const turn = Math.atan2(Math.sin(this.desiredCameraYaw - this.cameraYaw), Math.cos(this.desiredCameraYaw - this.cameraYaw));
+    this.cameraYaw += turn * (this.reducedMotion ? 1 : 1 - Math.exp(-5 * dt));
+    const pitch = 1.02, d = this.distance() * 0.7;
+    const lookAhead = 0.9;
+    this.cameraTarget.set(x + Math.sin(this.cameraYaw) * lookAhead, 0.5, z + Math.cos(this.cameraYaw) * lookAhead);
+    const horizontal = Math.cos(pitch) * d;
+    this.camera.position.set(this.cameraTarget.x - Math.sin(this.cameraYaw) * horizontal, this.cameraTarget.y + Math.sin(pitch) * d, this.cameraTarget.z - Math.cos(this.cameraYaw) * horizontal);
+    this.camera.lookAt(this.cameraTarget);
     this.sun.position.set(-6, 12, 8);
     this.sun.target.position.set(0, 0, 0);
     this.sun.shadow.camera.left = -8; this.sun.shadow.camera.right = 8;
