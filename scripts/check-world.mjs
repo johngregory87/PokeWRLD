@@ -24,7 +24,7 @@ const shinyArtPages = new Map();
 const world = new World('validation-seed');
 const twin = new World('validation-seed');
 const characters = new CharacterFactory();
-for (const [kind, targets] of [['shop', ['shop']], ['centre', ['nurse', 'pc']], ['house', ['house']], ['inn', ['inn', 'pc']], ['casino', ['slots', 'blackjack']], ['travel', ['travel']], ['trade', ['trade']], ['tent', ['campbed', 'healtable']]]) {
+for (const [kind, targets] of [['shop', ['shop']], ['centre', ['nurse', 'pc']], ['house', ['house']], ['inn', ['inn', 'pc']], ['casino', ['slots', 'blackjack']], ['travel', ['travel']], ['trade', ['trade']], ['tent', ['campbed', 'healtable']], ['church', ['church']]]) {
   const room = new InteriorScene({ x: 0, z: 0, width: 3, depth: 3, kind }, characters);
   assert.equal(room.interactionAt(0, 2.75), null, `${kind} opened at the entrance`);
   const seen = new Set(['0,11']);
@@ -121,6 +121,35 @@ for (let rz = -20; rz <= 20; rz++) {
   }
 }
 assert.ok(towns > 0 && cities > 0 && cities < towns / 4, `Unexpected settlement ratio: ${towns} towns, ${cities} cities`);
+// Town variety: several street plans, streams with bridges, churches with graves, windmills.
+{
+  const styles = new Set();
+  let churches = 0, graves = 0, streamBridges = 0, mills = 0;
+  for (let rz = -12; rz <= 12; rz++) for (let rx = -12; rx <= 12; rx++) {
+    const s = world.settlementAtGrid(rx, rz);
+    if (!s) continue;
+    styles.add(s.layout.style);
+    if (world.buildings(s).some((b) => b.kind === 'church')) churches++;
+    for (let dz = -s.radius; dz <= s.radius; dz++) for (let dx = -s.radius; dx <= s.radius; dx++) {
+      const t = world.tile(s.x + dx, s.z + dz);
+      if (t.feature === 'grave') graves++;
+      if (t.settlement && t.kind === 'bridge') streamBridges++;
+    }
+    if (s.layout.windmill) {
+      const site = world.windmillSite(s);
+      if (site) {
+        const t = world.tile(s.x + site[0], s.z + site[1]);
+        assert.equal(t.feature, 'windmill', `Windmill missing outside ${s.name}`);
+        assert.ok(t.obstacle && world.tile(s.x + site[0] + 1, s.z + site[1]).obstacle, 'Windmill should block walking');
+        mills++;
+      }
+    }
+  }
+  assert.ok(styles.size >= 5, `Too few town layouts: ${[...styles]}`);
+  assert.ok(churches > 0 && graves >= churches * 4, `Churchyards missing: ${churches} churches, ${graves} graves`);
+  assert.ok(streamBridges > 0, 'No bridges over town streams');
+  assert.ok(mills > 0, 'No windmills generated');
+}
 const landBiomes = ['grassland', 'meadow', 'forest', 'jungle', 'mountain', 'desert', 'swamp', 'tundra', 'savanna'];
 const biomeCounts = new Map(landBiomes.map((biome) => [biome, 0]));
 for (let z = -8; z <= 8; z++) for (let x = -8; x <= 8; x++) {
@@ -166,7 +195,7 @@ assert.ok(fishableShore > 0, 'The starter region has no fishable shoreline');
 const originalHome = world.tile(0, 0);
 for (let step = 0; step < 5000; step++) world.tile(step * 24, (step % 17) * 96);
 assert.ok(world.settlementCache.size <= 512, 'Settlement cache grew without bound');
-assert.ok(world.buildingCache.size <= 128, 'Building cache grew without bound');
+assert.ok(world.planCache.size <= 128, 'Building cache grew without bound');
 assert.ok(world.biomeCache.size <= 256, 'Biome cache grew without bound');
 assert.deepEqual(world.tile(0, 0), originalHome, 'Revisiting an evicted region changed it');
 console.log(`Checked ${SPECIES_COUNT} species routes and habitats; ${towns} towns, ${cities} cities, ${islands} island tiles, ${boats} boats in samples.`);

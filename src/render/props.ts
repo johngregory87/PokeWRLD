@@ -388,3 +388,47 @@ export function planterGeometry(): THREE.BufferGeometry {
     roundNormals(paint(at(blob(0.6, 2, 61, 0.12), 0, 1.9, 0, 0, 0, 0, 1, 0.9, 1), { colour: 0x2f7d30, top: 0x7cc455, y0: 1.4, y1: 2.4, jitter: 0.02, seed: 61 }), 0, 1.75, 0),
   ]);
 }
+
+/** Churchyard headstones: a rounded slab, a cross, or a squat old stone. */
+export function graveGeometry(variant: number): THREE.BufferGeometry {
+  const stone = { colour: 0x9a9a94, top: 0xbdbcb3, y0: 0, y1: 0.9, jitter: 0.08 };
+  const parts: THREE.BufferGeometry[] = [paint(at(blob(0.42, 1, 70 + variant, 0.2), 0, 0.02, 0, 0, 0, 0, 1, 0.12, 0.8), { colour: 0x5f8a3f, top: 0x7aa84e, y0: 0, y1: 0.1, jitter: 0.05 })];
+  if (variant === 0) {
+    parts.push(paint(at(new THREE.BoxGeometry(0.5, 0.55, 0.12), 0, 0.3, -0.15), stone));
+    parts.push(paint(at(new THREE.CylinderGeometry(0.25, 0.25, 0.12, 12, 1, false, 0, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI / 2), 0, 0.57, -0.15), stone));
+  } else if (variant === 1) {
+    parts.push(paint(at(new THREE.BoxGeometry(0.12, 0.85, 0.12), 0, 0.42, -0.15), stone));
+    parts.push(paint(at(new THREE.BoxGeometry(0.46, 0.12, 0.12), 0, 0.6, -0.15), stone));
+  } else {
+    parts.push(paint(at(new THREE.BoxGeometry(0.55, 0.42, 0.16), 0, 0.2, -0.15, 0.08, 0, 0.06), { ...stone, colour: 0x8a8c84 }));
+  }
+  return merge(parts);
+}
+
+/** A white-washed tower windmill with a thatched cap; the sails are separate so they can turn. */
+export function windmillGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  parts.push(paint(at(new THREE.CylinderGeometry(1.45, 1.6, 0.4, 10), 0, 0.2, 0), { colour: 0x8f8a80, top: 0xa9a49a, y0: 0, y1: 0.4, jitter: 0.08 }));
+  parts.push(paint(at(new THREE.CylinderGeometry(0.95, 1.3, 4.4, 10), 0, 2.6, 0), { colour: 0xece6d8, top: 0xf6f1e6, y0: 0.4, y1: 4.8, jitter: 0.05 }));
+  parts.push(paint(at(new THREE.TorusGeometry(1.0, 0.08, 5, 14).rotateX(Math.PI / 2), 0, 4.75, 0), { colour: 0x7a5236 }));
+  parts.push(paint(at(new THREE.ConeGeometry(1.25, 1.6, 10), 0, 5.6, 0), { colour: 0xb88a4a, top: 0xd8ae66, y0: 4.8, y1: 6.4, jitter: 0.1 }));
+  // Door, windows and a little balcony facing the sails.
+  parts.push(paint(at(new THREE.BoxGeometry(0.7, 1.15, 0.12), 0, 0.98, 1.22, -0.26), { colour: 0x6a4a30 }));
+  for (const y of [2.4, 3.6]) parts.push(paint(at(new THREE.BoxGeometry(0.42, 0.5, 0.1), 0, y, 1.13 - (y - 2.4) * 0.07, -0.1), { colour: 0x4f6f8a }));
+  parts.push(paint(at(new THREE.BoxGeometry(0.3, 0.3, 0.9), 0, 4.6, 1.15), { colour: 0x6a4a30 }));
+  return merge(parts);
+}
+
+export function windmillSailsGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [paint(at(new THREE.CylinderGeometry(0.22, 0.22, 0.3, 10).rotateX(Math.PI / 2), 0, 0, 0), { colour: 0x5a3a26 })];
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2;
+    const blade = [
+      paint(at(new THREE.BoxGeometry(0.12, 2.9, 0.1), 0, 1.6, 0), { colour: 0x6a4a30 }),
+      paint(at(new THREE.BoxGeometry(0.62, 2.3, 0.04), 0.38, 1.85, 0.02), { colour: 0xf2ece0, jitter: 0.04 }),
+    ];
+    for (let k = 0; k < 6; k++) blade.push(paint(at(new THREE.BoxGeometry(0.7, 0.05, 0.06), 0.36, 0.8 + k * 0.42, 0.05), { colour: 0x7a5236 }));
+    for (const g of blade) parts.push(g.rotateZ(a));
+  }
+  return merge(parts);
+}

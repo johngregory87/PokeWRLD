@@ -382,6 +382,49 @@ export class BuildingKit {
       body.push(box(0.04, 0.2, 0.04, 1.0, base + 1.33, front + 0.6, 0x2e3540));
       for (const side of [-1, 1]) body.push(sphere(0.3, side * 1.3, 0.3, front + 0.95, 0x4f9a43, 0.85));
       sign = { kind: 'bnb', y: base + H + 0.2, z: front + 0.12, scale: 0.85 };
+    } else if (building.kind === 'church') {
+      // Village church: a stone nave under a steep slate roof, with a bell tower and spire over the door.
+      const base = 0.2, W = 2.1, D = 2.5, z0 = -0.25, H = 1.9, rise = 1.45, stone = 0xd8d0bf;
+      body.push(box(2.4, base, 2.9, 0, base / 2, z0 + 0.05, 0xa8a090));
+      body.push(box(W, H, D, 0, base + H / 2, z0, stone));
+      body.push(gable(W, D, rise, base + H + 0.04, z0, stone));
+      body.push(...gableRoof(W, D, rise, base + H + 0.04, z0, 0x55606e));
+      for (const side of [-1, 1]) for (const z of [-0.8, 0.1]) {
+        glass.push(box(0.06, 0.8, 0.32, side * (W / 2 + 0.01), base + 1.0, z0 + z, 0));
+        const arch = new THREE.CylinderGeometry(0.16, 0.16, 0.07, 10, 1, false, 0, Math.PI);
+        arch.rotateZ(Math.PI / 2);
+        arch.rotateY(Math.PI / 2);
+        arch.translate(side * (W / 2 + 0.01), base + 1.4, z0 + z);
+        glass.push(coloured(arch, 0));
+        body.push(box(0.1, 0.06, 0.42, side * (W / 2 + 0.03), base + 0.58, z0 + z, 0xbdb4a2));
+      }
+      // Buttresses down the sides.
+      for (const side of [-1, 1]) for (const z of [-1.15, -0.35, 0.55]) body.push(box(0.18, 1.2, 0.2, side * (W / 2 + 0.08), base + 0.6, z0 + z, 0xc8bfad));
+      // Tower over the front door, with a louvred belfry and a spire.
+      const tz = z0 + D / 2 + 0.15, T = 0.95, TH = 3.5;
+      body.push(box(T, TH, T, 0, base + TH / 2, tz, 0xcfc6b4));
+      body.push(box(T + 0.1, 0.12, T + 0.1, 0, base + TH, tz, 0xb5ac9a));
+      for (const [dx, dz] of [[0, 1], [1, 0], [-1, 0], [0, -1]]) body.push(box(dx ? 0.06 : 0.34, 0.5, dz ? 0.06 : 0.34, dx * (T / 2 + 0.01), base + TH - 0.55, tz + dz * (T / 2 + 0.01), 0x3a3a40));
+      const spire = new THREE.ConeGeometry(0.72, 1.9, 4);
+      spire.rotateY(Math.PI / 4);
+      spire.translate(0, base + TH + 0.06 + 0.95, tz);
+      body.push(coloured(spire, 0x4f5a68));
+      body.push(box(0.05, 0.45, 0.05, 0, base + TH + 2.15, tz, 0xc9a24a));
+      body.push(box(0.26, 0.05, 0.05, 0, base + TH + 2.22, tz, 0xc9a24a));
+      // Clock face and arched oak door.
+      const clock = new THREE.CylinderGeometry(0.2, 0.2, 0.04, 16);
+      clock.rotateX(Math.PI / 2);
+      clock.translate(0, base + TH - 1.15, tz + T / 2 + 0.02);
+      glow.push(coloured(clock, 0xffffff));
+      const front = tz + T / 2;
+      body.push(box(0.5, 0.85, 0.08, 0, base + 0.43, front + 0.03, 0x6a3f26));
+      const doorArch = new THREE.CylinderGeometry(0.25, 0.25, 0.08, 12, 1, false, -Math.PI / 2, Math.PI);
+      doorArch.rotateX(Math.PI / 2);
+      doorArch.translate(0, base + 0.86, front + 0.03);
+      body.push(coloured(doorArch, 0x6a3f26));
+      body.push(box(0.8, 0.1, 0.5, 0, 0.12, front + 0.25, 0xb5b1a8));
+      // Round rose window on the gable beside the tower.
+      for (const side of [-1, 1]) glass.push(box(0.36, 0.5, 0.06, side * 0.68, base + 1.15, z0 + D / 2 + 0.01, 0));
     } else if (building.kind === 'travel') {
       // Travel agency: white block with a full-height glass front and a globe on the roof.
       const base = 0.2, W = 2.8, D = 2.4, z0 = -0.1, front = z0 + D / 2, H = 2.9;

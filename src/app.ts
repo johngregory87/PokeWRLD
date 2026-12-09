@@ -38,7 +38,7 @@ const overlayElement = document.querySelector<HTMLDivElement>('#overlay')!;
 const dialogElement = document.querySelector<HTMLDivElement>('#dialog')!;
 const keys = new Set<string>();
 
-type Panel = 'starter' | 'party' | 'bag' | 'dex' | 'centre' | 'pc' | 'shop' | 'house' | 'inn' | 'casino' | 'travel' | 'trade' | 'trader' | 'settings' | 'campbed' | 'healtable' | 'camp' | null;
+type Panel = 'starter' | 'party' | 'bag' | 'dex' | 'centre' | 'pc' | 'shop' | 'house' | 'church' | 'inn' | 'casino' | 'travel' | 'trade' | 'trader' | 'settings' | 'campbed' | 'healtable' | 'camp' | null;
 let casinoTab: 'slots' | 'blackjack' = 'slots';
 let slotBet = SLOT_BETS[0];
 let blackjackBet = BLACKJACK_BETS[0];
@@ -207,7 +207,24 @@ function restoreInterior(): void {
   if (building?.x === inside.x && building.z === inside.z) view.enterBuilding(building);
   else game.data.inside = undefined;
 }
+
+/** Towns are laid out differently now, so an older save may stand the trainer in a wall or a stream: step them out. */
+function rescueFromBlockedSpot(): void {
+  if (game.data.inside) return;
+  const blocked = (x: number, z: number) => { const t = world.tile(x, z); return !!t.building || t.obstacle || t.tree || (t.kind === 'water' && !game.data.surf); };
+  const tx = Math.floor(game.data.x), tz = Math.floor(game.data.z);
+  if (!blocked(tx, tz)) return;
+  for (let r = 1; r < 40; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+    if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+    if (blocked(tx + dx, tz + dz) || world.tile(tx + dx, tz + dz).kind === 'water') continue;
+    game.data.x = tx + dx + 0.5;
+    game.data.z = tz + dz + 0.5;
+    view.setFacing(game.data.heading, true);
+    return;
+  }
+}
 restoreInterior();
+rescueFromBlockedSpot();
 const settings = loadSettings();
 if (!loadedGame) { settings.quality = 'high'; settings.controls = 'buttons'; }
 const audio = new GameAudio();
@@ -252,6 +269,7 @@ function startSession(data: SaveData): void {
   applySettings();
   view.setFacing(game.data.heading, true);
   restoreInterior();
+  rescueFromBlockedSpot();
   panel = null;
   activeTrader = null;
   activeBuilding = null;
@@ -1164,6 +1182,16 @@ function renderPanel(): void {
     ];
     const line = lines[Math.abs(activeBuilding.x * 7 + activeBuilding.z * 13) % lines.length];
     dialogElement.innerHTML = sheet({ theme: 'house', icon: 'home', title: 'Resident', subtitle: world.settlementNear(activeBuilding.x, activeBuilding.z)?.name ?? 'Local', body: `<div class="speech">${line}</div>` });
+  } else if (panel === 'church' && activeBuilding) {
+    const lines = [
+      'Welcome, traveller. Sit a while — the old stones keep this place cool even in summer.',
+      'They say Ghost-type Pokémon like to wander churchyards after dark. Most are only lonely, not wicked.',
+      'This church was built when the town was just a few cottages by the road. The bell still rings at noon.',
+      'Every trainer needs a quiet moment now and then. Your Pokémon look like they\'re enjoying the stained glass.',
+      'If you\'re heading into the wilds, mind the weather. A tent and a campfire make a long road feel shorter.',
+    ];
+    const line = lines[Math.abs(activeBuilding.x * 11 + activeBuilding.z * 5) % lines.length];
+    dialogElement.innerHTML = sheet({ theme: 'house', icon: 'home', title: 'The vicar', subtitle: `${world.settlementNear(activeBuilding.x, activeBuilding.z)?.name ?? ''} Church`, body: `<div class="speech">${line}</div>` });
   } else if (panel === 'inn' && activeBuilding) {
     const hotel = !!activeBuilding.city, price = innPrice();
     const hurt = game.data.party.some((mon) => mon.hp < maxHp(mon) || mon.status);
@@ -1303,7 +1331,7 @@ function interact(): void {
       else panel = interaction === 'nurse' ? 'centre' : interaction;
       audio.play('menu');
       renderPanel();
-    } else showMessage(building?.kind === 'centre' ? 'Walk up to the nurse or the PC.' : building?.kind === 'shop' ? 'Walk up to the shopkeeper at the counter.' : building?.kind === 'inn' ? 'Walk up to the reception desk, or use the laptop by the window.' : building?.kind === 'casino' ? 'Walk up to a slot machine or the blackjack table.' : building?.kind === 'travel' ? 'Walk up to the booking counter.' : building?.kind === 'trade' ? 'Walk up to the trade counter or a waiting trainer.' : building?.kind === 'tent' ? 'Use the camp bed to sleep, or the table on the right to rest your Pokémon.' : 'Walk up to the resident to talk.');
+    } else showMessage(building?.kind === 'centre' ? 'Walk up to the nurse or the PC.' : building?.kind === 'shop' ? 'Walk up to the shopkeeper at the counter.' : building?.kind === 'inn' ? 'Walk up to the reception desk, or use the laptop by the window.' : building?.kind === 'casino' ? 'Walk up to a slot machine or the blackjack table.' : building?.kind === 'travel' ? 'Walk up to the booking counter.' : building?.kind === 'trade' ? 'Walk up to the trade counter or a waiting trainer.' : building?.kind === 'tent' ? 'Use the camp bed to sleep, or the table on the right to rest your Pokémon.' : building?.kind === 'church' ? 'Walk up the aisle to talk to the vicar.' : 'Walk up to the resident to talk.');
     return;
   }
   if (view.sitting) { standUp(); return; }
@@ -2204,7 +2232,7 @@ function frame(now: number): void {
         game.data.inside = { x: door.x, z: door.z, px: 0, pz: 2.7 };
         view.enterBuilding(door);
         audio.play('door');
-        showMessage(door.kind === 'centre' ? 'Visit the nurse to heal or use the PC on the right.' : door.kind === 'shop' ? 'Walk up to the shopkeeper at the counter.' : 'Walk up to the resident to talk.');
+        showMessage(door.kind === 'centre' ? 'Visit the nurse to heal or use the PC on the right.' : door.kind === 'shop' ? 'Walk up to the shopkeeper at the counter.' : door.kind === 'church' ? 'A quiet little church. The vicar is by the altar.' : 'Walk up to the resident to talk.');
         encounterDistance = 0;
         save();
       } else if (!game.data.inside && canMoveTo(game.data.x, nz)) game.data.z = nz;
@@ -2246,11 +2274,11 @@ function frame(now: number): void {
     const insideBuilding = currentBuilding();
     const kind = insideBuilding?.kind;
     const town = kind === 'tent' ? '' : world.settlementNear(inside.x, inside.z)?.name ?? '';
-    const roomName = kind === 'centre' ? 'Pokémon Centre' : kind === 'shop' ? 'Poké Mart' : kind === 'inn' ? (insideBuilding?.city ? 'Grand Hotel' : 'Bed & Breakfast') : kind === 'casino' ? 'Lucky Casino' : kind === 'travel' ? 'Travel Agency' : kind === 'trade' ? 'Trade Centre' : kind === 'tent' ? 'Your tent' : 'House';
+    const roomName = kind === 'centre' ? 'Pokémon Centre' : kind === 'shop' ? 'Poké Mart' : kind === 'inn' ? (insideBuilding?.city ? 'Grand Hotel' : 'Bed & Breakfast') : kind === 'casino' ? 'Lucky Casino' : kind === 'travel' ? 'Travel Agency' : kind === 'trade' ? 'Trade Centre' : kind === 'church' ? 'Church' : kind === 'tent' ? 'Your tent' : 'House';
     const roomIcon = kind === 'centre' || kind === 'shop' || kind === 'inn' || kind === 'casino' || kind === 'travel' || kind === 'trade' || kind === 'tent' ? kind : 'inside';
     setPlace(roomName, kind === 'tent' ? 'Camp · indoors' : town ? `${town} · indoors` : 'Indoors', roomIcon, kind === 'centre' ? '#e2463f' : kind === 'shop' ? '#2f6fcf' : kind === 'inn' ? '#5f7f3a' : kind === 'casino' ? '#9b3ab5' : kind === 'travel' ? '#2f8fb0' : kind === 'trade' ? '#2a6f8a' : kind === 'tent' ? '#e8823a' : '#8a6a4a');
     const interaction = view.interiorInteractionAt(inside.px, inside.pz);
-    hintLabel = interaction === 'nurse' ? 'Talk to the nurse' : interaction === 'pc' ? (kind === 'inn' ? 'Use the laptop' : 'Use the PC') : interaction === 'shop' ? 'Shop' : interaction === 'house' ? 'Chat' : interaction === 'inn' ? 'Book a room' : interaction === 'slots' ? 'Play slots' : interaction === 'blackjack' ? 'Play blackjack' : interaction === 'travel' ? 'Buy a ticket' : interaction === 'trade' ? 'See today\'s trades' : interaction === 'campbed' ? 'Use the camp bed' : interaction === 'healtable' ? (campResting ? 'Check on your resting Pokémon' : 'Rest your Pokémon') : '';
+    hintLabel = interaction === 'nurse' ? 'Talk to the nurse' : interaction === 'pc' ? (kind === 'inn' ? 'Use the laptop' : 'Use the PC') : interaction === 'shop' ? 'Shop' : interaction === 'house' ? 'Chat' : interaction === 'church' ? 'Talk to the vicar' : interaction === 'inn' ? 'Book a room' : interaction === 'slots' ? 'Play slots' : interaction === 'blackjack' ? 'Play blackjack' : interaction === 'travel' ? 'Buy a ticket' : interaction === 'trade' ? 'See today\'s trades' : interaction === 'campbed' ? 'Use the camp bed' : interaction === 'healtable' ? (campResting ? 'Check on your resting Pokémon' : 'Rest your Pokémon') : '';
     fishButton.hidden = true;
     baitButton.hidden = true;
   } else {
@@ -2339,6 +2367,31 @@ if (import.meta.env.DEV) {
       game.data.inside = { x: tent.x, z: tent.z, px: 0, pz: 1.95, tent: true };
       view.enterBuilding(tent);
       return true;
+    },
+    /** Jump to the nearest town with a style or landmark: 'green', 'highstreet', 'stagger', 'crossroads', 'grid', 'square', 'church', 'river', 'windmill'. */
+    goToTown(this: { teleport(x: number, z: number, heading?: number): void }, want: string, dx = 0, dz = 6, heading = Math.PI) {
+      const gx0 = Math.round(game.data.x / 96), gz0 = Math.round(game.data.z / 96);
+      for (let r = 1; r < 30; r++) for (let gz = gz0 - r; gz <= gz0 + r; gz++) for (let gx = gx0 - r; gx <= gx0 + r; gx++) {
+        if (Math.max(Math.abs(gx - gx0), Math.abs(gz - gz0)) !== r) continue;
+        const s = world.settlementAtGrid(gx, gz);
+        if (!s) continue;
+        const L = s.layout;
+        const ok = want === 'church' ? world.buildings(s).some((b) => b.kind === 'church') : want === 'river' ? !!L.river : want === 'windmill' ? L.windmill : L.style === want;
+        if (!ok) continue;
+        if (want === 'church') { const c = world.buildings(s).find((b) => b.kind === 'church')!; const [fx, fz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][c.facing]; this.teleport(c.x + 0.5 + fx * 7, c.z + 0.5 + fz * 7, Math.atan2(-fx, -fz)); }
+        else this.teleport(s.x + 0.5 + dx, s.z + 0.5 + dz, heading);
+        return `${s.name} ${L.style} ${s.x},${s.z}`;
+      }
+      return 'none';
+    },
+    goToWindmill(this: { teleport(x: number, z: number, heading?: number): void; goToTown(want: string): string }) {
+      this.goToTown('windmill');
+      const s = world.settlementNear(game.data.x, game.data.z);
+      const site = s && (world as unknown as { windmillSite(s: object): [number, number] | null }).windmillSite(s);
+      if (!s || !site) return 'none';
+      const l = Math.hypot(site[0], site[1]);
+      this.teleport(s.x + site[0] + 0.5 - site[0] / l * 8, s.z + site[1] + 0.5 - site[1] / l * 8, Math.atan2(site[0], site[1]));
+      return site.join();
     },
     goToCampSpot(this: { teleport(x: number, z: number, heading?: number): void }) {
       game.data.campKit = true;

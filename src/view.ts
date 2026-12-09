@@ -10,7 +10,7 @@ import { buildFishing, type FishingModel } from './render/fishing';
 import type { Camp } from './camp';
 /** People outdoors are drawn a little smaller than the houses' doors. */
 const PEOPLE_SCALE = 0.74;
-import { planterGeometry, benchGeometry, berryBushGeometry, boulderGeometry, cliffGeometry, flowerGeometry, haybaleGeometry, logGeometry, menhirGeometry, mushroomGeometry, pebbleGeometry, reedGeometry, rockGeometry, signpostGeometry, stumpGeometry, treeGeometry, tuftGeometry, wellGeometry, type TreeKind } from './render/props';
+import { graveGeometry, windmillGeometry, windmillSailsGeometry, planterGeometry, benchGeometry, berryBushGeometry, boulderGeometry, cliffGeometry, flowerGeometry, haybaleGeometry, logGeometry, menhirGeometry, mushroomGeometry, pebbleGeometry, reedGeometry, rockGeometry, signpostGeometry, stumpGeometry, treeGeometry, tuftGeometry, wellGeometry, type TreeKind } from './render/props';
 import { BuildingKit } from './render/buildings';
 import { detailTexture, sharedUniforms, stylize, waterMaterial } from './render/shading';
 import { PostFX } from './render/post';
@@ -30,6 +30,8 @@ interface ChunkView {
   instances: THREE.InstancedMesh[];
   npcs: NpcActor[];
   boats: BoatActor[];
+  /** Windmill sails, turned every frame. */
+  spinners: THREE.Object3D[];
 }
 
 const FLOWER_COLOURS = [0xff6f91, 0xffd447, 0xffffff, 0xb48cff, 0xff9a52, 0x7fc8ff];
@@ -87,7 +89,7 @@ export class WorldView {
     reed: THREE.BufferGeometry; mushroom: THREE.BufferGeometry; rocks: THREE.BufferGeometry[]; trees: Record<TreeKind, THREE.BufferGeometry[]>;
   };
   private readonly boatParts: { hull: THREE.BufferGeometry[]; trim: THREE.BufferGeometry };
-  private readonly featureGeometry: Record<Exclude<Feature, 'falls' | 'signpost'> | 'planter', THREE.BufferGeometry[]> & { signpost: THREE.BufferGeometry; cliff: THREE.BufferGeometry[] };
+  private readonly featureGeometry: Record<Exclude<Feature, 'falls' | 'signpost' | 'windmill' | 'millbase'> | 'planter', THREE.BufferGeometry[]> & { signpost: THREE.BufferGeometry; cliff: THREE.BufferGeometry[]; windmill: THREE.BufferGeometry; sails: THREE.BufferGeometry };
   private readonly cascadeGeometry = new THREE.CylinderGeometry(0.62, 0.75, 2.5, 14, 6, true, -Math.PI * 0.42, Math.PI * 0.84);
   private readonly foamGeometry = new THREE.RingGeometry(0.15, 1.15, 24, 2);
   private readonly signFaceGeometry = new THREE.PlaneGeometry(1.25, 0.36);
@@ -256,6 +258,7 @@ export class WorldView {
       log: [logGeometry()], stump: [stumpGeometry()], berry: [berryBushGeometry(), berryBushGeometry(false)], haybale: [haybaleGeometry()],
       menhir: [menhirGeometry(5), menhirGeometry(9)], bench: [benchGeometry()], well: [wellGeometry()], planter: [planterGeometry()],
       signpost: signpostGeometry(), cliff: [cliffGeometry(41), cliffGeometry(77)],
+      grave: [graveGeometry(0), graveGeometry(1), graveGeometry(2)], windmill: windmillGeometry(), sails: windmillSailsGeometry(),
     };
     this.scene.add(this.precipitation.object);
     const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.55, 6), new THREE.MeshLambertMaterial({ color: 0x6e4a2e }));
@@ -609,6 +612,7 @@ export class WorldView {
     const height = (x: number, z: number) => heightIn(terrain, x, z);
     const high = this.quality === 'high';
     const boats: BoatActor[] = [];
+    const spinners: THREE.Object3D[] = [];
     const boatSite = this.world.boatInChunk(cx, cz);
     if (boatSite) {
       const boat = new THREE.Group();
@@ -654,11 +658,8 @@ export class WorldView {
           npcs.push({ rig, trader });
         }
         const s = tile.settlement;
-        const spots: number[][] = [[-2.7, -2.7], [2.7, -2.7], [-2.7, 2.7], [2.7, 2.7]];
-        if (s.kind === 'city') for (const k of [8, 16, 23]) for (const side of [-1, 1]) spots.push([k * side, -2.7], [k * side, 2.7], [-2.7, k * side], [2.7, k * side]);
-        for (const [dx, dz] of spots) {
-          const lx = s.x + 0.5 + dx, lz = s.z + 0.5 + dz;
-          if (this.world.buildingAt(Math.floor(lx), Math.floor(lz))) continue;
+        for (const [dx, dz] of this.world.townPlan(s).lamps) {
+          const lx = s.x + dx, lz = s.z + dz;
           this.kit.lamp(lx, height(lx, lz), lz, group);
         }
         // Front gardens: flower beds by the door and a little white picket fence along each garden path.
@@ -671,6 +672,8 @@ export class WorldView {
         const fx = x + 0.5, fz = z + 0.5;
         const roll = hash2(x, z, 711);
         if (tile.feature === 'falls') { this.addFalls(fx, fz, Math.floor(roll * 2), group); continue; }
+        if (tile.feature === 'millbase') continue;
+        if (tile.feature === 'windmill') { this.addWindmill(fx, height(fx, fz), fz, tile.facing, group, spinners); continue; }
         if (tile.feature === 'signpost') { this.addSignpost(fx, height(fx, fz), fz, tile.facing, tile.label ?? '', group, disposables); continue; }
         if (tile.feature === 'berry') {
           const bare = this.isBushBare?.(x, z) ?? false;
@@ -799,7 +802,7 @@ export class WorldView {
     }
     for (const [key, list] of features) {
       const [kind, variant] = key.split(':');
-      const geometry = this.featureGeometry[kind as Exclude<Feature, 'falls' | 'signpost'> | 'planter'][Number(variant)];
+      const geometry = this.featureGeometry[kind as Exclude<Feature, 'falls' | 'signpost' | 'windmill' | 'millbase'> | 'planter'][Number(variant)];
       add(list, geometry, kind === 'bench' || kind === 'well' || kind === 'planter' ? this.woodMaterial : this.propMaterial, true);
     }
     if (bridgeParts.length) {
@@ -812,7 +815,23 @@ export class WorldView {
       group.add(mesh);
     }
     this.scene.add(group);
-    this.chunks.set(`${cx},${cz}`, { group, terrain, owned, disposables, instances, npcs, boats });
+    this.chunks.set(`${cx},${cz}`, { group, terrain, owned, disposables, instances, npcs, boats, spinners });
+  }
+
+  private addWindmill(x: number, y: number, z: number, facing: number, group: THREE.Group, spinners: THREE.Object3D[]): void {
+    const root = new THREE.Group();
+    root.position.set(x, y - 0.05, z);
+    root.rotation.y = facing;
+    const body = new THREE.Mesh(this.featureGeometry.windmill, this.propMaterial);
+    body.castShadow = true;
+    body.receiveShadow = true;
+    const sails = new THREE.Mesh(this.featureGeometry.sails, this.woodMaterial);
+    sails.position.set(0, 4.6, 1.7);
+    sails.castShadow = true;
+    sails.rotation.z = (x * 0.37 + z * 0.11) % (Math.PI * 2);
+    root.add(body, sails);
+    group.add(root);
+    spinners.push(sails);
   }
 
   private addFalls(x: number, z: number, variant: number, group: THREE.Group): void {
@@ -895,8 +914,10 @@ export class WorldView {
   }
 
   private bridgeTile(x: number, z: number, parts: THREE.BufferGeometry[]): void {
-    const isDeck = (tx: number, tz: number) => this.world.tile(tx, tz).kind === 'bridge' || this.world.tile(tx, tz).kind === 'road';
-    const alongX = isDeck(x - 1, z) || isDeck(x + 1, z);
+    const isDeck = (tx: number, tz: number) => { const k = this.world.tile(tx, tz).kind; return k === 'bridge' || k === 'road' || k === 'plaza'; };
+    // A bridge runs whichever way its deck carries on furthest (bridges are 2–3 tiles wide).
+    const run = (dx: number, dz: number) => { let n = 0; for (let k = 1; k <= 5 && isDeck(x + dx * k, z + dz * k); k++) n++; return n; };
+    const alongX = run(1, 0) + run(-1, 0) > run(0, 1) + run(0, -1);
     const plankCount = 4;
     for (let p = 0; p < plankCount; p++) {
       const w = 1 / plankCount;
@@ -992,6 +1013,7 @@ export class WorldView {
       });
       if (!talkingDistance) this.npcTime += dt;
     }
+    if (!this.reducedMotion) for (const chunk of this.chunks.values()) for (const sails of chunk.spinners) sails.rotation.z -= dt * 0.7;
     for (const chunk of this.chunks.values()) for (const boat of chunk.boats) {
       const nearby = Math.abs(boat.x - x) < 40 && Math.abs(boat.z - z) < 40;
       boat.group.visible = nearby;
