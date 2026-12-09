@@ -100,17 +100,23 @@ export function campSiteProblem(world: World, camp: Camp): string | null {
     if (tile.settlement) return 'Tents can only be pitched out in the wild, not in towns or cities.';
     if (tile.kind === 'road' || tile.kind === 'bridge' || tile.kind === 'plaza') return 'You can\'t pitch a tent on a road.';
     if (tile.kind === 'water') return 'That\'s too close to the water to pitch a tent.';
-    if (tile.kind === 'grass') return 'Wild Pokémon hide in tall grass — find open ground to pitch your tent.';
     if (tile.tree || tile.feature || tile.obstacle || tile.building) return 'There isn\'t enough clear space here. Try a more open spot.';
+  }
+  // Keep clear of windmills (their sails sweep well beyond the base).
+  const [cx, cz] = toWorld(camp, 0.4, 1.0);
+  for (let dz = -6; dz <= 6; dz += 2) for (let dx = -6; dx <= 6; dx += 2) {
+    const f = world.tile(Math.floor(cx + dx), Math.floor(cz + dz)).feature;
+    if (f === 'windmill' || f === 'millbase') return 'That\'s too close to the windmill. Try a little further away.';
   }
   // Tents need fairly level ground.
   let low = Infinity, high = -Infinity;
   for (const [lx, lz] of [[-1.35, -1.5], [1.35, -1.5], [-1.35, 2.4], [1.35, 2.4], [1.35, 2.85], [-1.7, 2.1], [2.45, 3.55]] as const) {
     const [wx, wz] = toWorld(camp, lx, lz);
-    const e = world.elevation(wx, wz);
+    const e = world.naturalElevation(wx, wz);
     low = Math.min(low, e); high = Math.max(high, e);
   }
-  if (high - low > 0.7) return 'The ground\'s too steep here. Find a flatter spot for your tent.';
+  // Sloping ground is levelled into a little terrace; only real hillsides are too steep.
+  if (high - low > 3.2) return 'The hillside\'s too steep here. Find a gentler slope for your tent.';
   return null;
 }
 
@@ -121,8 +127,8 @@ export function campSiteProblem(world: World, camp: Camp): string | null {
  */
 export function findCampSite(world: World, x: number, z: number, heading: number): Camp | string {
   let first: string | null = null;
-  for (const turn of [0, 0.5, -0.5, 1, -1]) {
-    for (const distance of [5.2, 6.2, 4.6, 7.2]) {
+  for (const turn of [0, 0.25, -0.25, 0.5, -0.5, 0.75, -0.75, 1, -1, 1.5, -1.5, 2]) {
+    for (const distance of [5.2, 6.2, 4.6, 7.2, 8.4]) {
       const h = heading + turn * Math.PI / 2;
       const camp = campAt(x + Math.sin(h) * distance, z + Math.cos(h) * distance, h + Math.PI);
       const problem = campSiteProblem(world, camp);
@@ -142,4 +148,10 @@ function campAt(x: number, z: number, doorHeading: number): Camp {
 /** The straight-ahead tent spot (used by tests). */
 export function campInFront(x: number, z: number, heading: number): Camp {
   return campAt(x + Math.sin(heading) * 5.2, z + Math.cos(heading) * 5.2, heading + Math.PI);
+}
+
+/** The patch of ground a camp levels: centred on the tent, chair, table and fire. */
+export function campPad(camp: Camp): { x: number; z: number; radius: number } {
+  const [x, z] = toWorld(camp, 0.4, 1.0);
+  return { x, z, radius: 3.5 };
 }

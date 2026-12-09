@@ -511,6 +511,34 @@ export class World {
    * ponds (so water sits in valleys) and around towns (which sit on flat ground).
    */
   elevation(x: number, z: number): number {
+    const e = this.naturalElevation(x, z);
+    const pad = this.pad;
+    if (!pad) return e;
+    // A camp levels a small terrace into the hillside, blending back into the slope around it.
+    const w = smooth((pad.radius + 4.5 - Math.hypot(x - pad.x, z - pad.z)) / 4.5);
+    return e + (pad.height - e) * w;
+  }
+
+  private pad: { x: number; z: number; radius: number; height: number } | null = null;
+
+  /** True inside the levelled camp ground, where tall grass is trampled flat. */
+  onPad(x: number, z: number): boolean {
+    return !!this.pad && Math.hypot(x - this.pad.x, z - this.pad.z) < this.pad.radius + 0.8;
+  }
+
+  /** Level a circle of ground (for the player's camp), or clear it with null. */
+  setPad(pad: { x: number; z: number; radius: number } | null): void {
+    if (!pad) { this.pad = null; return; }
+    let total = 0, n = 0;
+    for (const r of [0, pad.radius * 0.5, pad.radius]) for (let a = 0; a < (r ? 8 : 1); a++) {
+      total += this.naturalElevation(pad.x + Math.cos(a * Math.PI / 4) * r, pad.z + Math.sin(a * Math.PI / 4) * r);
+      n++;
+    }
+    this.pad = { ...pad, height: total / n };
+  }
+
+  /** Land height before any camp terrace. */
+  naturalElevation(x: number, z: number): number {
     // Smoothly blended amplitudes from nearby biome centres, so there are no cliffs at biome borders.
     const gx = Math.round(x / BIOME_SIZE), gz = Math.round(z / BIOME_SIZE);
     let hills = 0, peaks = 0, weight = 0;

@@ -32,6 +32,8 @@ export interface TileInfo {
   depth: number;
   shore: boolean;
   path: boolean;
+  /** Tall grass flattened under the player's camp. */
+  trampled: boolean;
 }
 
 export interface ChunkTerrain {
@@ -69,7 +71,7 @@ function tileColour(info: TileInfo, out: THREE.Color, x: number, z: number): THR
   if (tile.kind === 'plaza' || info.path) return out.setHex(tile.settlement?.kind === 'city' ? 0x6f6e73 : 0x9b9794);
   if (tile.settlement?.kind === 'city' && tile.kind === 'ground') return out.setHex(0x948f86);
   out.setHex(GROUND_COLOURS[tile.biome]);
-  if (tile.kind === 'grass') out.multiplyScalar(0.72).lerp(mixColour.setHex(TALL_GRASS_COLOURS[tile.biome]), 0.35);
+  if (tile.kind === 'grass' && !info.trampled) out.multiplyScalar(0.72).lerp(mixColour.setHex(TALL_GRASS_COLOURS[tile.biome]), 0.35);
   if (tile.settlement && tile.kind === 'ground' && tile.biome !== 'desert' && tile.biome !== 'tundra') out.lerp(mixColour.setHex(0x55a535), 0.45);
   if (info.shore) {
     const shoreHex = tile.biome === 'swamp' ? 0x7c7752 : tile.biome === 'tundra' ? 0xdfe6e2 : tile.biome === 'coast' || tile.biome === 'desert' ? 0xf0e0ac : 0xd9cf98;
@@ -133,7 +135,7 @@ export function buildTerrain(world: World, cx: number, cz: number): ChunkTerrain
     } else {
       shore = isWater(tileAt(x + 1, z)) || isWater(tileAt(x - 1, z)) || isWater(tileAt(x, z + 1)) || isWater(tileAt(x, z - 1));
     }
-    cached = { tile, water, deep, depth, shore, path: paths.has(`${x},${z}`) && !tile.building };
+    cached = { tile, water, deep, depth, shore, path: paths.has(`${x},${z}`) && !tile.building, trampled: tile.kind === 'grass' && world.onPad(x + 0.5, z + 0.5) };
     infoCache.set(key, cached);
     return cached;
   };

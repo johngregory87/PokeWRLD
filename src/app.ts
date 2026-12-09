@@ -2277,7 +2277,7 @@ function frame(now: number): void {
   audio.update();
   // Wild Pokémon jump out of tall grass, or take the bait trailing off your raft.
   if (baitWaiting && (game.data.inside || tile.kind !== 'water')) setBait(false);
-  if (!game.data.inside && !game.battle && !panel && (tile.kind === 'grass' || (tile.kind === 'water' && baitWaiting))) {
+  if (!game.data.inside && !game.battle && !panel && ((tile.kind === 'grass' && !world.onPad(game.data.x, game.data.z)) || (tile.kind === 'water' && baitWaiting))) {
     encounterDistance += travelled;
     if (encounterDistance >= 1) {
       encounterDistance = 0;
@@ -2428,11 +2428,14 @@ if (import.meta.env.DEV) {
       }
       return 'none';
     },
-    goToCampSpot(this: { teleport(x: number, z: number, heading?: number): void }) {
+    goToCampSpot(this: { teleport(x: number, z: number, heading?: number): void }, minSlope = 0) {
       game.data.campKit = true;
-      for (let r = 20; r < 300; r++) for (let a = 0; a < 48; a++) {
-        const x = Math.round(Math.cos(a / 7.6) * r) + 0.5, z = Math.round(Math.sin(a / 7.6) * r) + 0.5;
+      const ox = Math.round(game.data.x), oz = Math.round(game.data.z);
+      for (let r = 20; r < 600; r++) for (let a = 0; a < 48; a++) {
+        const x = ox + Math.round(Math.cos(a / 7.6) * r) + 0.5, z = oz + Math.round(Math.sin(a / 7.6) * r) + 0.5;
         const camp = campInFront(x, z, Math.PI);
+        if (minSlope < 0 && world.tile(Math.floor(camp.x), Math.floor(camp.z)).kind !== 'grass') continue;
+        if (minSlope > 0 && Math.abs(world.naturalElevation(camp.x + 2, camp.z) - world.naturalElevation(camp.x - 2, camp.z)) + Math.abs(world.naturalElevation(camp.x, camp.z + 2) - world.naturalElevation(camp.x, camp.z - 2)) < minSlope) continue;
         if (!campSiteProblem(world, camp) && world.tile(Math.floor(x), Math.floor(z)).kind === 'ground') { this.teleport(x, z, Math.PI); return `${x},${z}`; }
       }
       return 'none';

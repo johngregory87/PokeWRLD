@@ -7,7 +7,7 @@ import { buildTerrain, heightIn, GROUND_COLOURS, TALL_GRASS_COLOURS, WATER_LEVEL
 import { BUILDING_SCALE } from './render/buildings';
 import { buildCamp, type CampModel } from './render/camp';
 import { buildFishing, type FishingModel } from './render/fishing';
-import type { Camp } from './camp';
+import { campPad, type Camp } from './camp';
 /** People outdoors are drawn a little smaller than the houses' doors. */
 const PEOPLE_SCALE = 0.74;
 import { graveGeometry, windmillGeometry, windmillSailsGeometry, planterGeometry, benchGeometry, berryBushGeometry, boulderGeometry, cliffGeometry, flowerGeometry, haybaleGeometry, logGeometry, menhirGeometry, mushroomGeometry, pebbleGeometry, reedGeometry, rockGeometry, signpostGeometry, stumpGeometry, treeGeometry, tuftGeometry, wellGeometry, type TreeKind } from './render/props';
@@ -188,6 +188,18 @@ export class WorldView {
   setBait(on: boolean): void { this.raftBait.visible = on; }
 
   setCamp(camp: Camp | null): void {
+    // Level (or un-level) the ground under the camp and rebuild the terrain there.
+    const previous = this.camp?.data ?? null;
+    const changed = (previous?.x ?? null) !== (camp?.x ?? null) || (previous?.z ?? null) !== (camp?.z ?? null);
+    if (changed) {
+      this.world.setPad(camp ? campPad(camp) : null);
+      for (const at of [previous, camp]) {
+        if (!at) continue;
+        const keys = new Set<string>();
+        for (const dz of [-10, 0, 10]) for (const dx of [-10, 0, 10]) keys.add(`${Math.floor((at.x + dx) / CHUNK_SIZE)},${Math.floor((at.z + dz) / CHUNK_SIZE)}`);
+        for (const key of keys) { const [cx, cz] = key.split(',').map(Number); this.refreshAt(cx * CHUNK_SIZE + 1, cz * CHUNK_SIZE + 1); }
+      }
+    }
     if (this.camp) {
       this.scene.remove(this.camp.model.group);
       this.camp.model.dispose();
@@ -702,7 +714,7 @@ export class WorldView {
         continue;
       }
       const at = (ox: number, oz: number): [number, number, number] => [x + ox, height(x + ox, z + oz), z + oz];
-      if (tile.kind === 'grass') {
+      if (tile.kind === 'grass' && !this.world.onPad(x + 0.5, z + 0.5)) {
         const count = high ? 5 : 2;
         const base = TALL_GRASS_COLOURS[tile.biome];
         for (let k = 0; k < count; k++) {
