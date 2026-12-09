@@ -363,8 +363,8 @@ export class WorldView {
 
   enterBuilding(building: Building): void {
     // Rooms are modelled at a cosier scale than the town, so the trainer is drawn larger inside.
-    this.playerRig.root.scale.setScalar(1.22);
     this.exitBuilding();
+    this.playerRig.root.scale.setScalar(building.kind === 'tent' ? 0.95 : 1.22);
     this.interior = new InteriorScene(building, this.characters);
     for (const chunk of this.chunks.values()) chunk.group.visible = false;
     if (this.camp) this.camp.model.group.visible = false;
@@ -494,7 +494,7 @@ export class WorldView {
     // Follow behind the trainer, turning with them, but steeper than outdoors so walls hide less.
     const turn = Math.atan2(Math.sin(this.desiredCameraYaw - this.cameraYaw), Math.cos(this.desiredCameraYaw - this.cameraYaw));
     this.cameraYaw += turn * (this.reducedMotion ? 1 : 1 - Math.exp(-5 * dt));
-    const pitch = 1.02, d = this.distance() * 0.7;
+    const pitch = 1.02, d = this.distance() * (this.interior.building.kind === 'tent' ? 0.52 : 0.7);
     const lookAhead = 0.9;
     this.cameraTarget.set(x + Math.sin(this.cameraYaw) * lookAhead, 0.5, z + Math.cos(this.cameraYaw) * lookAhead);
     const horizontal = Math.cos(pitch) * d;
@@ -505,8 +505,26 @@ export class WorldView {
     this.sun.shadow.camera.left = -8; this.sun.shadow.camera.right = 8;
     this.sun.shadow.camera.top = 8; this.sun.shadow.camera.bottom = -8;
     this.sun.shadow.camera.updateProjectionMatrix();
+    if (this.interior.building.kind === 'tent') {
+      // Daylight glows through the canvas; at night it's dark but for the lanterns.
+      const night = lightingFor(this.environment, this.lighting).night;
+      const flicker = this.reducedMotion ? 1 : 0.92 + 0.08 * Math.sin(sharedUniforms.uTime.value * 9) * Math.sin(sharedUniforms.uTime.value * 5.3);
+      this.hemi.intensity = THREE.MathUtils.lerp(0.95, 0.07, night);
+      this.hemi.color.setHex(night > 0.5 ? 0x5a6a9a : 0xffe2c0);
+      this.sun.intensity = THREE.MathUtils.lerp(1.5, 0.0, night);
+      this.sun.color.setHex(0xffc890);
+      if (this.interiorLight) this.interiorLight.intensity = THREE.MathUtils.lerp(4, 0, night);
+      for (const light of this.interior.lights) light.intensity = THREE.MathUtils.lerp(0.5, 3.8, night) * flicker;
+      this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.08, 1.0, night);
+      if (this.scene.background instanceof THREE.Color) this.scene.background.setHex(night > 0.5 ? 0x0c0e18 : 0x2a2430);
+      this.post.setLook(0.18 + night * 0.45, night * 0.5);
+    }
     this.draw();
   }
+
+  /** Where to stand on entering the current interior, and how far forward its doorway is. */
+  get interiorEntryZ(): number { return this.interior?.entryZ ?? 2.7; }
+  get interiorExitZ(): number { return this.interior?.exitZ ?? 3.55; }
 
   private chunkFor(x: number, z: number): ChunkView | undefined {
     return this.chunks.get(`${Math.floor(x / CHUNK_SIZE)},${Math.floor(z / CHUNK_SIZE)}`);

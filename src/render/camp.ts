@@ -143,6 +143,19 @@ function lanternGeometry(): THREE.BufferGeometry {
   ])!;
 }
 
+/** The camping backpack left by the door: tap it to pack the camp away. */
+function packGeometry(): THREE.BufferGeometry {
+  return mergeGeometries([
+    rbox(0.42, 0.52, 0.3, 0, 0.26, 0, 0x3f8a4a, 0.08),
+    rbox(0.44, 0.18, 0.32, 0, 0.5, 0.0, 0x2f6a38, 0.06),
+    rbox(0.28, 0.18, 0.08, 0, 0.22, 0.17, 0x2f6a38, 0.035),
+    cyl(0.09, 0.09, 0.46, 0, 0.64, -0.05, 0xe8a04a, 0, Math.PI / 2),
+    box(0.05, 0.36, 0.03, -0.12, 0.3, -0.16, 0x23482a),
+    box(0.05, 0.36, 0.03, 0.12, 0.3, -0.16, 0x23482a),
+    rbox(0.06, 0.06, 0.04, 0, 0.44, 0.17, 0xf2cf6a, 0.02),
+  ])!;
+}
+
 function fireRingGeometry(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   for (let i = 0; i < 9; i++) {
@@ -190,6 +203,7 @@ export function buildCamp(material: THREE.Material): CampModel {
   add(tableGeometry(), tx, tz, 0.15);
   add(lanternGeometry(), tx + 0.3, tz - 0.05);
   add(fireRingGeometry(), fx, fz);
+  add(packGeometry(), CAMP_LAYOUT.pack[0], CAMP_LAYOUT.pack[1], -0.5);
 
   // Flames and glows don't take lighting.
   const flameMaterial = new THREE.MeshBasicMaterial({ color: 0xff8a20, transparent: true, opacity: 0.92 });

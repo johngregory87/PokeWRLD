@@ -8,7 +8,7 @@ import { bar, battleBackdrop, battleScene, biomeIcon, icon, sheet, statusChip, t
 import { hasSpriteCode, loadSpriteCode, portrait } from './portrait';
 import { GameAudio, type MusicScene } from './audio';
 import { itemArt, type ItemKind } from './items';
-import { CAMP_HEAL_SECONDS, CAMP_KIT_PRICE, CAMP_LAYOUT, CAMP_LEASH, campBlocks, campInFront, campSiteProblem, entersTent, findCampSite, nearChair, nearTable, tentDoorstep, toWorld, type Camp } from './camp';
+import { CAMP_HEAL_SECONDS, CAMP_KIT_PRICE, CAMP_LAYOUT, CAMP_LEASH, campBlocks, campInFront, campSiteProblem, entersTent, findCampSite, nearChair, nearPack, tentDoorstep, toWorld, type Camp } from './camp';
 import { BLACKJACK_BETS, dealHand, handValue, hit, SLOT_BETS, SLOT_SYMBOLS, slotPayout, spinReels, stand, type BlackjackHand, type Card, type SlotSymbol } from './casino';
 import { steer } from './controls';
 
@@ -1118,7 +1118,7 @@ function renderPanel(): void {
       ['rod', 'Fishing Rod', game.data.rod, 'Fish from the shore with F'],
       ['tracker', 'Pokémon Tracker', game.data.tracker, 'Track species from the Pokédex'],
       ['raft', 'Raft', game.data.surf, 'Sail across rivers, lakes and seas'],
-      ['camp', 'Camping Kit', !!game.data.campKit, game.data.camp ? 'Your tent is pitched — pack it up at the camp table' : 'Pitch a tent out in the wild'],
+      ['camp', 'Camping Kit', !!game.data.campKit, game.data.camp ? 'Your tent is pitched — use the backpack by the door to pack up' : 'Pitch a tent out in the wild'],
     ];
     const owned = items.filter(([, , count]) => count > 0);
     const keys = keyItems.filter(([, , has]) => has);
@@ -1127,7 +1127,7 @@ function renderPanel(): void {
         <h3>Items</h3>
         ${owned.length ? `<div class="bag-grid-panel">${owned.map(([kind, name, count, detail]) => `<div class="bag-item">${itemArt(kind)}<div><strong>${name}</strong><small>${detail}</small></div><span class="bag-count">× ${count}</span></div>`).join('')}</div>` : '<p class="muted">Your bag is empty. Visit a Poké Mart to stock up.</p>'}
         <h3>Key items</h3>
-        ${keys.length ? `<div class="bag-grid-panel">${keys.map(([kind, name, , detail]) => `<div class="bag-item">${itemArt(kind)}<div><strong>${name}</strong><small>${detail}</small></div>${kind === 'camp' ? (game.data.camp ? `<button class="btn-small" data-action="pack-tent">Pack up</button>` : `<button class="btn-small btn-primary" data-action="pitch-tent">${icon('tent')}Pitch tent</button>`) : ''}</div>`).join('')}</div>` : '<p class="muted">No key items yet — the Poké Mart sells a Fishing Rod, a Tracker and a Raft.</p>'}` });
+        ${keys.length ? `<div class="bag-grid-panel">${keys.map(([kind, name, , detail]) => `<div class="bag-item">${itemArt(kind)}<div><strong>${name}</strong><small>${detail}</small></div>${kind === 'camp' ? (game.data.camp ? '' : `<button class="btn-small btn-primary" data-action="pitch-tent">${icon('tent')}Pitch tent</button>`) : ''}</div>`).join('')}</div>` : '<p class="muted">No key items yet — the Poké Mart sells a Fishing Rod, a Tracker and a Raft.</p>'}` });
   } else if (panel === 'settings') {
     dialogElement.innerHTML = sheet({ theme: 'settings', icon: 'settings', title: 'Settings', subtitle: 'Display, sound and controls',
       body: `<div class="setting-list">
@@ -1192,8 +1192,8 @@ function renderPanel(): void {
       footer: `<button class="${campResting ? '' : 'btn-primary'}" data-action="camp-rest" ${!campResting && !hurt.length ? 'disabled' : ''}>${icon('heart')}${campResting ? 'Stop resting' : 'Start resting'}</button>` });
   } else if (panel === 'camp') {
     dialogElement.innerHTML = sheet({ theme: 'inn', icon: 'tent', title: 'Your camp', subtitle: 'Tent · chair · table · campfire',
-      body: `<div class="speech">The campfire crackles away. Step into the tent to sleep or rest your Pokémon, or sit in the chair for a while.</div>
-        <p class="muted">You can wander up to ${CAMP_LEASH} steps from camp. Pack up when you're ready to move on.</p>`,
+      body: `<div class="speech">Ready to move on? Everything — tent, chair, table and campfire — packs away into your backpack.</div>
+        <p class="muted">You can wander up to ${CAMP_LEASH} steps from camp while it's pitched.</p>`,
       footer: `<button class="btn-primary" data-action="pack-tent">${icon('tent')}Pack up camp</button>` });
   } else if (panel === 'travel' && activeBuilding) {
     const tickets = ticketsToday(activeBuilding);
@@ -1306,7 +1306,7 @@ function interact(): void {
   if (view.sitting) { standUp(); return; }
   const camp = game.data.camp;
   if (camp && nearChair(camp, game.data.x, game.data.z)) { sitDown(camp); return; }
-  if (camp && nearTable(camp, game.data.x, game.data.z)) { panel = 'camp'; audio.play('menu'); renderPanel(); return; }
+  if (camp && nearPack(camp, game.data.x, game.data.z)) { panel = 'camp'; audio.play('menu'); renderPanel(); return; }
   const trader = view.nearbyTrader(game.data.x, game.data.z);
   if (trader) {
     activeTrader = trader;
@@ -1413,7 +1413,7 @@ function pitchTent(): void {
 function packUpTent(): void {
   const camp = game.data.camp;
   if (!camp) return;
-  if (Math.hypot(game.data.x - camp.x, game.data.z - camp.z) > 6) { showMessage('Walk back to your tent to pack it up.'); return; }
+  if (!nearPack(camp, game.data.x, game.data.z)) { showMessage('Walk back to the backpack by your tent to pack up.'); return; }
   if (view.sitting) standUp();
   game.data.camp = null;
   view.setCamp(null);
@@ -2109,7 +2109,7 @@ function frame(now: number): void {
       const nx = inside.px + mx * speed * dt;
       const nz = inside.pz + mz * speed * dt;
       if (view.canWalkInside(nx, inside.pz)) inside.px = nx;
-      if (nz >= 3.55 && mz > 0 && Math.abs(inside.px) < 0.85) {
+      if (nz >= view.interiorExitZ && mz > 0 && Math.abs(inside.px) < 0.85) {
         const building = inside.tent ? null : world.buildingAt(inside.x, inside.z);
         view.exitBuilding();
         if (inside.tent) campResting = false;
@@ -2132,8 +2132,9 @@ function frame(now: number): void {
       const camp = game.data.camp;
       if (camp && entersTent(camp, game.data.x, game.data.z, nx, nz)) {
         const tent = tentBuilding(camp);
-        game.data.inside = { x: tent.x, z: tent.z, px: 0, pz: 2.7, tent: true };
+        game.data.inside = { x: tent.x, z: tent.z, px: 0, pz: 1.95, tent: true };
         view.enterBuilding(tent);
+        game.data.inside.pz = view.interiorEntryZ;
         audio.play('door');
         showMessage('Inside your tent. Sleep on the camp bed, or rest your Pokémon at the table.');
         save();
@@ -2199,8 +2200,8 @@ function frame(now: number): void {
     const bush = trader ? null : nearbyBush();
     const campHere = game.data.camp;
     const chair = campHere && !view.sitting && nearChair(campHere, game.data.x, game.data.z);
-    const table = campHere && !chair && nearTable(campHere, game.data.x, game.data.z);
-    hintLabel = view.sitting ? 'Get up' : chair ? 'Sit in the camping chair' : table ? 'Camp options' : trader ? 'Talk to the trader' : bush ? (bush.ripe ? 'Pick berries' : 'Check the bush') : '';
+    const pack = campHere && !chair && nearPack(campHere, game.data.x, game.data.z);
+    hintLabel = view.sitting ? 'Get up' : chair ? 'Sit in the camping chair' : pack ? 'Pack up camp' : trader ? 'Talk to the trader' : bush ? (bush.ripe ? 'Pick berries' : 'Check the bush') : '';
     const sailing = tile.kind === 'water';
     if (baitButton.hidden === sailing) baitButton.hidden = !sailing;
     const byWater = !sailing && world.isWaterEdge(game.data.x, game.data.z);
@@ -2268,6 +2269,14 @@ if (import.meta.env.DEV) {
         }
       }
       return 'none';
+    },
+    enterTent() {
+      const camp = game.data.camp;
+      if (!camp) return false;
+      const tent = tentBuilding(camp);
+      game.data.inside = { x: tent.x, z: tent.z, px: 0, pz: 1.95, tent: true };
+      view.enterBuilding(tent);
+      return true;
     },
     goToCampSpot(this: { teleport(x: number, z: number, heading?: number): void }) {
       game.data.campKit = true;

@@ -388,7 +388,7 @@ export class World {
     if (settlement && !building && kind === 'ground') {
       const f = settlement.kind === 'city' ? 8 : 9;
       const dx = x - settlement.x, dz = z - settlement.z;
-      if ((dx === f && dz === -2) || (dx === -f && dz === 2)) { feature = 'bench'; facing = dz < 0 ? Math.PI : 0; }
+      if ((dx === f && dz === -2) || (dx === -f && dz === 2)) { feature = 'bench'; facing = dz < 0 ? 0 : Math.PI; } // Seat faces the street.
       else if (dx === -f && dz === -f) feature = 'well';
     }
     // Signposts beside each road into a settlement.

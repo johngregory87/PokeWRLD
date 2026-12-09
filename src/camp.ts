@@ -20,6 +20,8 @@ export const CAMP_LAYOUT = {
   fire: [1.35, 2.85] as const,
   chair: [2.45, 3.55] as const,
   table: [-1.7, 2.1] as const,
+  /** The camping backpack by the door: use it to pack the camp away. */
+  pack: [0.95, 1.55] as const,
 };
 
 export function toLocal(camp: Camp, x: number, z: number): [number, number] {
@@ -41,6 +43,7 @@ export function campBlocks(camp: Camp, x: number, z: number): boolean {
   if (Math.hypot(lx - CAMP_LAYOUT.fire[0], lz - CAMP_LAYOUT.fire[1]) < 0.6) return true;
   if (Math.abs(lx - CAMP_LAYOUT.table[0]) < 0.55 && Math.abs(lz - CAMP_LAYOUT.table[1]) < 0.4) return true;
   if (Math.hypot(lx - CAMP_LAYOUT.chair[0], lz - CAMP_LAYOUT.chair[1]) < 0.32) return true;
+  if (Math.hypot(lx - CAMP_LAYOUT.pack[0], lz - CAMP_LAYOUT.pack[1]) < 0.3) return true;
   return false;
 }
 
@@ -62,9 +65,9 @@ export function nearChair(camp: Camp, x: number, z: number): boolean {
   return Math.hypot(lx - CAMP_LAYOUT.chair[0], lz - CAMP_LAYOUT.chair[1]) < 1.0;
 }
 
-export function nearTable(camp: Camp, x: number, z: number): boolean {
+export function nearPack(camp: Camp, x: number, z: number): boolean {
   const [lx, lz] = toLocal(camp, x, z);
-  return Math.hypot(lx - CAMP_LAYOUT.table[0], lz - CAMP_LAYOUT.table[1]) < 1.15;
+  return Math.hypot(lx - CAMP_LAYOUT.pack[0], lz - CAMP_LAYOUT.pack[1]) < 0.95;
 }
 
 /** Points that must be on clear ground: the tent's floor and each prop, in the tent's frame. */
