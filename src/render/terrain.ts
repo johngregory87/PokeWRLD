@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CHUNK_SIZE, type Biome, type Tile, type World } from '../world';
+import { CHUNK_SIZE, doorDirection, type Biome, type Tile, type World } from '../world';
 import { fbm, valueNoise } from './noise';
 
 export const WATER_LEVEL = -0.2;
@@ -105,7 +105,15 @@ export function buildTerrain(world: World, cx: number, cz: number): ChunkTerrain
     const key = `${t.settlement.x},${t.settlement.z}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    for (const b of world.buildings(t.settlement)) for (let dz = 2; dz <= 3; dz++) paths.add(`${b.x},${b.z + dz}`);
+    for (const b of world.buildings(t.settlement)) {
+      // Lay the garden path from the front door out to the street, whichever way the door faces.
+      const [fx, fz] = doorDirection(b);
+      for (let k = 2; k <= 9; k++) {
+        const tx = b.x + fx * k, tz = b.z + fz * k;
+        if (world.tile(tx, tz).kind === 'plaza') break;
+        paths.add(`${tx},${tz}`);
+      }
+    }
   }
 
   const infoCache = new Map<number, TileInfo>();

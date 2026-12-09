@@ -686,3 +686,27 @@ body.travelling::after { content: ''; position: fixed; inset: 0; z-index: 50; po
   .trade-row .trade-mon:first-of-type { grid-column: 1 / 2; }
   .trade-swap { display: none; }
 }
+
+/* ───────── Camping ───────── */
+#camp-marker { position: fixed; z-index: 3; transform: translate(-50%, -50%); display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: var(--paper); border: 2.5px solid var(--ink); box-shadow: 0 3px 0 var(--ink), var(--shadow); pointer-events: none; color: #e8823a; }
+#camp-marker[hidden] { display: none; }
+#camp-marker .camp-marker-icon .icon { width: 24px; height: 24px; margin-top: -6px; }
+#camp-marker small { position: absolute; bottom: 4px; font-size: 10px; font-weight: 900; color: var(--ink); }
+#camp-marker .camp-marker-arrow { position: absolute; inset: 0; transform: rotate(var(--angle, 0rad)); }
+#camp-marker .camp-marker-arrow::after { content: ''; position: absolute; right: -11px; top: 50%; transform: translateY(-50%); border: 8px solid transparent; border-left: 10px solid var(--ink); }
+#rest-pill { position: fixed; z-index: 3; left: 50%; top: 18px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 999px; background: #fff1f0; border: 2.5px solid var(--ink); box-shadow: 0 3px 0 var(--ink); font-weight: 900; font-size: 14px; }
+#rest-pill[hidden] { display: none; }
+#rest-pill .icon { width: 18px; height: 18px; color: var(--red); animation: nudge 1.6s ease-in-out infinite; }
+.sleep-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.sleep-options button { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; }
+@media (max-width: 700px), (pointer: coarse) { #rest-pill { top: auto; bottom: calc(220px + env(safe-area-inset-bottom)); font-size: 13px; } }
+
+/* ───────── Developer tools ───────── */
+.dev-tools { display: grid; gap: 10px; padding: 12px; border-radius: 16px; background: #f1ecff; border: 2px dashed #8a6ad0; }
+.dev-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dev-row > strong { width: 90px; font-size: 13px; }
+.dev-row input { min-height: 36px; border-radius: 10px; border: 2px solid var(--line); padding: 0 10px; font: inherit; font-weight: 700; background: #fff; }
+.dev-row input#dev-species { width: 150px; }
+.dev-row input#dev-level { width: 70px; }
+.dev-check { display: flex; align-items: center; gap: 4px; font-weight: 800; font-size: 13px; }
+#dev-pin { width: 90px; letter-spacing: .3em; text-align: center; }

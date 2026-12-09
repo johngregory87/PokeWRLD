@@ -1,8 +1,8 @@
-export type ItemKind = 'poke' | 'great' | 'ultra' | 'potion' | 'stone' | 'cable' | 'rod' | 'tracker' | 'raft' | 'berry';
+export type ItemKind = 'poke' | 'great' | 'ultra' | 'potion' | 'stone' | 'cable' | 'rod' | 'tracker' | 'raft' | 'berry' | 'camp';
 
 const names: Record<ItemKind, string> = {
   poke: 'Poké Ball', great: 'Great Ball', ultra: 'Ultra Ball', potion: 'Potion', stone: 'Evolution Item',
-  cable: 'Link Cable', rod: 'Fishing Rod', tracker: 'Pokémon Tracker', raft: 'Raft', berry: 'Berry',
+  cable: 'Link Cable', rod: 'Fishing Rod', tracker: 'Pokémon Tracker', raft: 'Raft', berry: 'Berry', camp: 'Camping Kit',
 };
 
 function ballArt(top: string, accent: string, detail: string): string {
@@ -16,6 +16,11 @@ function ballArt(top: string, accent: string, detail: string): string {
 }
 
 const pictures: Record<ItemKind, string> = {
+  camp: `<ellipse cx="32" cy="55" rx="24" ry="4" fill="#071621" opacity=".24"/>
+    <path d="M8 52 L30 14 L52 52 Z" fill="#e8823a" stroke="#7a3a14" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M30 14 L52 52 L58 50 L36 14 Z" fill="#c86a2a" stroke="#7a3a14" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M22 52 L30 34 L38 52 Z" fill="#3a2418"/><path d="M30 14v-4" stroke="#7a3a14" stroke-width="3" stroke-linecap="round"/>
+    <path d="M12 52h40" stroke="#7a3a14" stroke-width="2.5" stroke-linecap="round"/>`,
   berry: `<ellipse cx="32" cy="55" rx="18" ry="4" fill="#071621" opacity=".24"/>
     <path d="M32 18c-3-6-9-9-15-8 2 6 7 9 15 8z" fill="#5bb04a" stroke="#2f6a30" stroke-width="2"/><path d="M32 18c3-7 9-10 16-8-3 6-8 9-16 8z" fill="#6fc455" stroke="#2f6a30" stroke-width="2"/>
     <circle cx="25" cy="36" r="11" fill="#3e5fd8" stroke="#22307a" stroke-width="2.5"/><circle cx="39" cy="38" r="12" fill="#e0303f" stroke="#7a1a24" stroke-width="2.5"/>

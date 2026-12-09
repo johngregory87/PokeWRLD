@@ -4,7 +4,7 @@ import { CharacterFactory, type CharacterRig } from './characters';
 import type { Building } from './world';
 import { stylize } from './render/shading';
 
-export type InteriorInteraction = 'shop' | 'nurse' | 'pc' | 'house' | 'inn' | 'slots' | 'blackjack' | 'travel' | 'trade' | null;
+export type InteriorInteraction = 'shop' | 'nurse' | 'pc' | 'house' | 'inn' | 'slots' | 'blackjack' | 'travel' | 'trade' | 'campbed' | 'healtable' | null;
 
 const tmp = new THREE.Color();
 
@@ -44,15 +44,16 @@ export class InteriorScene {
     const kind = building.kind;
     const seed = Math.abs(building.x * 17 + building.z * 31) | 0;
     const hotel = kind === 'inn' && building.city === true;
-    const wall = kind === 'travel' ? 0xe8f4fb : kind === 'trade' ? 0xeaf3ec : kind === 'centre' ? 0xfff4ec : kind === 'shop' ? 0xeef4f6 : kind === 'casino' ? 0x4a2a5a : hotel ? 0xe8e0d2 : kind === 'inn' ? 0xf4e4c8 : [0xf1e2c6, 0xe7eadb, 0xf2dccf][seed % 3];
-    const wainscot = kind === 'travel' ? 0x2f8fb0 : kind === 'trade' ? 0x3f9a6a : kind === 'centre' ? 0xf28b86 : kind === 'shop' ? 0x8fb7da : kind === 'casino' ? 0x2a1636 : hotel ? 0x2f3f5f : kind === 'inn' ? 0x7a8f5a : [0x9b7a5a, 0x6f8f7a, 0xa0705f][seed % 3];
-    const trim = kind === 'travel' ? 0xf2a23a : kind === 'trade' ? 0x2a6f8a : kind === 'centre' ? 0xe2463f : kind === 'shop' ? 0x2f6fcf : kind === 'casino' ? 0xe8b830 : hotel ? 0xc9a24a : kind === 'inn' ? 0x6b4b34 : 0x6b4b34;
+    const wall = kind === 'tent' ? 0x7aa05e : kind === 'travel' ? 0xe8f4fb : kind === 'trade' ? 0xeaf3ec : kind === 'centre' ? 0xfff4ec : kind === 'shop' ? 0xeef4f6 : kind === 'casino' ? 0x4a2a5a : hotel ? 0xe8e0d2 : kind === 'inn' ? 0xf4e4c8 : [0xf1e2c6, 0xe7eadb, 0xf2dccf][seed % 3];
+    const wainscot = kind === 'tent' ? 0x5f8548 : kind === 'travel' ? 0x2f8fb0 : kind === 'trade' ? 0x3f9a6a : kind === 'centre' ? 0xf28b86 : kind === 'shop' ? 0x8fb7da : kind === 'casino' ? 0x2a1636 : hotel ? 0x2f3f5f : kind === 'inn' ? 0x7a8f5a : [0x9b7a5a, 0x6f8f7a, 0xa0705f][seed % 3];
+    const trim = kind === 'tent' ? 0x8a6a44 : kind === 'travel' ? 0xf2a23a : kind === 'trade' ? 0x2a6f8a : kind === 'centre' ? 0xe2463f : kind === 'shop' ? 0x2f6fcf : kind === 'casino' ? 0xe8b830 : hotel ? 0xc9a24a : kind === 'inn' ? 0x6b4b34 : 0x6b4b34;
 
     // Floor.
     for (let ix = 0; ix < 10; ix++) for (let iz = 0; iz < 8; iz++) {
       const x = -4.5 + ix, z = -3.5 + iz;
       let c: number;
-      if (kind === 'casino') c = (ix + iz) % 2 ? 0x8a1f2f : 0x7a1a28;
+      if (kind === 'tent') c = (ix + iz) % 2 ? 0x3f6f8f : 0x3a6888;
+      else if (kind === 'casino') c = (ix + iz) % 2 ? 0x8a1f2f : 0x7a1a28;
       else if (kind === 'travel') c = (ix + iz) % 2 ? 0xf4efe4 : 0xd8ecf2;
       else if (kind === 'trade') c = (ix + iz) % 2 ? 0xe4efe6 : 0xcfe2d4;
       else if (hotel) c = (ix + iz) % 2 ? 0x2f4870 : 0x2a4066;
@@ -86,6 +87,13 @@ export class InteriorScene {
     // Back windows.
     for (const x of [-3.55, 3.55]) {
       if (kind === 'centre' && x > 0) continue;
+      if (kind === 'tent') {
+        // Mesh vent flaps instead of glass windows.
+        this.box(1.2, 0.8, 0.06, x, 1.8, -3.93, 0x4f6f42);
+        this.glow(1.0, 0.62, 0.07, x, 1.8, -3.9, 0x9fc0a0);
+        for (let k = -2; k <= 2; k++) this.box(0.02, 0.62, 0.08, x + k * 0.2, 1.8, -3.88, 0x4f6f42);
+        continue;
+      }
       this.box(1.3, 0.95, 0.08, x, 1.75, -3.92, 0xffffff);
       this.glow(1.12, 0.78, 0.09, x, 1.75, -3.9, 0xbfe6ff);
       this.box(0.05, 0.78, 0.1, x, 1.75, -3.88, 0xffffff);
@@ -101,6 +109,7 @@ export class InteriorScene {
     else if (kind === 'casino') this.casino();
     else if (kind === 'travel') this.travel();
     else if (kind === 'trade') this.tradeHall();
+    else if (kind === 'tent') this.tent();
     else this.house(seed);
 
     const merged = mergeGeometries(this.solid)!;
@@ -126,10 +135,11 @@ export class InteriorScene {
     const outfit = kind === 'travel' ? 3 : kind === 'trade' ? 6 : kind === 'centre' ? 1 : kind === 'shop' ? 4 : kind === 'inn' ? 2 : kind === 'casino' ? 5 : [2, 3, 5, 6][seed % 4];
     this.resident = characters.create(outfit, false);
     this.resident.root.scale.setScalar(1.2);
-    const spot: Record<string, [number, number]> = { house: [1.5, -1.5], centre: [0, -2.75], shop: [1.65, -2.75], inn: [-3.0, -2.85], casino: [0, -2.95], travel: [0, -2.75], trade: [0, -2.75] };
+    const spot: Record<string, [number, number]> = { tent: [0, 0], house: [1.5, -1.5], centre: [0, -2.75], shop: [1.65, -2.75], inn: [-3.0, -2.85], casino: [0, -2.95], travel: [0, -2.75], trade: [0, -2.75] };
     this.resident.root.position.set(spot[kind][0], 0, spot[kind][1]);
     this.resident.root.rotation.y = 0;
     this.group.add(this.resident.root);
+    if (kind === 'tent') this.resident.root.visible = false;
     if (kind === 'trade') {
       for (const [x, z, ry, outfitIndex] of [[-3.6, 1.2, Math.PI / 2, 2], [3.6, 0.4, -Math.PI / 2, 5], [3.6, 2.2, -Math.PI / 2, 3], [-3.6, -0.4, Math.PI / 2, 4]] as const) {
         const rig = characters.create(outfitIndex, true);
@@ -140,6 +150,47 @@ export class InteriorScene {
         this.extras.push(rig);
       }
     }
+  }
+
+  private tent(): void {
+    // Poles at the corners and a ridge pole overhead, with seams down the canvas.
+    for (const x of [-4.85, 4.85]) for (const z of [-3.85, 3.7]) this.cyl(0.06, 0.06, 2.8, x, 1.4, z, 0x8a6a44, 8);
+    for (const x of [-2.5, 0, 2.5]) this.box(0.04, 2.6, 0.04, x, 1.35, -3.9, 0x5f8548);
+    // Camp bed (interaction 'campbed'): blocked x < -2.4, -3.5 < z < -1.3.
+    this.box(2.2, 0.08, 1.0, -3.55, 0.48, -2.4, 0x6a8a5a);
+    for (const x of [-4.55, -2.55]) for (const z of [-2.85, -1.95]) {
+      this.box(0.05, 0.5, 0.05, x, 0.24, z, 0x4a4f58);
+    }
+    this.box(2.1, 0.1, 0.92, -3.55, 0.57, -2.4, 0x3f7fd0);
+    this.box(1.3, 0.12, 0.9, -3.2, 0.64, -2.4, 0xe8a04a);
+    this.box(0.5, 0.14, 0.7, -4.35, 0.66, -2.4, 0xf4efe4);
+    // Healing table (interaction 'healtable'): blocked x > 2.6, -3.5 < z < -1.6.
+    this.box(1.8, 0.07, 0.95, 3.6, 0.82, -2.55, 0xb08050);
+    for (const x of [2.8, 4.4]) for (const z of [-3.0, -2.1]) this.box(0.06, 0.8, 0.06, x, 0.4, z, 0x7a5638);
+    this.box(0.6, 0.32, 0.4, 3.2, 1.0, -2.6, 0xf4f1ea);
+    this.box(0.62, 0.06, 0.42, 3.2, 1.18, -2.6, 0xe2463f);
+    this.box(0.08, 0.2, 0.06, 3.2, 1.0, -2.39, 0xe2463f);
+    this.box(0.2, 0.06, 0.06, 3.2, 1.0, -2.38, 0xe2463f);
+    for (const [x, c] of [[3.85, 0x7fd0f0], [4.05, 0xb07ae8], [4.25, 0x7fe08a]] as const) {
+      this.cyl(0.06, 0.07, 0.22, x, 0.97, -2.75, c, 10);
+      this.cyl(0.03, 0.03, 0.06, x, 1.11, -2.75, 0xf4f1ea, 8);
+    }
+    this.box(0.5, 0.03, 0.35, 3.9, 0.87, -2.25, 0xf4ecd8);
+    this.ball(0.09, 3.55, 0.92, -2.25, 0x4f9a43);
+    // Lantern on a crate, a cooler, a rolled sleeping mat, a backpack and a little stove.
+    this.box(0.6, 0.5, 0.5, -4.2, 0.25, 1.6, 0x9a7048);
+    this.box(0.62, 0.05, 0.52, -4.2, 0.51, 1.6, 0x7a5638);
+    this.cyl(0.1, 0.12, 0.25, -4.2, 0.66, 1.6, 0x2e3540, 10);
+    this.glow(0.12, 0.16, 0.12, -4.2, 0.68, 1.6, 0xffd27a);
+    this.box(0.7, 0.45, 0.42, 4.2, 0.23, 1.3, 0x2f8fd0);
+    this.box(0.72, 0.08, 0.44, 4.2, 0.48, 1.3, 0xf4f1ea);
+    this.cyl(0.18, 0.18, 0.9, -4.3, 0.18, -0.4, 0xe8a04a, 12, 0, Math.PI / 2);
+    this.box(0.45, 0.55, 0.28, 4.3, 0.28, -0.4, 0xc4553f);
+    this.box(0.47, 0.18, 0.3, 4.3, 0.5, -0.4, 0x9a3f30);
+    this.box(0.4, 0.12, 0.3, 2.0, 0.06, 2.6, 0x4a4f58);
+    this.cyl(0.12, 0.12, 0.12, 2.0, 0.18, 2.6, 0x8a8f98, 10);
+    // Groundsheet rug.
+    this.rug(3.4, 2.4, -0.4, 0.4, 0xe8a04a, 0xf4ecd8);
   }
 
   private travel(): void {
@@ -224,8 +275,10 @@ export class InteriorScene {
     this.solid.push(colour(g, c, 0.025, Math.floor(x * 13 + z * 7 + y * 3)));
   }
 
-  private cyl(rt: number, rb: number, h: number, x: number, y: number, z: number, c: number, segments = 12): void {
+  private cyl(rt: number, rb: number, h: number, x: number, y: number, z: number, c: number, segments = 12, rx = 0, rz = 0): void {
     const g = new THREE.CylinderGeometry(rt, rb, h, segments);
+    if (rx) g.rotateX(rx);
+    if (rz) g.rotateZ(rz);
     g.translate(x, y, z);
     this.solid.push(colour(g, c));
   }
@@ -498,6 +551,14 @@ export class InteriorScene {
       if (x > 3.9 && z > 0.3 && z < 1.9) return false;
       if (x < -2.6 && z > 2.25) return false;
     }
+    if (this.building.kind === 'tent') {
+      if (x < -2.35 && z > -3.5 && z < -1.75) return false;
+      if (x > 2.6 && z > -3.5 && z < -1.95) return false;
+      if (x < -3.75 && z > 1.2 && z < 2.0) return false;
+      if (x > 3.75 && z > 0.95 && z < 1.65) return false;
+      if (x < -3.75 && z > -0.75 && z < -0.05) return false;
+      if (x > 3.95 && z > -0.65 && z < -0.15) return false;
+    }
     if (this.building.kind === 'travel') {
       if (Math.abs(x) < 2.6 && z > -2.3 && z < -1.0) return false;
       if (Math.hypot(x - 3.4, z - 1.4) < 0.75) return false;
@@ -525,6 +586,9 @@ export class InteriorScene {
     } else if (this.building.kind === 'inn') {
       if (x < -1.1 && z > -1.0 && z < 0.25) return 'inn';
       if (x > 3.0 && z > 0.1 && z < 2.1) return 'pc';
+    } else if (this.building.kind === 'tent') {
+      if (x < -2.1 && z > -2.6 && z < -0.9) return 'campbed';
+      if (x > 2.3 && z > -2.6 && z < -1.0) return 'healtable';
     } else if (this.building.kind === 'travel') {
       if (Math.abs(x) < 2.6 && z > -1.0 && z < 0.25) return 'travel';
     } else if (this.building.kind === 'trade') {

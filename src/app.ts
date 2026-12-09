@@ -1,13 +1,14 @@
 import './style.css';
 import { BALLS, BERRY_REGROW_HOURS, Game, isNocturnal, sellPrice, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData } from './game';
 import { dexNumber, displayName, encounterPool, habitat as speciesHabitat, isReleased, minimumWildLevel, rarityOf, RELEASED_COUNT, RELEASED_SPECIES, releasedId, ROSTER_VERSION, SPECIES_COUNT, species, STARTER_IDS } from './species';
-import { World, type Biome, type Building, type TraderSite } from './world';
+import { doorstep, World, type Biome, type Building, type TraderSite } from './world';
 import { WorldView, type GraphicsQuality } from './view';
 import { WEATHER_LABELS, weatherFor, type Weather } from './render/sky';
 import { bar, battleBackdrop, battleScene, biomeIcon, icon, sheet, statusChip, typeChip, typeColour } from './ui';
 import { hasSpriteCode, loadSpriteCode, portrait } from './portrait';
 import { GameAudio, type MusicScene } from './audio';
 import { itemArt, type ItemKind } from './items';
+import { CAMP_HEAL_SECONDS, CAMP_KIT_PRICE, CAMP_LAYOUT, CAMP_LEASH, campBlocks, campInFront, campSiteProblem, entersTent, findCampSite, nearChair, nearTable, tentDoorstep, toWorld, type Camp } from './camp';
 import { BLACKJACK_BETS, dealHand, handValue, hit, SLOT_BETS, SLOT_SYMBOLS, slotPayout, spinReels, stand, type BlackjackHand, type Card, type SlotSymbol } from './casino';
 import { steer } from './controls';
 
@@ -37,7 +38,7 @@ const overlayElement = document.querySelector<HTMLDivElement>('#overlay')!;
 const dialogElement = document.querySelector<HTMLDivElement>('#dialog')!;
 const keys = new Set<string>();
 
-type Panel = 'starter' | 'party' | 'bag' | 'dex' | 'centre' | 'pc' | 'shop' | 'house' | 'inn' | 'casino' | 'travel' | 'trade' | 'trader' | 'settings' | null;
+type Panel = 'starter' | 'party' | 'bag' | 'dex' | 'centre' | 'pc' | 'shop' | 'house' | 'inn' | 'casino' | 'travel' | 'trade' | 'trader' | 'settings' | 'campbed' | 'healtable' | 'camp' | null;
 let casinoTab: 'slots' | 'blackjack' = 'slots';
 let slotBet = SLOT_BETS[0];
 let blackjackBet = BLACKJACK_BETS[0];
@@ -75,7 +76,7 @@ let lastTime = performance.now();
 function randomSeed(): string { return Math.random().toString(36).slice(2, 10).toUpperCase(); }
 
 function loadSettings(): UiSettings {
-  const defaults = { largeText: false, highContrast: false, reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches, zoom: 23, music: true, effects: true, volume: 0.55, quality: 'high' as GraphicsQuality, controls: 'buttons' as 'joystick' | 'buttons' };
+  const defaults = { largeText: false, highContrast: false, reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches, zoom: 19, music: true, effects: true, volume: 0.55, quality: 'high' as GraphicsQuality, controls: 'buttons' as 'joystick' | 'buttons' };
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return defaults;
@@ -84,7 +85,7 @@ function loadSettings(): UiSettings {
       largeText: typeof value.largeText === 'boolean' ? value.largeText : defaults.largeText,
       highContrast: typeof value.highContrast === 'boolean' ? value.highContrast : defaults.highContrast,
       reducedMotion: typeof value.reducedMotion === 'boolean' ? value.reducedMotion : defaults.reducedMotion,
-      zoom: Number.isFinite(value.zoom) ? Math.max(16, Math.min(35, value.zoom!)) : defaults.zoom,
+      zoom: Number.isFinite(value.zoom) ? Math.max(12, Math.min(35, value.zoom!)) : defaults.zoom,
       music: typeof value.music === 'boolean' ? value.music : defaults.music,
       effects: typeof value.effects === 'boolean' ? value.effects : defaults.effects,
       volume: Number.isFinite(value.volume) ? Math.max(0, Math.min(1, value.volume!)) : defaults.volume,
@@ -124,6 +125,9 @@ function parseSave(raw: string): SaveData | null {
   if (!data.tracker) data.trackedSpeciesId = null;
   if (!Number.isInteger(data.trackedMisses) || data.trackedMisses < 0) data.trackedMisses = 0;
   if (!Number.isInteger(data.trackedLocationIndex) || data.trackedLocationIndex < 0 || data.trackedLocationIndex > 8) data.trackedLocationIndex = 0;
+  if (data.camp && (!Number.isFinite(data.camp.x) || !Number.isFinite(data.camp.z) || !Number.isFinite(data.camp.heading))) data.camp = null;
+  if (data.camp && !data.campKit) data.campKit = true;
+  if (data.inside?.tent && !data.camp) data.inside = undefined;
   if (data.inside && (!Number.isInteger(data.inside.x) || !Number.isInteger(data.inside.z) || !Number.isFinite(data.inside.px) || !Number.isFinite(data.inside.pz) || Math.abs(data.inside.px) > 4.5 || Math.abs(data.inside.pz) > 3.7)) data.inside = undefined;
   if (typeof data.trainerName !== 'string' || !data.trainerName.trim()) data.trainerName = 'Trainer';
   data.trainerName = data.trainerName.trim().slice(0, 14);
@@ -183,10 +187,22 @@ let world = new World(game.data.seed);
 let view = new WorldView(gameElement, world, loadSettings().quality);
 view.isBushBare = (x, z) => bushBare(x, z);
 view.setFacing(game.data.heading, true);
+/** The tent counts as a little building of its own while you're inside it. */
+function tentBuilding(camp: Camp): Building {
+  return { kind: 'tent', x: Math.round(camp.x), z: Math.round(camp.z), width: 3, depth: 3, facing: 0 };
+}
+/** Whatever building the trainer is currently inside, including their own tent. */
+function currentBuilding(): Building | null {
+  const inside = game.data.inside;
+  if (!inside) return null;
+  if (inside.tent) return game.data.camp ? tentBuilding(game.data.camp) : null;
+  return world.buildingAt(inside.x, inside.z);
+}
 function restoreInterior(): void {
+  view.setCamp(game.data.camp ?? null);
   const inside = game.data.inside;
   if (!inside) return;
-  const building = world.buildingAt(inside.x, inside.z);
+  const building = currentBuilding();
   if (building?.x === inside.x && building.z === inside.z) view.enterBuilding(building);
   else game.data.inside = undefined;
 }
@@ -698,6 +714,7 @@ function ticketsToday(building: Building): Destination[] {
 }
 
 function travelTo(seed: string, fare: number): void {
+  if (game.data.camp) { showMessage('You left your tent pitched! Go back and pack it up before travelling.'); return; }
   if (game.data.money < fare) { showMessage('You need a little more money for that ticket.'); return; }
   if (seed === game.data.seed) return;
   game.data.money -= fare;
@@ -933,6 +950,78 @@ function sleepAtInn(): void {
   save(true);
 }
 
+// ───────── Developer tools (PIN-locked, for testing) ─────────
+const DEV_PIN = '4224';
+let devUnlocked = false;
+function findSpecies(query: string): number | null {
+  const q = query.trim().toLowerCase();
+  if (!q) return null;
+  const asNumber = Number(q.replace('#', ''));
+  if (Number.isInteger(asNumber) && asNumber >= 1 && asNumber <= SPECIES_COUNT) return asNumber;
+  const exact = RELEASED_SPECIES.find((entry) => entry.name === q.replace(/\s+/g, '-') || displayName(entry.name).toLowerCase() === q);
+  return (exact ?? RELEASED_SPECIES.find((entry) => entry.name.startsWith(q.replace(/\s+/g, '-'))))?.id ?? null;
+}
+function devToolsMarkup(): string {
+  if (!devUnlocked) return `<div class="setting"><span>Locked<small>Enter the PIN to open testing tools</small></span>
+    <div class="seed-row"><input id="dev-pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="Developer PIN" placeholder="PIN" /><button class="btn-small" data-action="dev-unlock">Unlock</button></div></div>`;
+  const btn = (action: string, label: string, value = '') => `<button class="btn-small" data-action="${action}" data-value="${value}">${label}</button>`;
+  return `<div class="dev-tools">
+    <div class="dev-row"><strong>Money</strong>${btn('dev-money', '+₽1,000', '1000')}${btn('dev-money', '+₽10,000', '10000')}${btn('dev-money', '+₽100,000', '100000')}</div>
+    <div class="dev-row"><strong>Items</strong>${btn('dev-item', '+10 Poké Balls', 'balls')}${btn('dev-item', '+10 Great Balls', 'greatBalls')}${btn('dev-item', '+10 Ultra Balls', 'ultraBalls')}${btn('dev-item', '+10 Potions', 'potions')}${btn('dev-item', '+10 Berries', 'berries')}${btn('dev-item', '+5 Evolution Items', 'stones')}${btn('dev-item', '+5 Link Cables', 'linkCables')}</div>
+    <div class="dev-row"><strong>Key items</strong>${btn('dev-keys', 'Give rod, tracker, raft & camping kit')}</div>
+    <div class="dev-row"><strong>Pokémon</strong><input id="dev-species" placeholder="Name or number" aria-label="Species" /><input id="dev-level" type="number" min="1" max="100" value="20" aria-label="Level" /><label class="dev-check"><input id="dev-shiny" type="checkbox" /> Shiny</label>${btn('dev-spawn', 'Add to party')}${btn('dev-battle', 'Wild battle')}</div>
+    <div class="dev-row"><strong>Party</strong>${btn('dev-heal', 'Heal & revive all')}${btn('dev-hurt', 'Hurt all (testing healing)')}${btn('dev-levelup', 'Party +5 levels')}</div>
+    <div class="dev-row"><strong>Time</strong>${btn('dev-time', 'Morning', '7')}${btn('dev-time', 'Noon', '12')}${btn('dev-time', 'Evening', '19')}${btn('dev-time', 'Night', '23')}</div>
+    <div class="dev-row"><strong>Weather</strong>${btn('dev-weather', 'Natural', '')}${(['clear', 'cloudy', 'rain', 'storm', 'snow', 'fog', 'sandstorm'] as Weather[]).map((w) => btn('dev-weather', WEATHER_LABELS[w], w)).join('')}</div>
+    <div class="dev-row"><strong>Pokédex</strong>${btn('dev-dex', 'Mark all as seen')}</div>
+    <div class="dev-row">${btn('dev-lock', 'Lock developer tools')}</div>
+  </div>`;
+}
+function devAction(action: string, target: HTMLElement): void {
+  const value = target.dataset.value ?? '';
+  const d = game.data;
+  if (action === 'dev-unlock') {
+    const pin = dialogElement.querySelector<HTMLInputElement>('#dev-pin')?.value ?? '';
+    if (pin === DEV_PIN) { devUnlocked = true; audio.play('reveal'); showMessage('Developer tools unlocked.'); }
+    else { audio.play('run'); showMessage('That PIN isn\'t right.'); }
+  } else if (action === 'dev-lock') devUnlocked = false;
+  else if (action === 'dev-money') { d.money += Number(value); showMessage(`Added ₽${Number(value).toLocaleString()}.`); }
+  else if (action === 'dev-item') {
+    const amount = value === 'stones' || value === 'linkCables' ? 5 : 10;
+    const record = d as unknown as Record<string, number>;
+    record[value] = (record[value] ?? 0) + amount;
+    showMessage('Items added to your bag.');
+  } else if (action === 'dev-keys') { d.rod = true; d.tracker = true; d.surf = true; d.campKit = true; showMessage('Key items added.'); }
+  else if (action === 'dev-spawn' || action === 'dev-battle') {
+    const id = findSpecies(dialogElement.querySelector<HTMLInputElement>('#dev-species')?.value ?? '');
+    const level = Math.max(1, Math.min(100, Math.round(Number(dialogElement.querySelector<HTMLInputElement>('#dev-level')?.value) || 20)));
+    const shiny = dialogElement.querySelector<HTMLInputElement>('#dev-shiny')?.checked ?? false;
+    if (!id) { showMessage('No Pokémon matches that name or number.'); return; }
+    if (action === 'dev-battle') {
+      if (game.data.inside) { showMessage('Head outside to start a wild battle.'); return; }
+      panel = null;
+      game.devWildBattle(id, level, shiny);
+      renderPanel();
+      renderBattle();
+      return;
+    }
+    const mon = makePokemon(id, level, shiny);
+    if (d.party.length < 6) d.party.push(mon); else d.storage.push(mon);
+    if (!d.caught.includes(id)) d.caught.push(id);
+    if (!d.seen.includes(id)) d.seen.push(id);
+    if (shiny) { if (!d.shinySeen.includes(id)) d.shinySeen.push(id); if (!d.shinyCaught.includes(id)) d.shinyCaught.push(id); }
+    showMessage(`${monName(mon)} (Lv ${level}) joined your ${d.party.includes(mon) ? 'party' : 'PC storage'}.`);
+  } else if (action === 'dev-heal') { for (const mon of d.party) { mon.hp = maxHp(mon); mon.status = null; } showMessage('Party fully healed.'); }
+  else if (action === 'dev-hurt') { for (const mon of d.party) mon.hp = Math.max(1, Math.floor(maxHp(mon) * 0.3)); showMessage('Party hurt to 30% HP.'); }
+  else if (action === 'dev-levelup') { for (const mon of d.party) { const ratio = mon.hp / maxHp(mon); mon.level = Math.min(100, mon.level + 5); mon.xp = mon.level ** 3; mon.hp = Math.max(mon.hp > 0 ? 1 : 0, Math.round(maxHp(mon) * ratio)); } showMessage('Party gained 5 levels.'); }
+  else if (action === 'dev-time') { d.time = Math.floor((d.time ?? 0) / 24) * 24 + Number(value); showMessage(`Time set to ${clockText(Number(value))}.`); }
+  else if (action === 'dev-weather') { forcedWeather = (value || null) as Weather | null; if (forcedWeather) { weatherNow = forcedWeather; weatherStrength = 1; } showMessage(value ? `Weather set to ${WEATHER_LABELS[value as Weather]}.` : 'Weather back to normal.'); }
+  else if (action === 'dev-dex') { for (const entry of RELEASED_SPECIES) if (!d.seen.includes(entry.id)) d.seen.push(entry.id); showMessage('Every Pokémon is now marked as seen.'); }
+  stripKey = '';
+  renderPanel();
+  save();
+}
+
 function renderPanel(): void {
   if (game.battle) { renderBattle(); return; }
   overlayElement.classList.remove('battle-mode', 'battle-wipe');
@@ -1012,6 +1101,7 @@ function renderPanel(): void {
         ${shopCard('rod', 'Fishing Rod', ROD_PRICE, 'Fish from the shore (F)', 'buy-rod', undefined, game.data.rod)}
         ${shopCard('tracker', 'Pokémon Tracker', TRACKER_PRICE, 'Locate any species from the Pokédex', 'buy-tracker', undefined, game.data.tracker)}
         ${shopCard('raft', 'Raft', RAFT_PRICE, 'Sail rivers, lakes and oceans', 'buy-raft', undefined, game.data.surf)}
+        ${shopCard('camp', 'Camping Kit', CAMP_KIT_PRICE, 'Tent, chair, table and campfire', 'buy-camp', undefined, game.data.campKit)}
         </div>`,
       footer: `<span class="money-banner" style="margin-right:auto">${icon('coin')}₽${game.data.money.toLocaleString()}</span>` });
   } else if (panel === 'bag') {
@@ -1028,6 +1118,7 @@ function renderPanel(): void {
       ['rod', 'Fishing Rod', game.data.rod, 'Fish from the shore with F'],
       ['tracker', 'Pokémon Tracker', game.data.tracker, 'Track species from the Pokédex'],
       ['raft', 'Raft', game.data.surf, 'Sail across rivers, lakes and seas'],
+      ['camp', 'Camping Kit', !!game.data.campKit, game.data.camp ? 'Your tent is pitched — pack it up at the camp table' : 'Pitch a tent out in the wild'],
     ];
     const owned = items.filter(([, , count]) => count > 0);
     const keys = keyItems.filter(([, , has]) => has);
@@ -1036,7 +1127,7 @@ function renderPanel(): void {
         <h3>Items</h3>
         ${owned.length ? `<div class="bag-grid-panel">${owned.map(([kind, name, count, detail]) => `<div class="bag-item">${itemArt(kind)}<div><strong>${name}</strong><small>${detail}</small></div><span class="bag-count">× ${count}</span></div>`).join('')}</div>` : '<p class="muted">Your bag is empty. Visit a Poké Mart to stock up.</p>'}
         <h3>Key items</h3>
-        ${keys.length ? `<div class="bag-grid-panel">${keys.map(([kind, name, , detail]) => `<div class="bag-item">${itemArt(kind)}<div><strong>${name}</strong><small>${detail}</small></div></div>`).join('')}</div>` : '<p class="muted">No key items yet — the Poké Mart sells a Fishing Rod, a Tracker and a Raft.</p>'}` });
+        ${keys.length ? `<div class="bag-grid-panel">${keys.map(([kind, name, , detail]) => `<div class="bag-item">${itemArt(kind)}<div><strong>${name}</strong><small>${detail}</small></div>${kind === 'camp' ? (game.data.camp ? `<button class="btn-small" data-action="pack-tent">Pack up</button>` : `<button class="btn-small btn-primary" data-action="pitch-tent">${icon('tent')}Pitch tent</button>`) : ''}</div>`).join('')}</div>` : '<p class="muted">No key items yet — the Poké Mart sells a Fishing Rod, a Tracker and a Raft.</p>'}` });
   } else if (panel === 'settings') {
     dialogElement.innerHTML = sheet({ theme: 'settings', icon: 'settings', title: 'Settings', subtitle: 'Display, sound and controls',
       body: `<div class="setting-list">
@@ -1057,6 +1148,8 @@ function renderPanel(): void {
           <div class="seed-row"><input id="settings-seed" maxlength="40" aria-label="World seed" value="${game.data.seed.replace(/"/g, '&quot;')}" /><button class="btn-small" data-action="new-world" title="Start a new adventure in this slot with this seed">New world</button></div></div>
         <div class="world-actions"><button class="btn-small btn-blue" data-action="save-now">Save now</button><button class="btn-small" data-action="export-save">Export save</button><button class="btn-small" data-action="import-save">Import save</button></div>
         <p class="hint-text">The game also saves automatically every few seconds. Export a save to move it to another device; importing replaces the game in this slot.</p>
+        <h3 style="margin-top:20px">Developer tools</h3>
+        ${devToolsMarkup()}
         <h3 style="margin-top:20px">Controls</h3>
         <p class="muted"><kbd>W</kbd>/<kbd>↑</kbd> forward · <kbd>S</kbd>/<kbd>↓</kbd> back · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>Shift</kbd> run · <kbd>E</kbd> talk / interact · <kbd>F</kbd> fish · <kbd>Esc</kbd> close. In battle, <kbd>1</kbd>–<kbd>4</kbd> pick moves and <kbd>R</kbd> runs. Walk through a door to go inside; leave through the doorway at the bottom of the room.</p>` });
   } else if (panel === 'house' && activeBuilding) {
@@ -1079,6 +1172,29 @@ function renderPanel(): void {
         <div class="heal-row"><button class="btn-primary" data-action="sleep" ${game.data.money < price ? 'disabled' : ''}>${icon('bed')}Sleep until morning · ₽${price}</button></div>
         <p class="muted">It's ${clockText(hour)} now. ${game.data.money < price ? 'You need a little more money for a room.' : 'Your room also has a laptop with access to your PC storage.'}</p>`,
       footer: `<span class="money-banner" style="margin-right:auto">${icon('coin')}₽${game.data.money.toLocaleString()}</span><button data-action="open-laptop">${icon('pc')}Use the room laptop</button>` });
+  } else if (panel === 'campbed') {
+    const hour = (game.data.time ?? 9) % 24;
+    dialogElement.innerHTML = sheet({ theme: 'inn', icon: 'bed', title: 'Camp bed', subtitle: `It's ${clockText(hour)}`,
+      body: `<div class="speech">A cosy camp bed. Sleeping passes the time, but it won't heal your Pokémon — rest them at the table for that.</div>
+        <div class="sleep-options">
+          <button class="btn-primary" data-action="camp-sleep" data-value="morning">${icon('sun')}Sleep until morning</button>
+          <button data-action="camp-sleep" data-value="evening">${icon('moon')}Doze until evening</button>
+          <button data-action="camp-sleep" data-value="1">Nap for an hour</button>
+          <button data-action="camp-sleep" data-value="3">Nap for three hours</button>
+        </div>` });
+  } else if (panel === 'healtable') {
+    const hurt = game.data.party.filter((mon) => mon.hp > 0 && mon.hp < maxHp(mon));
+    const fainted = game.data.party.filter((mon) => mon.hp <= 0);
+    dialogElement.innerHTML = sheet({ theme: 'centre', icon: 'heart', title: 'Rest table', subtitle: campResting ? `Resting · +1 HP every ${CAMP_HEAL_SECONDS} seconds` : 'A quiet spot to patch up your team',
+      body: `<div class="speech">${campResting ? `Your Pokémon are resting. Each one recovers 1 HP every ${CAMP_HEAL_SECONDS} seconds while you stay in the tent with the game open.` : `Resting here slowly restores HP — 1 HP every ${CAMP_HEAL_SECONDS} seconds — while you stay in the tent with the game open. It can't revive fainted Pokémon.`}</div>
+        <div class="party-heal-preview">${game.data.party.map((mon) => `<div class="mini-mon${mon.hp <= 0 ? ' fainted' : ''}">${portrait(mon.speciesId, 'mini', mon.shiny)}<small>${mon.hp}/${maxHp(mon)}</small>${health(mon)}</div>`).join('')}</div>
+        <p class="muted">${hurt.length ? `${hurt.length} Pokémon can be rested.` : 'Nobody here needs resting right now.'}${fainted.length ? ` ${fainted.length} fainted Pokémon need a Pokémon Centre.` : ''}</p>`,
+      footer: `<button class="${campResting ? '' : 'btn-primary'}" data-action="camp-rest" ${!campResting && !hurt.length ? 'disabled' : ''}>${icon('heart')}${campResting ? 'Stop resting' : 'Start resting'}</button>` });
+  } else if (panel === 'camp') {
+    dialogElement.innerHTML = sheet({ theme: 'inn', icon: 'tent', title: 'Your camp', subtitle: 'Tent · chair · table · campfire',
+      body: `<div class="speech">The campfire crackles away. Step into the tent to sleep or rest your Pokémon, or sit in the chair for a while.</div>
+        <p class="muted">You can wander up to ${CAMP_LEASH} steps from camp. Pack up when you're ready to move on.</p>`,
+      footer: `<button class="btn-primary" data-action="pack-tent">${icon('tent')}Pack up camp</button>` });
   } else if (panel === 'travel' && activeBuilding) {
     const tickets = ticketsToday(activeBuilding);
     const visited = (game.data.visitedWorlds ?? []).slice(0, 4).map((seed) => destinationFor(seed, true));
@@ -1163,7 +1279,8 @@ function nearbyBuilding(): Building | null {
     for (let tx = Math.floor(game.data.x) - 3; tx <= Math.floor(game.data.x) + 3; tx++) {
       const building = world.buildingAt(tx, tz);
       if (!building) continue;
-      const current = Math.hypot(game.data.x - (building.x + 0.5), game.data.z - (building.z + 1.5));
+      const front = doorstep(building, 1.0);
+      const current = Math.hypot(game.data.x - front.x, game.data.z - front.z);
       if (current < distance) { nearest = building; distance = current; }
     }
   }
@@ -1174,7 +1291,7 @@ function interact(): void {
   if (game.battle || panel) return;
   if (game.data.inside) {
     const inside = game.data.inside;
-    const building = world.buildingAt(inside.x, inside.z);
+    const building = currentBuilding();
     const interaction = view.interiorInteractionAt(inside.px, inside.pz);
     if (building && interaction) {
       activeBuilding = building;
@@ -1183,9 +1300,13 @@ function interact(): void {
       else panel = interaction === 'nurse' ? 'centre' : interaction;
       audio.play('menu');
       renderPanel();
-    } else showMessage(building?.kind === 'centre' ? 'Walk up to the nurse or the PC.' : building?.kind === 'shop' ? 'Walk up to the shopkeeper at the counter.' : building?.kind === 'inn' ? 'Walk up to the reception desk, or use the laptop by the window.' : building?.kind === 'casino' ? 'Walk up to a slot machine or the blackjack table.' : building?.kind === 'travel' ? 'Walk up to the booking counter.' : building?.kind === 'trade' ? 'Walk up to the trade counter or a waiting trainer.' : 'Walk up to the resident to talk.');
+    } else showMessage(building?.kind === 'centre' ? 'Walk up to the nurse or the PC.' : building?.kind === 'shop' ? 'Walk up to the shopkeeper at the counter.' : building?.kind === 'inn' ? 'Walk up to the reception desk, or use the laptop by the window.' : building?.kind === 'casino' ? 'Walk up to a slot machine or the blackjack table.' : building?.kind === 'travel' ? 'Walk up to the booking counter.' : building?.kind === 'trade' ? 'Walk up to the trade counter or a waiting trainer.' : building?.kind === 'tent' ? 'Use the camp bed to sleep, or the table on the right to rest your Pokémon.' : 'Walk up to the resident to talk.');
     return;
   }
+  if (view.sitting) { standUp(); return; }
+  const camp = game.data.camp;
+  if (camp && nearChair(camp, game.data.x, game.data.z)) { sitDown(camp); return; }
+  if (camp && nearTable(camp, game.data.x, game.data.z)) { panel = 'camp'; audio.play('menu'); renderPanel(); return; }
   const trader = view.nearbyTrader(game.data.x, game.data.z);
   if (trader) {
     activeTrader = trader;
@@ -1266,7 +1387,94 @@ function fish(): void {
   else showMessage('Nothing bit the line. Try again.');
 }
 
+// ───────── Camping ─────────
+let campHealTimer = 0;
+let campResting = false;
+let leashWarned = 0;
+
+function pitchTent(): void {
+  if (!game.data.campKit) return;
+  if (game.data.camp) { showMessage('Your tent is already pitched. Pack it up first.'); return; }
+  if (game.data.inside || game.battle) { showMessage('Head outside to pitch your tent.'); return; }
+  if (world.tile(Math.floor(game.data.x), Math.floor(game.data.z)).kind === 'water') { showMessage('You can\'t pitch a tent on a raft!'); return; }
+  const site = findCampSite(world, game.data.x, game.data.z, game.data.heading);
+  if (typeof site === 'string') { showMessage(site); return; }
+  const camp = site;
+  // Never pitch the tent on top of the trainer.
+  game.data.camp = camp;
+  view.setCamp(camp);
+  panel = null;
+  renderPanel();
+  audio.play('door');
+  showMessage('You pitched your tent! Step inside to rest, or sit by the campfire.');
+  save();
+}
+
+function packUpTent(): void {
+  const camp = game.data.camp;
+  if (!camp) return;
+  if (Math.hypot(game.data.x - camp.x, game.data.z - camp.z) > 6) { showMessage('Walk back to your tent to pack it up.'); return; }
+  if (view.sitting) standUp();
+  game.data.camp = null;
+  view.setCamp(null);
+  campResting = false;
+  panel = null;
+  renderPanel();
+  audio.play('menu');
+  showMessage('You packed up your camp.');
+  save();
+}
+
+function sitDown(camp: Camp): void {
+  const [cx, cz] = toWorld(camp, CAMP_LAYOUT.chair[0], CAMP_LAYOUT.chair[1]);
+  const [fx, fz] = toWorld(camp, CAMP_LAYOUT.fire[0], CAMP_LAYOUT.fire[1]);
+  game.data.x = cx; game.data.z = cz;
+  game.data.heading = Math.atan2(fx - cx, fz - cz);
+  view.setFacing(game.data.heading, false);
+  view.sitting = true;
+  audio.play('menu');
+  showMessage('You sit back by the campfire. Move or press E again to get up.');
+}
+
+function standUp(): void {
+  if (!view.sitting) return;
+  view.sitting = false;
+  const camp = game.data.camp;
+  if (camp) {
+    // Step out in front of the chair so you aren't stuck inside it.
+    const [sx, sz] = toWorld(camp, CAMP_LAYOUT.chair[0] + 0.1, CAMP_LAYOUT.chair[1] + 0.6);
+    game.data.x = sx; game.data.z = sz;
+  }
+}
+
+function sleepInTent(hours: number | 'morning' | 'evening'): void {
+  const time = game.data.time ?? 9;
+  const hour = time % 24;
+  if (hours === 'morning') game.data.time = time - hour + (hour < 7 ? 7 : 31);
+  else if (hours === 'evening') game.data.time = time - hour + (hour < 19 ? 19 : 43);
+  else game.data.time = time + hours;
+  panel = null;
+  renderPanel();
+  document.body.classList.add('sleeping');
+  setTimeout(() => document.body.classList.remove('sleeping'), 1800);
+  showMessage(hours === 'morning' ? 'You slept in your tent until morning.' : hours === 'evening' ? 'You dozed until evening.' : `You took a ${hours}-hour nap.`);
+  save(true);
+}
+
 function canMoveTo(nx: number, nz: number): boolean {
+  const camp = game.data.camp;
+  if (camp && !game.data.inside) {
+    if (campBlocks(camp, nx, nz) && !campBlocks(camp, game.data.x, game.data.z)) return false;
+    const now = Math.hypot(game.data.x - camp.x, game.data.z - camp.z);
+    const next = Math.hypot(nx - camp.x, nz - camp.z);
+    if (next > CAMP_LEASH && next > now) {
+      if (performance.now() - leashWarned > 4000) {
+        leashWarned = performance.now();
+        showMessage('You\'re walking too far from your tent. Go back and pack it up before travelling on.');
+      }
+      return false;
+    }
+  }
   for (const dx of [-0.25, 0.25]) {
     for (const dz of [-0.25, 0.25]) {
       const tx = Math.floor(nx + dx), tz = Math.floor(nz + dz);
@@ -1436,7 +1644,7 @@ dialogElement.addEventListener('click', (event) => {
   if (action === 'volume-down') { settings.volume = Math.max(0, Math.round(settings.volume * 10 - 1) / 10); applySettings(); audio.play('menu'); }
   if (action === 'volume-up') { settings.volume = Math.min(1, Math.round(settings.volume * 10 + 1) / 10); applySettings(); void audio.unlock(); audio.play('menu'); }
   if (action === 'zoom-out') { settings.zoom = Math.min(35, settings.zoom + 2); applySettings(); }
-  if (action === 'zoom-in') { settings.zoom = Math.max(16, settings.zoom - 2); applySettings(); }
+  if (action === 'zoom-in') { settings.zoom = Math.max(12, settings.zoom - 2); applySettings(); }
   if (action === 'track') {
     showMessage(game.trackSpecies(Number(target.dataset.species)));
   }
@@ -1447,6 +1655,12 @@ dialogElement.addEventListener('click', (event) => {
   if (action === 'emergency-balls' && game.data.balls + game.data.greatBalls + game.data.ultraBalls === 0) { game.data.balls = 3; showMessage('The Centre supplied 3 Poké Balls.'); }
   if (action === 'storage-prev') storagePage = Math.max(0, storagePage - 1);
   if (action === 'storage-next') storagePage++;
+  if (action?.startsWith('dev-')) { devAction(action, target); return; }
+  if (action === 'buy-camp') { const result = game.buyCampKit(); if (result.includes('purchased')) audio.play('buy'); showMessage(result); }
+  if (action === 'pitch-tent') { pitchTent(); return; }
+  if (action === 'pack-tent') { packUpTent(); return; }
+  if (action === 'camp-sleep') { const v = target.dataset.value; sleepInTent(v === 'morning' || v === 'evening' ? v : Number(v)); return; }
+  if (action === 'camp-rest') { campResting = !campResting; campHealTimer = 0; audio.play(campResting ? 'heal' : 'menu'); showMessage(campResting ? 'Your Pokémon settle down to rest.' : 'You stop resting.'); renderPanel(); return; }
   if (action === 'buy-raft') { const result = game.buyRaft(); if (result.includes('purchased')) audio.play('buy'); showMessage(result); }
   if (action === 'buy-rod') { const result = game.buyRod(); if (result.includes('purchased')) audio.play('buy'); showMessage(result); }
   if (action === 'buy-tracker') { const result = game.buyTracker(); if (result.includes('purchased')) audio.play('buy'); showMessage(result); }
@@ -1792,7 +2006,7 @@ function updateEnvironment(dt: number, biome: Biome): void {
   }
 }
 
-function setPlace(name: string, sub: string, iconKey: Biome | 'town' | 'city' | 'inside' | 'centre' | 'shop' | 'inn' | 'casino' | 'travel' | 'trade', accent: string): void {
+function setPlace(name: string, sub: string, iconKey: Biome | 'town' | 'city' | 'inside' | 'centre' | 'shop' | 'inn' | 'casino' | 'travel' | 'trade' | 'tent', accent: string): void {
   const key = `${name}|${sub}|${iconKey}`;
   if (key === placeKey) return;
   placeKey = key;
@@ -1819,6 +2033,58 @@ function updatePartyStrip(): void {
   walletElement.innerHTML = `<span class="wallet-chip dex">${icon('dex')}${game.data.caught.length}</span><span class="wallet-chip">${icon('ball')}${balls}</span><span class="wallet-chip">${icon('coin')}${game.data.money.toLocaleString()}</span>`;
 }
 
+const campMarker = document.querySelector<HTMLDivElement>('#camp-marker')!;
+campMarker.querySelector('.camp-marker-icon')!.innerHTML = icon('tent');
+const restPill = document.querySelector<HTMLDivElement>('#rest-pill')!;
+
+/** Slow camp healing, and the HUD that points back to the tent. */
+let campClock = performance.now();
+function updateCamp(): void {
+  // Real time between frames, capped so a paused or backgrounded game never catches up in a burst.
+  const now = performance.now();
+  const dt = Math.min(0.25, (now - campClock) / 1000);
+  campClock = now;
+  if (campResting) {
+    if (!game.data.inside?.tent) campResting = false;
+    // Only counts while the game is open and in focus; dt is capped, so time away never piles up.
+    else if (document.visibilityState === 'visible' && document.hasFocus() && !game.battle) {
+      campHealTimer += dt;
+      if (campHealTimer >= CAMP_HEAL_SECONDS) {
+        campHealTimer -= CAMP_HEAL_SECONDS;
+        if (!game.campHealTick()) {
+          campResting = false;
+          audio.play('heal');
+          showMessage('Your Pokémon are as rested as they can be here.');
+        }
+        if (panel === 'healtable' || panel === 'party') renderPanel();
+      }
+    }
+  }
+  restPill.hidden = !campResting;
+  if (campResting) {
+    const left = Math.max(0, Math.ceil(CAMP_HEAL_SECONDS - campHealTimer));
+    const text = `Resting · +1 HP in ${left}s`;
+    if (restPill.dataset.text !== text) { restPill.dataset.text = text; restPill.innerHTML = `${icon('heart')}${text}`; }
+  }
+  const camp = game.data.camp;
+  if (!camp || game.data.inside || game.battle || panel) { campMarker.hidden = true; return; }
+  const p = view.project(camp.x, 1, camp.z);
+  const w = window.innerWidth, h = window.innerHeight, margin = 44;
+  const onScreen = p.visible && !p.behind && p.x > margin && p.x < w - margin && p.y > margin + 60 && p.y < h - margin - 60;
+  campMarker.hidden = onScreen;
+  if (onScreen) return;
+  let dx = p.x - w / 2, dy = p.y - h / 2;
+  if (p.behind) { dx = -dx; dy = -dy; }
+  const scale = Math.min((w / 2 - margin) / Math.max(1e-3, Math.abs(dx)), (h / 2 - margin - 50) / Math.max(1e-3, Math.abs(dy)));
+  campMarker.style.left = `${w / 2 + dx * scale}px`;
+  campMarker.style.top = `${h / 2 + dy * scale}px`;
+  campMarker.style.setProperty('--angle', `${Math.atan2(dy, dx)}rad`);
+  const distance = Math.round(Math.hypot(game.data.x - camp.x, game.data.z - camp.z));
+  const label = `${distance}m`;
+  const small = campMarker.querySelector('small')!;
+  if (small.textContent !== label) small.textContent = label;
+}
+
 function frame(now: number): void {
   const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
@@ -1830,7 +2096,10 @@ function frame(now: number): void {
   const oldX = game.data.x;
   const oldZ = game.data.z;
   let insideMovement = 0;
-  if (!game.data.inside && lastEnteredDoor && Math.hypot(game.data.x - (lastEnteredDoor.x + 0.5), game.data.z - (lastEnteredDoor.z + 2.25)) > 1.25) lastEnteredDoor = null;
+  if (!game.data.inside && lastEnteredDoor) {
+    const step = doorstep(lastEnteredDoor, 2.25);
+    if (Math.hypot(game.data.x - step.x, game.data.z - step.z) > 1.25) lastEnteredDoor = null;
+  }
   if (!game.battle && !panel && (mx || mz)) {
     const speed = running() ? 8 : 4.5;
     if (game.data.inside) {
@@ -1841,10 +2110,14 @@ function frame(now: number): void {
       const nz = inside.pz + mz * speed * dt;
       if (view.canWalkInside(nx, inside.pz)) inside.px = nx;
       if (nz >= 3.55 && mz > 0 && Math.abs(inside.px) < 0.85) {
-        const building = world.buildingAt(inside.x, inside.z);
+        const building = inside.tent ? null : world.buildingAt(inside.x, inside.z);
         view.exitBuilding();
-        game.data.x = inside.x + 0.5;
-        game.data.z = inside.z + 3.25;
+        if (inside.tent) campResting = false;
+        const out = inside.tent && game.data.camp ? tentDoorstep(game.data.camp) : building ? doorstep(building) : { x: inside.x + 0.5, z: inside.z + 3.25, heading: 0 };
+        game.data.x = out.x;
+        game.data.z = out.z;
+        game.data.heading = out.heading;
+        view.setFacing(out.heading, true);
         game.data.inside = undefined;
         audio.play('door');
         lastEnteredDoor = building;
@@ -1853,10 +2126,20 @@ function frame(now: number): void {
       } else if (view.canWalkInside(inside.px, nz)) inside.pz = nz;
       insideMovement = Math.hypot(inside.px - oldInsideX, inside.pz - oldInsideZ);
     } else {
+      if (view.sitting) standUp();
       const nx = game.data.x + mx * speed * dt;
       const nz = game.data.z + mz * speed * dt;
-      if (canMoveTo(nx, game.data.z)) game.data.x = nx;
-      const door = world.buildingDoorAt(game.data.x, game.data.z, nz);
+      const camp = game.data.camp;
+      if (camp && entersTent(camp, game.data.x, game.data.z, nx, nz)) {
+        const tent = tentBuilding(camp);
+        game.data.inside = { x: tent.x, z: tent.z, px: 0, pz: 2.7, tent: true };
+        view.enterBuilding(tent);
+        audio.play('door');
+        showMessage('Inside your tent. Sleep on the camp bed, or rest your Pokémon at the table.');
+        save();
+      }
+      const door = game.data.inside ? null : world.buildingDoorAt(game.data.x, game.data.z, nx, nz);
+      if (!door && !game.data.inside && canMoveTo(nx, game.data.z)) game.data.x = nx;
       if (door) {
         game.data.inside = { x: door.x, z: door.z, px: 0, pz: 2.7 };
         view.enterBuilding(door);
@@ -1864,7 +2147,7 @@ function frame(now: number): void {
         showMessage(door.kind === 'centre' ? 'Visit the nurse to heal or use the PC on the right.' : door.kind === 'shop' ? 'Walk up to the shopkeeper at the counter.' : 'Walk up to the resident to talk.');
         encounterDistance = 0;
         save();
-      } else if (canMoveTo(game.data.x, nz)) game.data.z = nz;
+      } else if (!game.data.inside && canMoveTo(game.data.x, nz)) game.data.z = nz;
     }
   }
   const tile = world.tile(Math.floor(game.data.x), Math.floor(game.data.z));
@@ -1876,10 +2159,11 @@ function frame(now: number): void {
   view.setFacing(game.data.heading);
   if (!game.battle && !panel && (travelled > 0.005 || insideMovement > 0.005)) audio.play(!game.data.inside && tile.kind === 'water' ? 'splash' : 'step');
   const musicScene: MusicScene = game.battle ? 'battle' : game.data.inside
-    ? (world.buildingAt(game.data.inside.x, game.data.inside.z)?.kind ?? 'house')
+    ? (currentBuilding()?.kind ?? 'house')
     : (tile.settlement?.kind ?? tile.biome);
   audio.setScene(musicScene);
   updateEnvironment(dt, tile.biome);
+  updateCamp();
   audio.update();
   // Wild Pokémon only jump out of tall grass; on the water you throw bait instead.
   if (!game.data.inside && !game.battle && !panel && tile.kind === 'grass') {
@@ -1896,14 +2180,14 @@ function frame(now: number): void {
   if (game.data.inside) {
     const inside = game.data.inside;
     view.updateInterior(inside.px, inside.pz, dt);
-    const kind = world.buildingAt(inside.x, inside.z)?.kind;
-    const town = world.settlementNear(inside.x, inside.z)?.name ?? '';
-    const insideBuilding = world.buildingAt(inside.x, inside.z);
-    const roomName = kind === 'centre' ? 'Pokémon Centre' : kind === 'shop' ? 'Poké Mart' : kind === 'inn' ? (insideBuilding?.city ? 'Grand Hotel' : 'Bed & Breakfast') : kind === 'casino' ? 'Lucky Casino' : kind === 'travel' ? 'Travel Agency' : kind === 'trade' ? 'Trade Centre' : 'House';
-    const roomIcon = kind === 'centre' || kind === 'shop' || kind === 'inn' || kind === 'casino' || kind === 'travel' || kind === 'trade' ? kind : 'inside';
-    setPlace(roomName, town ? `${town} · indoors` : 'Indoors', roomIcon, kind === 'centre' ? '#e2463f' : kind === 'shop' ? '#2f6fcf' : kind === 'inn' ? '#5f7f3a' : kind === 'casino' ? '#9b3ab5' : kind === 'travel' ? '#2f8fb0' : kind === 'trade' ? '#2a6f8a' : '#8a6a4a');
+    const insideBuilding = currentBuilding();
+    const kind = insideBuilding?.kind;
+    const town = kind === 'tent' ? '' : world.settlementNear(inside.x, inside.z)?.name ?? '';
+    const roomName = kind === 'centre' ? 'Pokémon Centre' : kind === 'shop' ? 'Poké Mart' : kind === 'inn' ? (insideBuilding?.city ? 'Grand Hotel' : 'Bed & Breakfast') : kind === 'casino' ? 'Lucky Casino' : kind === 'travel' ? 'Travel Agency' : kind === 'trade' ? 'Trade Centre' : kind === 'tent' ? 'Your tent' : 'House';
+    const roomIcon = kind === 'centre' || kind === 'shop' || kind === 'inn' || kind === 'casino' || kind === 'travel' || kind === 'trade' || kind === 'tent' ? kind : 'inside';
+    setPlace(roomName, kind === 'tent' ? 'Camp · indoors' : town ? `${town} · indoors` : 'Indoors', roomIcon, kind === 'centre' ? '#e2463f' : kind === 'shop' ? '#2f6fcf' : kind === 'inn' ? '#5f7f3a' : kind === 'casino' ? '#9b3ab5' : kind === 'travel' ? '#2f8fb0' : kind === 'trade' ? '#2a6f8a' : kind === 'tent' ? '#e8823a' : '#8a6a4a');
     const interaction = view.interiorInteractionAt(inside.px, inside.pz);
-    hintLabel = interaction === 'nurse' ? 'Talk to the nurse' : interaction === 'pc' ? (kind === 'inn' ? 'Use the laptop' : 'Use the PC') : interaction === 'shop' ? 'Shop' : interaction === 'house' ? 'Chat' : interaction === 'inn' ? 'Book a room' : interaction === 'slots' ? 'Play slots' : interaction === 'blackjack' ? 'Play blackjack' : interaction === 'travel' ? 'Buy a ticket' : interaction === 'trade' ? 'See today\'s trades' : '';
+    hintLabel = interaction === 'nurse' ? 'Talk to the nurse' : interaction === 'pc' ? (kind === 'inn' ? 'Use the laptop' : 'Use the PC') : interaction === 'shop' ? 'Shop' : interaction === 'house' ? 'Chat' : interaction === 'inn' ? 'Book a room' : interaction === 'slots' ? 'Play slots' : interaction === 'blackjack' ? 'Play blackjack' : interaction === 'travel' ? 'Buy a ticket' : interaction === 'trade' ? 'See today\'s trades' : interaction === 'campbed' ? 'Use the camp bed' : interaction === 'healtable' ? (campResting ? 'Check on your resting Pokémon' : 'Rest your Pokémon') : '';
     fishButton.hidden = true;
     baitButton.hidden = true;
   } else {
@@ -1913,7 +2197,10 @@ function frame(now: number): void {
     else setPlace(biomeName, tile.kind === 'grass' ? 'Tall grass — wild Pokémon!' : tile.kind === 'water' ? 'Rafting — throw bait to fish' : tile.kind === 'road' ? 'Route' : tile.kind === 'bridge' ? 'Bridge' : 'Wilds', tile.biome, BIOME_ACCENTS[tile.biome]);
     const trader = view.nearbyTrader(game.data.x, game.data.z);
     const bush = trader ? null : nearbyBush();
-    hintLabel = trader ? 'Talk to the trader' : bush ? (bush.ripe ? 'Pick berries' : 'Check the bush') : '';
+    const campHere = game.data.camp;
+    const chair = campHere && !view.sitting && nearChair(campHere, game.data.x, game.data.z);
+    const table = campHere && !chair && nearTable(campHere, game.data.x, game.data.z);
+    hintLabel = view.sitting ? 'Get up' : chair ? 'Sit in the camping chair' : table ? 'Camp options' : trader ? 'Talk to the trader' : bush ? (bush.ripe ? 'Pick berries' : 'Check the bush') : '';
     const sailing = tile.kind === 'water';
     if (baitButton.hidden === sailing) baitButton.hidden = !sailing;
     const byWater = !sailing && world.isWaterEdge(game.data.x, game.data.z);
@@ -1979,6 +2266,15 @@ if (import.meta.env.DEV) {
           this.teleport(x + 0.5, z + 1.55, Math.PI);
           return `${x},${z}`;
         }
+      }
+      return 'none';
+    },
+    goToCampSpot(this: { teleport(x: number, z: number, heading?: number): void }) {
+      game.data.campKit = true;
+      for (let r = 20; r < 300; r++) for (let a = 0; a < 48; a++) {
+        const x = Math.round(Math.cos(a / 7.6) * r) + 0.5, z = Math.round(Math.sin(a / 7.6) * r) + 0.5;
+        const camp = campInFront(x, z, Math.PI);
+        if (!campSiteProblem(world, camp) && world.tile(Math.floor(x), Math.floor(z)).kind === 'ground') { this.teleport(x, z, Math.PI); return `${x},${z}`; }
       }
       return 'none';
     },

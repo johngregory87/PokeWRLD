@@ -4,6 +4,11 @@ import { CHUNK_SIZE, traderPosition, type Biome, type Building, type Feature, ty
 import { CharacterFactory, type CharacterRig } from './characters';
 import { InteriorScene, type InteriorInteraction } from './interior';
 import { buildTerrain, heightIn, GROUND_COLOURS, TALL_GRASS_COLOURS, WATER_LEVEL, type ChunkTerrain } from './render/terrain';
+import { BUILDING_SCALE } from './render/buildings';
+import { buildCamp, type CampModel } from './render/camp';
+import type { Camp } from './camp';
+/** People outdoors are drawn a little smaller than the houses' doors. */
+const PEOPLE_SCALE = 0.74;
 import { planterGeometry, benchGeometry, berryBushGeometry, boulderGeometry, cliffGeometry, flowerGeometry, haybaleGeometry, logGeometry, menhirGeometry, mushroomGeometry, pebbleGeometry, reedGeometry, rockGeometry, signpostGeometry, stumpGeometry, treeGeometry, tuftGeometry, wellGeometry, type TreeKind } from './render/props';
 import { BuildingKit } from './render/buildings';
 import { detailTexture, sharedUniforms, stylize, waterMaterial } from './render/shading';
@@ -120,10 +125,32 @@ export class WorldView {
   private environment: Environment = { hour: 10, weather: 'clear', strength: 0 };
   private lighting: Lighting = lightingFor({ hour: 10, weather: 'clear', strength: 0 });
   private flash = 0;
+  private camp: { data: Camp; model: CampModel } | null = null;
+  /** True while the trainer sits in the camping chair. */
+  sitting = false;
+
+  /** Show (or clear) the player's camp. */
+  setCamp(camp: Camp | null): void {
+    if (this.camp) {
+      this.scene.remove(this.camp.model.group);
+      this.camp.model.dispose();
+      this.camp = null;
+    }
+    if (!camp) return;
+    const model = buildCamp(this.woodMaterial);
+    model.group.position.set(camp.x, this.groundHeight(camp.x, camp.z) - 0.02, camp.z);
+    model.group.rotation.y = camp.heading;
+    model.group.visible = !this.interior;
+    this.scene.add(model.group);
+    this.camp = { data: camp, model };
+  }
+
   /** Tells the view whether a berry bush has been picked and not yet regrown. */
   isBushBare: ((x: number, z: number) => boolean) | null = null;
   private readonly torch = new THREE.Group();
-  private readonly torchLight = new THREE.PointLight(0xffa04a, 0, 11, 1.4);
+  /** The torch throws a warm cone of light onto the ground ahead, plus a faint glow around the hand. */
+  private readonly torchBeam = new THREE.SpotLight(0xffb060, 0, 16, 0.62, 0.65, 1.2);
+  private readonly torchGlow = new THREE.PointLight(0xffa04a, 0, 3.2, 2);
   private readonly torchFlame: THREE.Mesh;
   /** Called when a lightning bolt strikes, so the app can play thunder. */
   onThunder: ((delay: number) => void) | null = null;
@@ -232,10 +259,17 @@ export class WorldView {
     this.playerRig = this.characters.create(0, true);
     this.torch.position.set(0.09, -0.4, 0.06);
     this.playerRig.rightArm.add(this.torch);
-    this.torchLight.position.set(0.5, 1.7, 0.4);
-    this.player.add(this.torchLight);
+    // Beam and glow ride on the trainer's body, so they turn with them.
+    this.torchBeam.position.set(0.35, 1.5, 0.35);
+    this.torchBeam.target.position.set(0.2, 0, 4.2);
+    this.torchBeam.shadow.mapSize.set(512, 512);
+    this.torchBeam.shadow.bias = -0.002;
+    this.torchBeam.shadow.camera.near = 0.3;
+    this.playerRig.root.add(this.torchBeam, this.torchBeam.target);
+    this.torchGlow.position.set(0.3, 1.25, 0.35);
+    this.playerRig.root.add(this.torchGlow);
     this.playerRig.root.rotation.y = Math.PI;
-    this.playerRig.root.scale.setScalar(1.22);
+    this.playerRig.root.scale.setScalar(PEOPLE_SCALE);
     this.player.add(this.playerRig.root);
     const logGeo: THREE.BufferGeometry[] = [];
     const tones = [0xb98555, 0xc89762, 0xa97748];
@@ -306,7 +340,7 @@ export class WorldView {
   }
 
   setZoom(height: number): void {
-    this.viewHeight = Math.max(16, Math.min(35, height));
+    this.viewHeight = Math.max(12, Math.min(35, height));
     this.resize();
   }
 
@@ -328,13 +362,17 @@ export class WorldView {
   }
 
   enterBuilding(building: Building): void {
+    // Rooms are modelled at a cosier scale than the town, so the trainer is drawn larger inside.
+    this.playerRig.root.scale.setScalar(1.22);
     this.exitBuilding();
     this.interior = new InteriorScene(building, this.characters);
     for (const chunk of this.chunks.values()) chunk.group.visible = false;
+    if (this.camp) this.camp.model.group.visible = false;
     this.scene.add(this.interior.group);
     this.precipitation.object.visible = false;
     this.torch.visible = false;
-    this.torchLight.intensity = 0;
+    this.torchBeam.intensity = 0;
+    this.torchGlow.intensity = 0;
     this.renderer.toneMappingExposure = 1.08;
     sharedUniforms.uCloudStrength.value = 0;
     this.interiorLight = new THREE.PointLight(0xffe1b0, 18, 14, 1.6);
@@ -357,11 +395,13 @@ export class WorldView {
 
   exitBuilding(): void {
     if (!this.interior) return;
+    this.playerRig.root.scale.setScalar(PEOPLE_SCALE);
     this.scene.remove(this.interior.group);
     this.interior.dispose();
     this.interior = null;
     if (this.interiorLight) { this.scene.remove(this.interiorLight); this.interiorLight.dispose(); this.interiorLight = null; }
     for (const chunk of this.chunks.values()) chunk.group.visible = true;
+    if (this.camp) this.camp.model.group.visible = true;
     this.precipitation.object.visible = true;
     this.scene.background = new THREE.Color(HAZE);
     this.scene.fog = new THREE.Fog(HAZE, 55, 120);
@@ -395,7 +435,7 @@ export class WorldView {
     this.post.setLook(this.interior ? 0.22 : 0.28 + light.night * 0.55, light.night);
     sharedUniforms.uCloudStrength.value = light.clouds;
     sharedUniforms.uWet.value += (light.wet - sharedUniforms.uWet.value) * Math.min(1, dt * 0.25);
-    const waterTint = sharedUniforms.uWaterLight.value.setRGB(1, 1, 1).lerp(new THREE.Color(0.32, 0.4, 0.66), light.night * 0.85);
+    const waterTint = sharedUniforms.uWaterLight.value.setRGB(1, 1, 1).lerp(new THREE.Color(0.13, 0.17, 0.32), light.night * 0.92);
     waterTint.multiplyScalar(1 - (1 - light.fogScale) * 0.25 + flicker * 0.4);
     this.waterMat.uniforms.uLight.value.copy(waterTint);
     this.waterMat.uniforms.uSun.value.copy(light.sunDirection);
@@ -405,7 +445,10 @@ export class WorldView {
     const lit = light.night > 0.3 && !this.interior;
     this.torch.visible = lit;
     const flame = 0.85 + 0.15 * Math.sin(sharedUniforms.uTime.value * 17) * Math.sin(sharedUniforms.uTime.value * 7.3);
-    this.torchLight.intensity = lit ? 26 * Math.min(1, (light.night - 0.3) / 0.4) * (this.reducedMotion ? 1 : flame) : 0;
+    const strength = lit ? Math.min(1, (light.night - 0.3) / 0.4) * (this.reducedMotion ? 1 : flame) : 0;
+    this.torchBeam.intensity = 70 * strength;
+    this.torchBeam.castShadow = lit && this.quality === 'high';
+    this.torchGlow.intensity = 2.2 * strength;
     this.torchFlame.scale.set(1, this.reducedMotion ? 1 : flame * 1.1, 1);
   }
 
@@ -502,7 +545,7 @@ export class WorldView {
       hull.castShadow = true;
       boat.add(hull, new THREE.Mesh(this.boatParts.trim, this.woodMaterial));
       const rig = this.characters.create(2 + boatSite.variant);
-      rig.root.scale.setScalar(0.8);
+      rig.root.scale.setScalar(PEOPLE_SCALE * 0.8);
       rig.root.position.set(0, 0.2, 0.25);
       boat.add(rig.root);
       boat.position.set(boatSite.x, WATER_LEVEL, boatSite.z);
@@ -535,7 +578,7 @@ export class WorldView {
       if (tile.settlement && x === tile.settlement.x && z === tile.settlement.z) {
         for (const trader of this.world.traders(tile.settlement)) {
           const rig = this.characters.create(2 + Math.abs(trader.x * 11 + trader.z * 7 + trader.index * 3) % 5);
-          rig.root.scale.setScalar(1.18);
+          rig.root.scale.setScalar(PEOPLE_SCALE);
           group.add(rig.root);
           npcs.push({ rig, trader });
         }
@@ -550,7 +593,7 @@ export class WorldView {
         // Front gardens: flower beds by the door and a little white picket fence along each garden path.
         if (s.kind === 'town') for (const b of this.world.buildings(s)) {
           if (b.kind !== 'house' && b.kind !== 'inn') continue;
-          this.frontGarden(b.x + 0.5, b.z, height, bridgeParts);
+          this.frontGarden(b, height, bridgeParts);
         }
       }
       if (tile.feature) {
@@ -749,47 +792,35 @@ export class WorldView {
     group.add(root);
   }
 
-  private frontGarden(cx: number, bz: number, height: (x: number, z: number) => number, parts: THREE.BufferGeometry[]): void {
-    const seed = Math.floor(hash2(Math.floor(cx), bz, 909) * 1000);
+  private frontGarden(building: Building, height: (x: number, z: number) => number, parts: THREE.BufferGeometry[]): void {
+    // Built in the house's own frame (door towards +z), then turned to face the street.
+    const cx = building.x + 0.5, cz = building.z + 0.5;
+    const y = height(cx, cz);
+    const local: THREE.BufferGeometry[] = [];
+    const seed = Math.floor(hash2(building.x, building.z, 909) * 1000);
     const blooms = [[0xf2d14a, 0xffe680], [0xe8506a, 0xff9fb0], [0xf2f2f2, 0xfff6c8], [0xb87ae8, 0xe0c0ff]][seed % 4];
+    const place = (g: THREE.BufferGeometry, x: number, gy: number, z: number, hex: number) => { g.translate(x, gy, z); local.push(this.tint(g, hex)); };
     for (const side of [-1, 1]) {
-      // Flower bed hugging the house front.
-      const bx = cx + side * 0.92, bzz = bz + 1.36;
-      const y = height(bx, bzz);
-      const bed = new THREE.BoxGeometry(0.7, 0.14, 0.34);
-      bed.translate(bx, y + 0.07, bzz);
-      parts.push(this.tint(bed, 0x6a4a32));
-      const rim = new THREE.BoxGeometry(0.76, 0.1, 0.4);
-      rim.translate(bx, y + 0.04, bzz);
-      parts.push(this.tint(rim, 0xc9b9a0));
+      const bx = side * 0.92, bz = 0.86 * BUILDING_SCALE + 0.12;
+      place(new THREE.BoxGeometry(0.7, 0.14, 0.34), bx, 0.07, bz, 0x6a4a32);
+      place(new THREE.BoxGeometry(0.76, 0.1, 0.4), bx, 0.04, bz, 0xc9b9a0);
       for (let i = 0; i < 5; i++) {
-        const leaf = new THREE.IcosahedronGeometry(0.11, 0);
-        leaf.translate(bx - 0.27 + i * 0.135, y + 0.2, bzz + (i % 2 ? 0.05 : -0.05));
-        parts.push(this.tint(leaf, 0x3f8a34));
-        const bloom = new THREE.IcosahedronGeometry(0.065, 0);
-        bloom.translate(bx - 0.27 + i * 0.135, y + 0.3, bzz + (i % 2 ? 0.06 : -0.04));
-        parts.push(this.tint(bloom, blooms[i % 2]));
+        place(new THREE.IcosahedronGeometry(0.11, 1), bx - 0.27 + i * 0.135, 0.2, bz + (i % 2 ? 0.05 : -0.05), 0x3f8a34);
+        place(new THREE.IcosahedronGeometry(0.065, 1), bx - 0.27 + i * 0.135, 0.3, bz + (i % 2 ? 0.06 : -0.04), blooms[i % 2]);
       }
       // Picket fence along the garden path out to the street.
-      const fx = cx + side * 0.62;
+      const fx = side * 0.62, start = 1.35 * BUILDING_SCALE + 0.1;
       for (let k = 0; k < 6; k++) {
-        const pz = bz + 1.85 + k * 0.26;
-        const py = height(fx, pz);
-        const picket = new THREE.BoxGeometry(0.07, 0.42, 0.05);
-        picket.translate(fx, py + 0.21, pz);
-        parts.push(this.tint(picket, 0xf6f3ec));
+        const pz = start + k * 0.26;
+        place(new THREE.BoxGeometry(0.07, 0.42, 0.05), fx, 0.21, pz, 0xf6f3ec);
         const tip = new THREE.ConeGeometry(0.05, 0.08, 4);
         tip.rotateY(Math.PI / 4);
-        tip.translate(fx, py + 0.46, pz);
-        parts.push(this.tint(tip, 0xf6f3ec));
+        place(tip, fx, 0.46, pz, 0xf6f3ec);
       }
-      for (const ry of [0.13, 0.32]) {
-        const rail = new THREE.BoxGeometry(0.04, 0.05, 1.36);
-        const mz = bz + 1.85 + 0.65;
-        rail.translate(fx, height(fx, mz) + ry, mz);
-        parts.push(this.tint(rail, 0xe8e4da));
-      }
+      for (const ry of [0.13, 0.32]) place(new THREE.BoxGeometry(0.04, 0.05, 1.36), fx, ry, start + 0.65, 0xe8e4da);
     }
+    const matrix = new THREE.Matrix4().makeRotationY((building.facing ?? 0) * Math.PI / 2).setPosition(cx, y, cz);
+    for (const g of local) parts.push(g.applyMatrix4(matrix));
   }
 
   private bridgeTile(x: number, z: number, parts: THREE.BufferGeometry[]): void {
@@ -848,6 +879,17 @@ export class WorldView {
     const turn = Math.atan2(Math.sin(this.desiredCameraYaw - this.cameraYaw), Math.cos(this.desiredCameraYaw - this.cameraYaw));
     this.cameraYaw += turn * (this.reducedMotion ? 1 : 1 - Math.exp(-5 * dt));
     this.characters.pose(this.playerRig, this.playerWalkPhase, walking && !onWater && !this.reducedMotion ? (running ? 1.25 : 1) : 0);
+    // Sitting in the camping chair: knees forward, hips at seat height, hands in the lap.
+    if (this.sitting) {
+      this.playerRig.leftLeg.rotation.x = this.playerRig.rightLeg.rotation.x = -1.45;
+      this.playerRig.leftArm.rotation.x = this.playerRig.rightArm.rotation.x = -0.55;
+      this.playerRig.body.position.y = 0;
+      this.playerRig.root.position.y = 0.14;
+    } else this.playerRig.root.position.y = 0;
+    if (this.camp) {
+      this.camp.model.group.position.y = this.groundHeight(this.camp.data.x, this.camp.data.z) - 0.02;
+      this.camp.model.update(sharedUniforms.uTime.value, this.lighting.night, this.reducedMotion);
+    }
     this.lastPlayerX = x;
     this.lastPlayerZ = z;
     if (!this.reducedMotion && !pauseTraders) {
@@ -956,9 +998,9 @@ export class WorldView {
   }
 
   /** Screen position of a world point, for HUD markers. */
-  project(x: number, y: number, z: number): { x: number; y: number; visible: boolean } {
+  project(x: number, y: number, z: number): { x: number; y: number; visible: boolean; behind: boolean } {
     const v = new THREE.Vector3(x, y, z).project(this.camera);
-    return { x: (v.x + 1) / 2 * this.width, y: (1 - v.y) / 2 * this.height, visible: v.z < 1 && Math.abs(v.x) < 1.2 && Math.abs(v.y) < 1.2 };
+    return { x: (v.x + 1) / 2 * this.width, y: (1 - v.y) / 2 * this.height, visible: v.z < 1 && Math.abs(v.x) < 1.2 && Math.abs(v.y) < 1.2, behind: v.z > 1 };
   }
 
   playerScreenPosition(): { x: number; y: number; visible: boolean } {

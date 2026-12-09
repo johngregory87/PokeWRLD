@@ -1,5 +1,6 @@
 import { RELEASED_SPECIES, availableEncounterPool, availableMoves, displayName, encounterPool, habitat as speciesHabitat, homeRegion, minimumWildLevel, move, randomStarter, RARITY_WEIGHT, rarityOf, ROSTER_VERSION, SPECIES, species, STARTER_IDS, typeEffectiveness, type Move, type Species } from './species';
 import type { Biome } from './world';
+import { CAMP_KIT_PRICE } from './camp';
 import type { Rarity } from './species';
 
 const SELL_BASE: Record<Rarity, number> = { common: 60, uncommon: 120, rare: 250, 'very rare': 500, legendary: 2500, mythical: 4000 };
@@ -31,7 +32,10 @@ export interface SaveData {
   x: number;
   z: number;
   heading: number;
-  inside?: { x: number; z: number; px: number; pz: number };
+  inside?: { x: number; z: number; px: number; pz: number; tent?: boolean };
+  /** Owns the camping kit, and where the tent is pitched (if it is). */
+  campKit?: boolean;
+  camp?: { x: number; z: number; heading: number } | null;
   money: number;
   balls: number;
   greatBalls: number;
@@ -481,6 +485,16 @@ export class Game {
     return true;
   }
 
+  /** Developer tool: start a battle with a chosen species at a chosen level. */
+  devWildBattle(speciesId: number, level: number, shiny = false): void {
+    this.startWildBattle(species(speciesId));
+    if (this.battle) {
+      const wild = makePokemon(speciesId, Math.max(1, Math.min(100, level)), shiny);
+      this.battle.wild = wild;
+      this.battle.log = `A wild ${monName(wild)} appeared!`;
+    }
+  }
+
   private startWildBattle(chosen: Species): void {
     const highestLevel = Math.max(...this.data.party.map((mon) => mon.level));
     const lowestWildLevel = Math.max(1, highestLevel - 2, minimumWildLevel(chosen));
@@ -639,6 +653,25 @@ export class Game {
   }
 
   heal(): void { for (const mon of this.data.party) { mon.hp = maxHp(mon); mon.status = null; mon.statusTurns = 0; for (const chosen of availableMoves(mon.speciesId, mon.level)) { mon.pp ??= {}; mon.pp[chosen.id] = chosen.pp; } } }
+
+  buyCampKit(): string {
+    if (this.data.campKit) return 'You already own a camping kit.';
+    if (this.data.money < CAMP_KIT_PRICE) return `A camping kit costs ₽${CAMP_KIT_PRICE.toLocaleString()}.`;
+    this.data.money -= CAMP_KIT_PRICE;
+    this.data.campKit = true;
+    return 'Camping kit purchased! Use it from your Bag out in the wild to pitch a tent.';
+  }
+
+  /** Resting at camp: +1 HP to every conscious, hurt Pokémon. Never revives. Returns how many were helped. */
+  campHealTick(): number {
+    let helped = 0;
+    for (const mon of this.data.party) {
+      if (mon.hp <= 0 || mon.hp >= maxHp(mon)) continue;
+      mon.hp += 1;
+      helped++;
+    }
+    return helped;
+  }
 
   buyRaft(): string {
     if (this.data.surf) return 'You already own a raft.';

@@ -11,6 +11,7 @@ async function importSource(entry) {
 const { World, traderPosition } = await importSource('src/world.ts');
 const { InteriorScene } = await importSource('src/interior.ts');
 const { CharacterFactory } = await importSource('src/characters.ts');
+const { findCampSite, toWorld } = await importSource('src/camp.ts');
 const { SPECIES, SPECIES_COUNT, homeRegion, habitat, encounterPool, availableMoves, isReleased } = await importSource('src/species.ts');
 assert.equal(SPECIES_COUNT, 1028);
 assert.equal(SPECIES[0].id, 1);
@@ -23,7 +24,7 @@ const shinyArtPages = new Map();
 const world = new World('validation-seed');
 const twin = new World('validation-seed');
 const characters = new CharacterFactory();
-for (const [kind, targets] of [['shop', ['shop']], ['centre', ['nurse', 'pc']], ['house', ['house']], ['inn', ['inn', 'pc']], ['casino', ['slots', 'blackjack']], ['travel', ['travel']], ['trade', ['trade']]]) {
+for (const [kind, targets] of [['shop', ['shop']], ['centre', ['nurse', 'pc']], ['house', ['house']], ['inn', ['inn', 'pc']], ['casino', ['slots', 'blackjack']], ['travel', ['travel']], ['trade', ['trade']], ['tent', ['campbed', 'healtable']]]) {
   const room = new InteriorScene({ x: 0, z: 0, width: 3, depth: 3, kind }, characters);
   assert.equal(room.interactionAt(0, 2.75), null, `${kind} opened at the entrance`);
   const seen = new Set(['0,11']);
@@ -100,14 +101,21 @@ for (let rz = -20; rz <= 20; rz++) {
         assert.ok(Math.hypot(buildings[i].x - buildings[j].x, buildings[i].z - buildings[j].z) >= 8, `Buildings crowd each other in ${settlement.name}`);
       }
       assert.equal(world.tile(settlement.x, settlement.z).kind, 'plaza', `Blocked settlement centre at ${settlement.x},${settlement.z}`);
-      for (const building of buildings.filter((entry) => entry.kind !== 'house')) {
-        const doorX = building.x + 0.5, doorZ = building.z + 2.3;
-        assert.deepEqual(world.serviceDoorAt(doorX, doorZ, doorZ - 0.1), building, `Door did not open ${building.kind} in ${settlement.name}`);
-        assert.equal(world.serviceDoorAt(doorX + 1, doorZ, doorZ - 0.1), null, `Side wall opened ${building.kind}`);
-        assert.equal(world.serviceDoorAt(doorX, doorZ, doorZ + 0.1), null, `Walking away opened ${building.kind}`);
+      for (const building of buildings) {
+        const [fx, fz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][building.facing];
+        const cx = building.x + 0.5, cz = building.z + 0.5;
+        const doorX = cx + fx * 1.8, doorZ = cz + fz * 1.8;
+        const inX = doorX - fx * 0.1, inZ = doorZ - fz * 0.1;
+        assert.deepEqual(world.buildingDoorAt(doorX, doorZ, inX, inZ), building, `Door did not open ${building.kind} in ${settlement.name}`);
+        assert.equal(world.buildingDoorAt(doorX + fz * 1.0, doorZ + fx * 1.0, inX + fz * 1.0, inZ + fx * 1.0), null, `Side wall opened ${building.kind}`);
+        assert.equal(world.buildingDoorAt(doorX, doorZ, doorX + fx * 0.1, doorZ + fz * 0.1), null, `Walking away opened ${building.kind}`);
+        if (building.kind === 'house') assert.equal(world.serviceDoorAt(doorX, doorZ, inX, inZ), null, 'House opened like a service');
+        // Every front door looks onto a street: walk out from the door and reach paving within a few tiles.
+        let reached = false;
+        for (let k = 2; k <= 8 && !reached; k++) reached = world.tile(building.x + fx * k, building.z + fz * k).kind === 'plaza';
+        assert.ok(reached || building.city, `${building.kind} at ${building.x},${building.z} does not face a street`);
+        assert.ok(!world.buildingAt(building.x + fx * 2, building.z + fz * 2), `Something blocks the door of ${building.kind}`);
       }
-      const house = buildings.find((entry) => entry.kind === 'house');
-      if (house) assert.equal(world.serviceDoorAt(house.x + 0.5, house.z + 2.3, house.z + 2.2), null, 'House opened like a service');
       if (settlement.kind === 'city') assert.ok(buildings.length >= 12, `City ${settlement.name} has too few buildings`);
     }
   }
@@ -162,3 +170,22 @@ assert.ok(world.buildingCache.size <= 128, 'Building cache grew without bound');
 assert.ok(world.biomeCache.size <= 256, 'Biome cache grew without bound');
 assert.deepEqual(world.tile(0, 0), originalHome, 'Revisiting an evicted region changed it');
 console.log(`Checked ${SPECIES_COUNT} species routes and habitats; ${towns} towns, ${cities} cities, ${islands} island tiles, ${boats} boats in samples.`);
+
+// Camping: a tent is only ever allowed on plain open ground outside settlements.
+{
+  const world = new World('camp-check');
+  let allowed = 0, refused = 0;
+  for (let i = 0; i < 400; i++) {
+    const x = (i * 37) % 600 - 300 + 0.5, z = Math.floor(i / 20) * 31 - 300 + 0.5;
+    const camp = findCampSite(world, x, z, (i % 4) * Math.PI / 2);
+    if (typeof camp === 'string') { refused++; continue; }
+    allowed++;
+    assert.ok(Math.hypot(camp.x - x, camp.z - z) >= 4.5, 'Tent pitched on top of the trainer');
+    for (let lx = -1.35; lx <= 1.36; lx += 0.45) for (let lz = -1.5; lz <= 2.41; lz += 0.45) {
+      const [wx, wz] = toWorld(camp, lx, lz);
+      const tile = world.tile(Math.floor(wx), Math.floor(wz));
+      assert.ok(!tile.settlement && tile.kind === 'ground' && !tile.tree && !tile.obstacle, `Tent allowed on ${tile.kind} at ${wx},${wz}`);
+    }
+  }
+  assert.ok(allowed > 10 && refused > 10, `Camp siting looks wrong: ${allowed} allowed, ${refused} refused`);
+}

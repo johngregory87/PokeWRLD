@@ -6,6 +6,8 @@ import { hash2, rng } from './noise';
 import { stylize } from './shading';
 
 const tmp = new THREE.Color();
+/** Buildings are drawn slightly larger than their 3×3-tile lots so people look the right size beside them. */
+export const BUILDING_SCALE = 1.2;
 
 function coloured(geometry: THREE.BufferGeometry, colour: number, jitter = 0.03, seed = 1): THREE.BufferGeometry {
   const geo = geometry.index ? geometry.toNonIndexed() : geometry;
@@ -606,36 +608,35 @@ export class BuildingKit {
     const { body, glass, glow, sign: facade } = this.geometryFor(building);
     const ox = building.x + 0.5, oz = building.z + 0.5;
     const y = Math.max(0, heightAt(ox, oz)) - 0.04;
+    // Models are authored with the door towards +z; turn the whole lot to face the street.
+    const root = new THREE.Group();
+    root.position.set(ox, y, oz);
+    root.rotation.y = (building.facing ?? 0) * Math.PI / 2;
+    root.scale.setScalar(BUILDING_SCALE);
+    group.add(root);
     const mesh = new THREE.Mesh(body, this.bodyMaterial);
-    mesh.position.set(ox, y, oz);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-    group.add(mesh);
-    const glassMesh = new THREE.Mesh(glass, this.glassMaterial);
-    glassMesh.position.copy(mesh.position);
-    group.add(glassMesh);
-    if (glow) {
-      const bulbs = new THREE.Mesh(glow, this.glowMaterial);
-      bulbs.position.copy(mesh.position);
-      group.add(bulbs);
-    }
+    root.add(mesh);
+    root.add(new THREE.Mesh(glass, this.glassMaterial));
+    if (glow) root.add(new THREE.Mesh(glow, this.glowMaterial));
     if (facade) {
       const sign = new THREE.Mesh(this.signGeometry, this.signs[facade.kind]);
-      sign.position.set(ox, y + facade.y, oz + facade.z);
+      sign.position.set(0, facade.y, facade.z);
       sign.scale.setScalar(facade.scale);
-      group.add(sign);
+      root.add(sign);
       const side = facade.kind === 'centre' || facade.kind === 'bnb' || facade.kind === 'hotel' || facade.kind === 'travel' ? 1 : -1;
-      const boardX = ox + side * 2.2, boardZ = building.z + 3.35;
       const board = new THREE.Group();
-      board.position.set(boardX, heightAt(boardX, boardZ), boardZ);
+      board.position.set(side * 2.0, 0, 2.55);
       board.rotation.y = -side * 0.35;
+      board.scale.setScalar(1 / BUILDING_SCALE);
       const frame = new THREE.Mesh(this.boardFrame, this.bodyMaterial);
       frame.castShadow = true;
       board.add(frame);
       const face = new THREE.Mesh(this.boardGeometry, this.boards[facade.kind]);
       face.position.set(0, 1.25, 0.056);
       board.add(face);
-      group.add(board);
+      root.add(board);
     }
   }
 
