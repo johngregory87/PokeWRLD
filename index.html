@@ -47,7 +47,7 @@
     <div id="party-strip" aria-label="Party summary"></div>
     <div id="wallet" aria-label="Money and items"></div>
 
-    <div id="interaction-hint" aria-live="polite"></div>
+    <button type="button" id="interaction-hint" aria-live="polite"></button>
     <div id="message" role="status" aria-live="polite"></div>
     <div id="position" class="sr-only"></div>
     <div id="progress" class="sr-only"></div>
@@ -57,7 +57,7 @@
       <div id="joystick" role="group" aria-label="Movement joystick: up moves forward, down moves backward, left and right steer">
         <div id="joystick-thumb" aria-hidden="true"></div>
       </div>
-      <div class="touch-actions"><button type="button" data-touch-key="shift" aria-label="Hold to run">Run</button><button type="button" id="touch-interact">Talk</button></div>
+      <div class="touch-actions"><div id="run-slider" role="switch" aria-checked="false" aria-label="Run: hold to run, slide right to lock, tap to walk again" tabindex="-1"><span class="run-lock-target"><span class="run-lock-icon"></span>Lock</span><span class="run-thumb">Run</span></div></div>
     </div>
 
     <div id="overlay" hidden><div id="dialog" role="dialog" aria-modal="true"></div></div>

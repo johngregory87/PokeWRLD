@@ -20,8 +20,18 @@ const progressElement = document.querySelector<HTMLDivElement>('#progress')!;
 const trackingElement = document.querySelector<HTMLDivElement>('#tracking')!;
 const compassDialElement = document.querySelector<SVGSVGElement>('#compass-dial')!;
 const messageElement = document.querySelector<HTMLDivElement>('#message')!;
-const interactionHintElement = document.querySelector<HTMLDivElement>('#interaction-hint')!;
-const touchInteractButton = document.querySelector<HTMLButtonElement>('#touch-interact')!;
+const interactionHintElement = document.querySelector<HTMLButtonElement>('#interaction-hint')!;
+/** Phones and tablets get "Tap to…" prompts; keyboards get "Press E to…". */
+const touchQuery = window.matchMedia('(pointer: coarse)');
+let touchMode = touchQuery.matches;
+touchQuery.addEventListener('change', () => { touchMode = touchQuery.matches; interactionHintElement.dataset.label = ''; });
+window.addEventListener('pointerdown', (event) => {
+  const touch = event.pointerType === 'touch' || event.pointerType === 'pen';
+  if (touch !== touchMode && event.pointerType !== '') { touchMode = touch; interactionHintElement.dataset.label = ''; }
+}, { capture: true });
+window.addEventListener('keydown', () => { if (touchMode && !touchQuery.matches) { touchMode = false; interactionHintElement.dataset.label = ''; } }, { capture: true });
+let runLocked = false;
+const running = () => runLocked || keys.has('shift') || keys.has('runhold');
 const overlayElement = document.querySelector<HTMLDivElement>('#overlay')!;
 const dialogElement = document.querySelector<HTMLDivElement>('#dialog')!;
 const keys = new Set<string>();
@@ -1590,19 +1600,51 @@ window.addEventListener('blur', () => {
   keys.clear();
   resetJoystick();
 });
-for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>('[data-touch-key]'))) {
-  const key = button.dataset.touchKey!;
-  button.addEventListener('pointerdown', (event) => {
+// Run slider: hold to run, slide right to lock running on, tap again to walk.
+{
+  const slider = document.querySelector<HTMLDivElement>('#run-slider')!;
+  const thumb = slider.querySelector<HTMLSpanElement>('.run-thumb')!;
+  slider.querySelector('.run-lock-icon')!.innerHTML = icon('lock');
+  let pointer: number | null = null, startX = 0, wasLocked = false, moved = 0, holding = false;
+  const travel = () => slider.clientWidth - thumb.offsetWidth - 8;
+  const setLocked = (locked: boolean) => {
+    runLocked = locked;
+    slider.classList.toggle('locked', locked);
+    slider.setAttribute('aria-checked', String(locked));
+    thumb.innerHTML = locked ? `<span class="run-locked-label">${icon('lock')}Running</span>` : 'Run';
+    thumb.style.transform = '';
+  };
+  const end = () => {
+    if (pointer === null) return;
+    pointer = null;
+    if (wasLocked && moved < 8) setLocked(false);
+    holding = false;
+    slider.classList.remove('held');
+    thumb.style.transform = '';
+  };
+  slider.addEventListener('pointerdown', (event) => {
     event.preventDefault();
-    button.setPointerCapture(event.pointerId);
-    keys.add(key);
+    slider.setPointerCapture(event.pointerId);
+    pointer = event.pointerId; startX = event.clientX; moved = 0; wasLocked = runLocked;
+    if (!runLocked) { holding = true; slider.classList.add('held'); }
   });
-  const release = () => keys.delete(key);
-  button.addEventListener('pointerup', release);
-  button.addEventListener('pointercancel', release);
-  button.addEventListener('lostpointercapture', release);
+  slider.addEventListener('pointermove', (event) => {
+    if (event.pointerId !== pointer) return;
+    moved = Math.max(moved, Math.abs(event.clientX - startX));
+    if (runLocked || !holding) return;
+    const dx = Math.max(0, Math.min(travel(), event.clientX - startX));
+    thumb.style.transform = `translateX(${dx}px)`;
+    if (dx >= travel() * 0.85) { setLocked(true); navigator.vibrate?.(15); holding = false; slider.classList.remove('held'); }
+  });
+  slider.addEventListener('pointerup', end);
+  slider.addEventListener('pointercancel', end);
+  slider.addEventListener('lostpointercapture', end);
+  // Holding (not locked) counts as running too.
+  const holdLoop = () => { if (holding) keys.add('runhold'); else keys.delete('runhold'); requestAnimationFrame(holdLoop); };
+  holdLoop();
 }
-touchInteractButton.addEventListener('click', interact);
+interactionHintElement.addEventListener('pointerdown', (event) => event.stopPropagation());
+interactionHintElement.addEventListener('click', (event) => { event.stopPropagation(); interact(); });
 
 const BIOME_NAMES: Record<Biome, string> = {
   grassland: 'Grassland', meadow: 'Meadow', forest: 'Forest', jungle: 'Jungle', mountain: 'Mountains', desert: 'Desert',
@@ -1698,7 +1740,7 @@ function frame(now: number): void {
   let insideMovement = 0;
   if (!game.data.inside && lastEnteredDoor && Math.hypot(game.data.x - (lastEnteredDoor.x + 0.5), game.data.z - (lastEnteredDoor.z + 2.25)) > 1.25) lastEnteredDoor = null;
   if (!game.battle && !panel && (mx || mz)) {
-    const speed = keys.has('shift') ? 8 : 4.5;
+    const speed = running() ? 8 : 4.5;
     if (game.data.inside) {
       const inside = game.data.inside;
       const oldInsideX = inside.px;
@@ -1770,18 +1812,16 @@ function frame(now: number): void {
     setPlace(roomName, town ? `${town} · indoors` : 'Indoors', roomIcon, kind === 'centre' ? '#e2463f' : kind === 'shop' ? '#2f6fcf' : kind === 'inn' ? '#5f7f3a' : kind === 'casino' ? '#9b3ab5' : kind === 'travel' ? '#2f8fb0' : kind === 'trade' ? '#2a6f8a' : '#8a6a4a');
     const interaction = view.interiorInteractionAt(inside.px, inside.pz);
     hintLabel = interaction === 'nurse' ? 'Talk to the nurse' : interaction === 'pc' ? (kind === 'inn' ? 'Use the laptop' : 'Use the PC') : interaction === 'shop' ? 'Shop' : interaction === 'house' ? 'Chat' : interaction === 'inn' ? 'Book a room' : interaction === 'slots' ? 'Play slots' : interaction === 'blackjack' ? 'Play blackjack' : interaction === 'travel' ? 'Buy a ticket' : interaction === 'trade' ? 'See today\'s trades' : '';
-    touchInteractButton.textContent = interaction === 'pc' ? (kind === 'inn' ? 'Laptop' : 'Use PC') : interaction === 'nurse' ? 'Nurse' : interaction === 'shop' ? 'Shop' : interaction === 'inn' ? 'Room' : interaction === 'slots' ? 'Slots' : interaction === 'blackjack' ? 'Cards' : interaction === 'travel' ? 'Tickets' : interaction === 'trade' ? 'Trades' : 'Talk';
     fishButton.hidden = true;
     baitButton.hidden = true;
   } else {
-    view.update(game.data.x, game.data.z, dt, keys.has('shift'), panel !== null);
+    view.update(game.data.x, game.data.z, dt, running(), panel !== null);
     const biomeName = BIOME_NAMES[tile.biome];
     if (tile.settlement) setPlace(tile.settlement.name, `${tile.settlement.kind === 'city' ? 'City' : 'Town'} · ${biomeName}`, tile.settlement.kind, '#d08a3a');
     else setPlace(biomeName, tile.kind === 'grass' ? 'Tall grass — wild Pokémon!' : tile.kind === 'water' ? 'Rafting — throw bait to fish' : tile.kind === 'road' ? 'Route' : tile.kind === 'bridge' ? 'Bridge' : 'Wilds', tile.biome, BIOME_ACCENTS[tile.biome]);
     const trader = view.nearbyTrader(game.data.x, game.data.z);
     const bush = trader ? null : nearbyBush();
-    hintLabel = trader ? 'Talk to trader' : bush ? (bush.ripe ? 'Pick berries' : 'Picked — regrowing') : '';
-    touchInteractButton.textContent = trader ? 'Trade' : bush ? 'Pick' : 'Talk';
+    hintLabel = trader ? 'Talk to the trader' : bush ? (bush.ripe ? 'Pick berries' : 'Check the bush') : '';
     const sailing = tile.kind === 'water';
     if (baitButton.hidden === sailing) baitButton.hidden = !sailing;
     const byWater = !sailing && world.isWaterEdge(game.data.x, game.data.z);
@@ -1795,7 +1835,9 @@ function frame(now: number): void {
     interactionHintElement.style.top = `${point.y - 8}px`;
     if (interactionHintElement.dataset.label !== hintLabel) {
       interactionHintElement.dataset.label = hintLabel;
-      interactionHintElement.innerHTML = `<kbd>E</kbd>${hintLabel}`;
+      const action = hintLabel[0].toLowerCase() + hintLabel.slice(1);
+      interactionHintElement.innerHTML = touchMode ? `<span class="hint-tap">${icon('tap')}</span>Tap to ${action}` : `Press <kbd>E</kbd> to ${action}`;
+      interactionHintElement.setAttribute('aria-label', touchMode ? `Tap to ${action}` : `Press E to ${action}`);
     }
     interactionHintElement.classList.add('show');
   } else interactionHintElement.classList.remove('show');
