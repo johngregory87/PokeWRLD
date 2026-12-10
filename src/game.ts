@@ -1,4 +1,4 @@
-import { RELEASED_SPECIES, availableEncounterPool, availableMoves, displayName, encounterPool, habitat as speciesHabitat, homeRegion, minimumWildLevel, move, randomStarter, RARITY_WEIGHT, rarityOf, ROSTER_VERSION, SPECIES, species, STARTER_IDS, typeEffectiveness, type Move, type Species } from './species';
+import { RELEASED_SPECIES, availableEncounterPool, availableMoves, displayName, encounterPool, livesIn, homeRegion, minimumWildLevel, move, randomStarter, RARITY_WEIGHT, rarityOf, ROSTER_VERSION, SPECIES, species, STARTER_IDS, typeEffectiveness, type Move, type Species } from './species';
 import type { Biome } from './world';
 import { CAMP_KIT_PRICE } from './camp';
 import type { TrainerSpec } from './trainers';
@@ -132,6 +132,8 @@ export interface Battle {
   trainer?: TrainerSpec & { party: Pokemon[]; index: number };
   /** A legendary encounter: its shrine key. */
   legend?: string;
+  /** Where the encounter happened (grass or water), for the battle backdrop. */
+  habitat?: 'grass' | 'water';
   /** A two-turn move being charged (move id), a turn lost to recharging, and Protect used in a row. */
   playerCharge?: number;
   wildCharge?: number;
@@ -858,11 +860,11 @@ export class Game {
     const pool = availableEncounterPool(rx, rz, habitat, highestWildLevel);
     const tracked = this.data.tracker ? this.data.trackedSpeciesId : null;
     const trackedHome = tracked ? this.trackedRegion(tracked) : null;
-    const trackingHere = tracked !== null && trackedHome?.[0] === rx && trackedHome?.[1] === rz && speciesHabitat(tracked) === habitat && minimumWildLevel(species(tracked)) <= highestWildLevel;
+    const trackingHere = tracked !== null && trackedHome?.[0] === rx && trackedHome?.[1] === rz && livesIn(tracked, habitat) && minimumWildLevel(species(tracked)) <= highestWildLevel;
     if (trackingHere && !pool.some((entry) => entry.id === tracked)) pool.push(species(tracked));
     // Visitors drawn in by the conditions. They can wander out of their usual habitat (Water types come ashore in the rain).
     const visitorsOf = (types: string[], count: number, salt: number, rareOnly = false) => {
-      const eligible = RELEASED_SPECIES.filter((entry) => entry.types.some((t) => types.includes(t)) && !entry.legendary && !entry.mythical && !entry.provisional && minimumWildLevel(entry) <= highestWildLevel && (!rareOnly || ['rare', 'very rare'].includes(rarityOf(entry))));
+      const eligible = RELEASED_SPECIES.filter((entry) => entry.types.some((t) => types.includes(t)) && livesIn(entry.id, habitat) && !entry.legendary && !entry.mythical && !entry.provisional && minimumWildLevel(entry) <= highestWildLevel && (!rareOnly || ['rare', 'very rare'].includes(rarityOf(entry))));
       // Everyday visitors are the common kinds (rare ones have their own dawn visits).
       const everyday = rareOnly ? eligible : eligible.filter((entry) => !['rare', 'very rare'].includes(rarityOf(entry)));
       const list = everyday.length ? everyday : eligible;
@@ -888,7 +890,7 @@ export class Game {
     if (mood.rareVisitors) for (const visitor of visitorsOf(['normal', 'fairy', 'psychic', 'dragon', 'flying', 'grass', 'water', 'fire', 'electric'], 2, Math.floor((this.data.time ?? 0) / 24), true)) if (!pool.some((entry) => entry.id === visitor.id)) pool.push(visitor);
     if (night && !['churchyard', 'cave', 'ruins'].includes(conditions.place ?? '')) {
       // A couple of nocturnal visitors join each area after dark.
-      const visitors = RELEASED_SPECIES.filter((entry) => isNocturnal(entry) && !entry.legendary && !entry.mythical && !entry.provisional && speciesHabitat(entry.id) === habitat && minimumWildLevel(entry) <= highestWildLevel);
+      const visitors = RELEASED_SPECIES.filter((entry) => isNocturnal(entry) && !entry.legendary && !entry.mythical && !entry.provisional && livesIn(entry.id, habitat) && minimumWildLevel(entry) <= highestWildLevel);
       for (let i = 0; i < 2 && visitors.length; i++) {
         const pick = visitors[Math.abs(rx * 73 + rz * 151 + i * 37) % visitors.length];
         if (!pool.some((entry) => entry.id === pick.id)) pool.push(pick);
@@ -911,6 +913,8 @@ export class Game {
     if (trackingHere && this.data.trackedMisses >= 12) chosen = species(tracked!);
     if (trackingHere && chosen.id !== tracked) this.data.trackedMisses++;
     this.startWildBattle(chosen);
+    const started = this.battle as Battle | null;
+    if (started) started.habitat = habitat;
     return true;
   }
 
@@ -1080,6 +1084,8 @@ export class Game {
     if (!this.data.rod || this.battle || !this.data.party.length) return false;
     const chosen = species(FISHING_SPECIES_IDS[Math.floor(Math.random() * FISHING_SPECIES_IDS.length)]);
     this.startWildBattle(chosen);
+    const hooked = this.battle as Battle | null;
+    if (hooked) hooked.habitat = 'water';
     return true;
   }
 

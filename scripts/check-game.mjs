@@ -71,7 +71,7 @@ try {
   assert.equal(ROD_PRICE, 300);
   assert.equal(fisher.castRod(), 'no-rod');
   assert.equal(FISHING_SPECIES_IDS.length, 6);
-  assert.ok(FISHING_SPECIES_IDS.every((id) => rarityOf(species(id)) === 'common' && habitat(id) === 'water' && species(id).evolvesFrom === null));
+  assert.ok(FISHING_SPECIES_IDS.every((id) => rarityOf(species(id)) === 'common' && species(id).types.includes('water') && species(id).evolvesFrom === null));
   fisher.data.money = 299;
   assert.match(fisher.buyRod(), /costs ₽300/);
   assert.equal(fisher.data.rod, false);
@@ -521,6 +521,26 @@ try {
       if (pick.type === 'water' || pick.type === 'psychic') smart++;
     }
     assert.ok(smart >= 18, `Starmie should go for Water/Psychic moves against Charmander: ${smart}/20`);
+    Math.random = () => 0;
+  }
+  // Water-only Pokémon stay in the water; amphibious Water types can be met in grass too.
+  {
+    const { livesIn } = await import(`data:text/javascript;base64,${Buffer.from((await build({ entryPoints: ['src/species.ts'], bundle: true, write: false, platform: 'node', format: 'esm' })).outputFiles[0].contents).toString('base64')}`);
+    for (const id of [129, 118, 72, 90, 98, 320, 349]) assert.equal(livesIn(id, 'grass'), false, `${species(id).name} shouldn't be in grass`);
+    for (const id of [7, 54, 55, 60, 258, 183]) assert.ok(livesIn(id, 'grass') && livesIn(id, 'water'), `${species(id).name} lives on land and in water`);
+    assert.ok(!livesIn(25, 'water'), 'Pikachu stays out of the water');
+    Math.random = originalRandom;
+    for (const weather of ['rain', 'storm']) for (let i = 0; i < 150; i++) {
+      const g = Game.fresh(`rainy-${i}`, 4);
+      g.data.party[0].level = 30;
+      if (g.beginEncounter(i, -i, 'grass', 'grassland', false, { weather })) {
+        assert.ok(livesIn(g.battle.wild.speciesId, 'grass'), `${species(g.battle.wild.speciesId).name} turned up in grass`);
+        assert.equal(g.battle.habitat, 'grass');
+      }
+    }
+    const f = Game.fresh('fish', 4); f.data.rod = true;
+    assert.ok(f.hookFish());
+    assert.equal(f.battle.habitat, 'water');
     Math.random = () => 0;
   }
   // The Itemfinder is bought once.

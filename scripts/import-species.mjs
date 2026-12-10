@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 
 // Change this commit deliberately when adopting a new roster version.
 const SOURCE_COMMIT = 'a0bad27a1c9d97667a3e7f863f55a6a557b1d6cb';
@@ -34,6 +34,7 @@ for (const row of statRows) {
   if (!effortByForm.has(id)) effortByForm.set(id, [0, 0, 0, 0, 0, 0]);
   effortByForm.get(id)[Number(row.stat_id) - 1] = Number(row.effort);
 }
+const previousAquatic = new Map((JSON.parse(await readFile('src/data/species.json', 'utf8').catch(() => '{"species":[]}')).species ?? []).map((entry) => [entry.id, !!entry.aquatic]));
 const typesByForm = new Map();
 for (const row of typeRows) {
   const id = Number(row.pokemon_id);
@@ -109,6 +110,8 @@ const species = speciesRows.map((row) => {
     stats,
     weight: weightsByForm.get(form),
     captureRate: Number(row.capture_rate),
+    // Lives only in water (fish, shellfish, jellyfish…): from water2/water3 egg groups plus hand-checked fixes. Kept from the previous data file.
+    aquatic: previousAquatic.get(id) ?? false,
     growthRate: Number(row.growth_rate_id) || 2,
     baseExp: baseExpByForm.get(form) || Math.round(stats.reduce((sum, value) => sum + value, 0) * 0.35),
     evYield: effortByForm.get(form) ?? [0, 0, 0, 0, 0, 0],

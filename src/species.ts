@@ -8,6 +8,8 @@ export interface Species {
   stats: number[];
   weight: number;
   captureRate: number;
+  /** Lives only in water (fish, shellfish, jellyfish, whales…). Other Water types also come onto land. */
+  aquatic?: boolean;
   /** Experience group: 1 slow, 2 medium, 3 fast, 4 medium-slow, 5 erratic, 6 fluctuating. */
   growthRate: number;
   /** Base experience yield (used in the XP formula). */
@@ -149,9 +151,18 @@ export function dexNumber(entry: Species): string {
   return entry.provisional ? `P${entry.id - NUMBERED_SPECIES_COUNT}` : `#${String(entry.id).padStart(4, '0')}`;
 }
 
+/** Where a species mainly lives (for hints): only true water-dwellers count as water. */
 export function habitat(id: number): 'water' | 'grass' {
-  const types = species(id).types;
-  return types.includes('water') || types[0] === 'ice' ? 'water' : 'grass';
+  return species(id).aquatic ? 'water' : 'grass';
+}
+
+/**
+ * Whether a species can turn up on this kind of tile. Fish and other water-only Pokémon never leave the water;
+ * Water types that also live on land (Squirtle, Psyduck, Golduck…) can be met in both.
+ */
+export function livesIn(id: number, tile: 'water' | 'grass'): boolean {
+  const entry = species(id);
+  return tile === 'water' ? !!entry.aquatic || entry.types.includes('water') : !entry.aquatic;
 }
 
 // Ten species share each nearby region. The list is finite, while the world continues forever.
@@ -185,10 +196,10 @@ export function encounterPool(rx: number, rz: number, tile: 'water' | 'grass'): 
   const index = regionIndices.get(`${rx},${rz}`);
   if (index === undefined) {
     const offset = Math.abs((rx * 499 + rz * 991) % SPECIES_COUNT);
-    const randomPool = Array.from({ length: 10 }, (_, i) => species((offset + i * 31) % SPECIES_COUNT + 1)).filter((entry) => habitat(entry.id) === tile && isReleased(entry.id));
+    const randomPool = Array.from({ length: 10 }, (_, i) => species((offset + i * 31) % SPECIES_COUNT + 1)).filter((entry) => livesIn(entry.id, tile) && isReleased(entry.id));
     return randomPool.length ? randomPool : [species(tile === 'water' ? 7 : 10)];
   }
-  const localPool = SPECIES.slice(index * 10, index * 10 + 10).filter((entry) => habitat(entry.id) === tile && isReleased(entry.id));
+  const localPool = SPECIES.slice(index * 10, index * 10 + 10).filter((entry) => livesIn(entry.id, tile) && isReleased(entry.id));
   return localPool.length ? localPool : [species(tile === 'water' ? 7 : 10)];
 }
 
@@ -200,7 +211,7 @@ export function availableEncounterPool(rx: number, rz: number, tile: 'water' | '
     for (const entry of encounterPool(regionX, regionZ, tile)) {
       let candidate = entry;
       while (minimumWildLevel(candidate) > highestWildLevel && candidate.evolvesFrom) candidate = species(candidate.evolvesFrom);
-      if (habitat(candidate.id) === tile && minimumWildLevel(candidate) <= highestWildLevel) available.set(candidate.id, candidate);
+      if (livesIn(candidate.id, tile) && minimumWildLevel(candidate) <= highestWildLevel) available.set(candidate.id, candidate);
     }
   };
   addRegion(rx, rz);

@@ -1,6 +1,6 @@
 import './style.css';
 import { BALLS, BERRY_REGROW_HOURS, encounterMood, Game, isNocturnal, sellPrice, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData, NUGGET_PRICES, xpForLevel, NATURES, natureEffect, STAT_NAMES, stat, EV_TOTAL_MAX, ITEM_FINDER_PRICE } from './game';
-import { dexNumber, displayName, encounterPool, habitat as speciesHabitat, isReleased, minimumWildLevel, rarityOf, RELEASED_COUNT, RELEASED_SPECIES, releasedId, ROSTER_VERSION, SPECIES_COUNT, species, STARTER_IDS } from './species';
+import { dexNumber, displayName, encounterPool, isReleased, minimumWildLevel, rarityOf, RELEASED_COUNT, RELEASED_SPECIES, releasedId, ROSTER_VERSION, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { doorstep, REGION_SIZE, World, type Settlement, type Biome, type Building, type Tile, type TraderSite } from './world';
 import { MapView, MAP_CELL, cellsAround } from './map';
 import { ABILITIES, abilityOf, HELD_ITEMS, type HeldItemId } from './abilities';
@@ -705,7 +705,8 @@ function renderBattle(): void {
     battleFx = {};
     const tile = world.tile(Math.floor(game.data.x), Math.floor(game.data.z));
     battleBiome = tile.biome;
-    battleHabitat = tile.kind === 'water' || speciesHabitat(wild.speciesId) === 'water' ? 'water' : 'grass';
+    // The backdrop shows where you are (or where you cast your line), not what kind of Pokémon it is.
+    battleHabitat = game.battle?.habitat ?? (tile.kind === 'water' ? 'water' : 'grass');
     backdropMarkup = battleBackdrop(battleBiome, battleHabitat, Math.floor(game.data.x) * 31 + Math.floor(game.data.z) * 17);
     audio.play('encounter');
     void playBattleIntro(battleIntro, lead, wild);

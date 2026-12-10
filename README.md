@@ -180,3 +180,7 @@ Battles now follow the main-series games:
 ## Itemfinder (preview)
 
 Hidden items only sparkle, and can only be picked up, once you own an **Itemfinder**. Poké Marts sell it for ₽1,500. It's a key item, so you buy it once and it shows in your Bag. Legendary summit auras still appear without it.
+
+## Where Water Pokémon live (preview)
+
+Pokémon that only live in water (fish, jellyfish, shellfish, sea creatures: Magikarp, Tentacool, Goldeen, Horsea, Lapras, Wailmer and so on) are only met in water. Water types that also live on land, such as Squirtle, Psyduck, Golduck, Poliwag and Mudkip, can turn up in grass as well as in water. The split comes from each species' egg groups (Water 2 and Water 3 are the water-only kinds), plus a few hand-checked fixes. The battle background now shows where you are, so grass encounters always get the grass scene, and fishing and surfing get the water scene.
