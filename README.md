@@ -184,3 +184,7 @@ Hidden items only sparkle, and can only be picked up, once you own an **Itemfind
 ## Where Water Pokémon live (preview)
 
 Pokémon that only live in water (fish, jellyfish, shellfish, sea creatures: Magikarp, Tentacool, Goldeen, Horsea, Lapras, Wailmer and so on) are only met in water. Water types that also live on land, such as Squirtle, Psyduck, Golduck, Poliwag and Mudkip, can turn up in grass as well as in water. The split comes from each species' egg groups (Water 2 and Water 3 are the water-only kinds), plus a few hand-checked fixes. The battle background now shows where you are, so grass encounters always get the grass scene, and fishing and surfing get the water scene.
+
+## Sending Pokémon to Professor Oak (preview)
+
+You don't sell Pokémon any more. From any Pokémon Centre PC you can **send a Pokémon to Professor Oak** for his research, and he pays you a research grant for it. Rarer, stronger and shiny Pokémon earn more. Tap twice to confirm, because sent Pokémon stay at his lab for good. Anything they were holding goes back in your Bag. Oak explains all this when he gives you your first Pokémon, and reminds you when you talk to him later.

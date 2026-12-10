@@ -793,3 +793,6 @@ body.reduced-motion #fish-alert .fish-alert-mark { animation: none; }
 .mon-statline { display: flex; gap: 8px; flex-wrap: wrap; font-size: 10.5px; font-weight: 800; color: var(--muted, #6b6258); margin-bottom: 3px; }
 .mon-statline .up { color: #c0392b; }
 .mon-statline .down { color: #2f6fcf; }
+.oak-note { display: flex; gap: 10px; align-items: center; background: #f4f0e4; padding: 8px 12px; border-radius: 14px; }
+.oak-note > :first-child { width: 44px; height: 44px; flex: none; }
+.btn-small.btn-red { background: #d9453a; color: #fff; border-color: #8a2a22; }

@@ -6,13 +6,14 @@ import type { Quest } from './quests';
 import { abilityOf, boosterFor, HELD_ITEMS, PINCH_TYPE, type HeldItemId } from './abilities';
 import type { Rarity } from './species';
 
-const SELL_BASE: Record<Rarity, number> = { common: 60, uncommon: 120, rare: 250, 'very rare': 500, legendary: 2500, mythical: 4000 };
+const GRANT_BASE: Record<Rarity, number> = { common: 60, uncommon: 120, rare: 250, 'very rare': 500, legendary: 2500, mythical: 4000 };
 
 /** What the PC pays for a Pokémon: rarer, stronger and higher-level ones are worth more; shinies ×5. */
-export function sellPrice(mon: { speciesId: number; level: number; shiny?: boolean }): number {
+/** What Professor Oak pays for a Pokémon sent to him for research: rarer, stronger and shiny ones help him most. */
+export function researchGrant(mon: { speciesId: number; level: number; shiny?: boolean }): number {
   const entry = species(mon.speciesId);
   const total = entry.stats.reduce((sum, stat) => sum + stat, 0);
-  const value = SELL_BASE[rarityOf(entry)] * (total / 300) * (1 + mon.level / 20) * (mon.shiny ? 5 : 1);
+  const value = GRANT_BASE[rarityOf(entry)] * (total / 300) * (1 + mon.level / 20) * (mon.shiny ? 5 : 1);
   return Math.max(20, Math.round(value / 10) * 10);
 }
 

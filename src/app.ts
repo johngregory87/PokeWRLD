@@ -1,5 +1,5 @@
 import './style.css';
-import { BALLS, BERRY_REGROW_HOURS, encounterMood, Game, isNocturnal, sellPrice, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData, NUGGET_PRICES, xpForLevel, NATURES, natureEffect, STAT_NAMES, stat, EV_TOTAL_MAX, ITEM_FINDER_PRICE } from './game';
+import { BALLS, BERRY_REGROW_HOURS, encounterMood, Game, isNocturnal, researchGrant, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData, NUGGET_PRICES, xpForLevel, NATURES, natureEffect, STAT_NAMES, stat, EV_TOTAL_MAX, ITEM_FINDER_PRICE } from './game';
 import { dexNumber, displayName, encounterPool, isReleased, minimumWildLevel, rarityOf, RELEASED_COUNT, RELEASED_SPECIES, releasedId, ROSTER_VERSION, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { doorstep, REGION_SIZE, World, type Settlement, type Biome, type Building, type Tile, type TraderSite } from './world';
 import { MapView, MAP_CELL, cellsAround } from './map';
@@ -43,7 +43,7 @@ const overlayElement = document.querySelector<HTMLDivElement>('#overlay')!;
 const dialogElement = document.querySelector<HTMLDivElement>('#dialog')!;
 const keys = new Set<string>();
 
-type Panel = 'oakstop' | 'starter' | 'party' | 'bag' | 'dex' | 'map' | 'gym' | 'badges' | 'quests' | 'keeper' | 'centre' | 'pc' | 'shop' | 'house' | 'church' | 'inn' | 'casino' | 'travel' | 'trade' | 'trader' | 'settings' | 'campbed' | 'healtable' | 'camp' | null;
+type Panel = 'oakgift' | 'oakstop' | 'starter' | 'party' | 'bag' | 'dex' | 'map' | 'gym' | 'badges' | 'quests' | 'keeper' | 'centre' | 'pc' | 'shop' | 'house' | 'church' | 'inn' | 'casino' | 'travel' | 'trade' | 'trader' | 'settings' | 'campbed' | 'healtable' | 'camp' | null;
 let casinoTab: 'slots' | 'blackjack' = 'slots';
 let slotBet = SLOT_BETS[0];
 let blackjackBet = BLACKJACK_BETS[0];
@@ -231,6 +231,7 @@ function labBuilding(): Building | null {
   const town = world.settlementAtGrid(0, 0);
   return town ? world.buildings(town).find((b) => b.kind === 'lab') ?? null : null;
 }
+let oakGift = '';
 /** Like in FireRed: try to leave town without a Pokémon and Professor Oak stops you. */
 function oakStops(): void {
   if (panel || game.battle) return;
@@ -1358,6 +1359,13 @@ function renderPanel(): void {
   if (!panel) { overlayElement.hidden = true; return; }
   overlayElement.hidden = false;
   dialogElement.className = `sheet-${panel}`;
+  if (panel === 'oakgift') {
+    dialogElement.innerHTML = sheet({ theme: 'starter', icon: 'oak', title: 'Professor Oak', subtitle: 'Your adventure begins', closable: false,
+      body: `<div class="oak-intro">${trainerAvatar('oak')}<div class="speech">Take good care of ${oakGift}! Here — a <strong>Pokédex</strong> to record every Pokémon you meet, and a <strong>Town Map</strong> to find your way.<br><br>One more thing! Catch as many Pokémon as you can. If you end up with more than you need, send them to me from the PC in any Pokémon Centre. Every one helps my research, and I'll pay you a research grant for each. Rarer, stronger and shiny Pokémon are worth the most!<br><br>Now off you go, ${game.data.trainerName} — the world is waiting!</div></div>`,
+      footer: '<button class="btn-primary" data-action="oak-gift-done">Thanks, Professor!</button>' });
+    overlayElement.hidden = false;
+    return;
+  }
   if (panel === 'oakstop') {
     dialogElement.innerHTML = sheet({ theme: 'starter', icon: 'oak', title: 'Professor Oak', subtitle: 'Wait! Don\'t go out!', closable: false,
       body: `<div class="oak-intro">${trainerAvatar('oak')}<div class="speech">Hey! Wait! Don't go out! It's unsafe! Wild Pokémon live in tall grass — you need your own Pokémon for your protection. Come with me to my lab!</div></div>`,
@@ -1381,7 +1389,7 @@ function renderPanel(): void {
     const missing = choices.filter((entry) => !hasSpriteCode(entry.id)).map((entry) => entry.id);
     if (missing.length) void loadSpriteCode(missing).then(() => { if (panel === 'starter') renderPanel(); });
     if (selected && !hasSpriteCode(selected.id, offer.shiny)) void loadSpriteCode([selected.id], offer.shiny).then(() => { if (panel === 'starter' && starterOffer?.speciesId === selected.id) renderPanel(); });
-    const body = `<div class="speech">${offer.name}, is it? A fine name! Now, every trainer needs a partner. Pick a generation, then choose your first Pokémon.</div>
+    const body = `<div class="speech">${offer.lab ? `Ah, ${offer.name}! I've been expecting you. I'm studying every Pokémon in this endless world, and I need your help to fill this Pokédex. Choose one of these Pokémon as your partner. Pick a generation, then choose!` : `${offer.name}, is it? A fine name! Now, every trainer needs a partner. Pick a generation, then choose your first Pokémon.`}</div>
       <div class="gen-tabs" role="group" aria-label="Choose a Pokémon generation">${Array.from({ length: STARTER_IDS.length / 3 }, (_, i) => `<button class="gen-tab" data-action="starter-generation" data-generation="${i + 1}" aria-pressed="${offer.generation === i + 1}">Gen ${i + 1}</button>`).join('')}</div>
       <div class="starter-options">${choices.map((entry) => {
         const chosen = offer.speciesId === entry.id;
@@ -1423,17 +1431,18 @@ function renderPanel(): void {
       body: `<div class="speech">Welcome to the Pokémon Centre! ${hurt ? 'Your Pokémon look tired — shall I restore them to full health?' : 'Your Pokémon are in perfect health.'}</div>
         <div class="party-heal-preview">${game.data.party.map((mon) => `<div class="mini-mon${mon.hp <= 0 ? ' fainted' : ''}">${portrait(mon.speciesId, 'mini', mon.shiny)}<small>Lv ${mon.level}</small>${health(mon)}</div>`).join('')}</div>
         <div class="heal-row"><button class="btn-primary" data-action="heal">${icon('heart')}Heal my party</button>${noBalls ? '<button data-action="emergency-balls">Collect 3 basic balls</button>' : ''}</div>
-        <p class="muted">The PC on the right manages your party and storage, and lets you sell Pokémon.</p>` });
+        <p class="muted">The PC on the right manages your party and storage, and lets you send Pokémon to Professor Oak for his research.</p>` });
   } else if (panel === 'pc') {
     const pageCount = Math.max(1, Math.ceil(game.data.storage.length / 30));
     storagePage = Math.min(storagePage, pageCount - 1);
     const stored = game.data.storage.slice(storagePage * 30, storagePage * 30 + 30);
     if (stored.some((mon) => !hasSpriteCode(mon.speciesId, mon.shiny))) void Promise.all([loadSpriteCode(stored.filter((m) => !m.shiny).map((m) => m.speciesId)), loadSpriteCode(stored.filter((m) => m.shiny).map((m) => m.speciesId), true)]).then(() => { if (panel === 'pc') renderPanel(); });
-    dialogElement.innerHTML = sheet({ theme: 'pc', icon: 'pc', title: 'Storage PC', subtitle: 'Arrange your party, store or sell Pokémon',
-      body: `<h3>Party · ${game.data.party.length}/6</h3>
-        <div class="mon-grid">${game.data.party.map((mon) => monCard(mon, `${evolutionButtons(mon)}<button class="btn-small" data-action="store" data-uid="${mon.uid}">Store</button><button class="btn-small" data-action="sell" data-uid="${mon.uid}">Sell · ₽${sellPrice(mon).toLocaleString()}</button>`)).join('')}</div>
+    dialogElement.innerHTML = sheet({ theme: 'pc', icon: 'pc', title: 'Storage PC', subtitle: 'Arrange your party, store Pokémon, or send them to Professor Oak',
+      body: `<p class="muted oak-note">${trainerAvatar('oak')}<span>Professor Oak studies any Pokémon you send him, and pays a research grant for each. Rarer, stronger and shiny Pokémon help him most. Sent Pokémon stay at his lab, so you won't get them back.</span></p>
+        <h3>Party · ${game.data.party.length}/6</h3>
+        <div class="mon-grid">${game.data.party.map((mon) => monCard(mon, `${evolutionButtons(mon)}<button class="btn-small" data-action="store" data-uid="${mon.uid}">Store</button>${oakButton(mon)}`)).join('')}</div>
         <h3>Storage · ${game.data.storage.length}</h3>
-        <div class="storage-list">${stored.map((mon) => `<div class="storage-item">${portrait(mon.speciesId, 'mini', mon.shiny)}<div><strong>${shinyMark(mon.shiny)}${displayName(species(mon.speciesId).name)}</strong><small>Lv ${mon.level}</small><div class="mon-actions">${evolutionButtons(mon)}<button class="btn-small" data-action="withdraw" data-uid="${mon.uid}">To party</button><button class="btn-small" data-action="sell" data-uid="${mon.uid}">Sell · ₽${sellPrice(mon).toLocaleString()}</button></div></div></div>`).join('') || '<p class="muted">No stored Pokémon yet.</p>'}</div>
+        <div class="storage-list">${stored.map((mon) => `<div class="storage-item">${portrait(mon.speciesId, 'mini', mon.shiny)}<div><strong>${shinyMark(mon.shiny)}${displayName(species(mon.speciesId).name)}</strong><small>Lv ${mon.level}</small><div class="mon-actions">${evolutionButtons(mon)}<button class="btn-small" data-action="withdraw" data-uid="${mon.uid}">To party</button>${oakButton(mon)}</div></div></div>`).join('') || '<p class="muted">No stored Pokémon yet.</p>'}</div>
         ${pageCount > 1 ? `<div class="pager"><button class="icon-button" data-action="storage-prev" aria-label="Previous page" ${storagePage === 0 ? 'disabled' : ''}>${icon('arrowLeft')}</button><span>Page ${storagePage + 1} / ${pageCount}</span><button class="icon-button" data-action="storage-next" aria-label="Next page" ${storagePage + 1 >= pageCount ? 'disabled' : ''}>${icon('arrowRight')}</button></div>` : ''}` });
   } else if (panel === 'shop') {
     dialogElement.innerHTML = sheet({ theme: 'shop', icon: 'shop', title: 'Poké Mart', subtitle: 'Supplies for every trainer',
@@ -1741,7 +1750,7 @@ function interact(): void {
           panel = 'starter';
           audio.play('menu');
           renderPanel();
-        } else showMessage(`Oak: How is your Pokédex coming along, ${game.data.trainerName}? ${game.data.caught.length} caught — splendid! There are so many more out there.`);
+        } else showMessage(`Oak: How is your Pokédex coming along, ${game.data.trainerName}? ${game.data.caught.length} caught — splendid! Remember, send me any Pokémon you don't need from a Pokémon Centre PC; I'll pay you for my research.`);
         return;
       }
       if (interaction === 'mum') {
@@ -2023,7 +2032,16 @@ function canMoveTo(nx: number, nz: number): boolean {
   return true;
 }
 
-function sell(uid: string): void {
+/** "Send to Oak" — tap twice to confirm, as you can't get the Pokémon back. */
+let oakConfirm: string | null = null;
+function oakButton(mon: Pokemon): string {
+  const grant = researchGrant(mon).toLocaleString();
+  return oakConfirm === mon.uid
+    ? `<button class="btn-small btn-red" data-action="send-oak" data-uid="${mon.uid}">Send ${displayName(species(mon.speciesId).name)} for good?</button>`
+    : `<button class="btn-small" data-action="send-oak" data-uid="${mon.uid}" title="Professor Oak pays ₽${grant} for his research">To Oak · ₽${grant}</button>`;
+}
+
+function sendToOak(uid: string): void {
   const partyIndex = game.data.party.findIndex((mon) => mon.uid === uid);
   const storageIndex = game.data.storage.findIndex((mon) => mon.uid === uid);
   const mon = partyIndex >= 0 ? game.data.party[partyIndex] : game.data.storage[storageIndex];
@@ -2032,11 +2050,15 @@ function sell(uid: string): void {
     showMessage('Keep at least one usable Pokémon in your party.');
     return;
   }
-  const value = sellPrice(mon);
+  if (oakConfirm !== uid) { oakConfirm = uid; return; }
+  oakConfirm = null;
+  const value = researchGrant(mon);
   if (partyIndex >= 0) game.data.party.splice(partyIndex, 1);
   else game.data.storage.splice(storageIndex, 1);
   game.data.money += value;
-  showMessage(`Sold ${monName(mon)} for ₽${value.toLocaleString()}.`);
+  if (mon.held) game.addHeld(mon.held);
+  audio.play('buy');
+  showMessage(`You sent ${monName(mon)} to Professor Oak. "Splendid — this will really help my research!" He sent ₽${value.toLocaleString()} as a research grant.${mon.held ? ' Its held item went back in your Bag.' : ''}`);
 }
 
 dialogElement.addEventListener('click', (event) => {
@@ -2044,6 +2066,7 @@ dialogElement.addEventListener('click', (event) => {
   if (!target) return;
   const action = target.dataset.action;
   if (action === 'follow-oak') { followOak(); return; }
+  if (action === 'oak-gift-done') { panel = null; overlayElement.hidden = true; showMessage('You got a Pokédex and a Town Map!'); return; }
   if (panel === 'starter' && starterOffer) {
     if (action === 'starter-generation') {
       const generation = Number(target.dataset.generation);
@@ -2092,7 +2115,9 @@ dialogElement.addEventListener('click', (event) => {
       if (lab) { prepareBuilding(lab); view.enterBuilding(lab); }
       save();
       audio.play('catch');
-      showMessage(`Professor Oak gave you ${shiny ? 'a shiny ' : ''}${displayName(species(speciesId).name)}! He also handed you a Pokédex and a Town Map. Now go — the world is waiting!`);
+      oakGift = `${shiny ? 'a shiny ' : ''}${displayName(species(speciesId).name)}`;
+      panel = 'oakgift';
+      renderPanel();
     }
     else if (action === 'accept-starter') {
       if (!starterOffer.speciesId) return;
@@ -2286,7 +2311,8 @@ dialogElement.addEventListener('click', (event) => {
       if (index >= 0) game.data.party.push(...game.data.storage.splice(index, 1));
     }
   }
-  if (action === 'sell') sell(target.dataset.uid!);
+  if (action === 'send-oak') sendToOak(target.dataset.uid!);
+  else if (action !== 'send-oak') oakConfirm = null;
   if (action === 'trade' && activeTrader) {
     const trade = tradeOffer(activeTrader);
     if (game.data.trades.includes(trade.key)) return;
