@@ -348,7 +348,35 @@ try {
   assert.equal(game.data.party[0].hp, Math.ceil(maxHp(game.data.party[0]) / 2));
   game.data.camp = undefined;
   game.data.inside = undefined;
-  console.log('Checked steering, fishing rod purchase and 70% bite, raft, XP and evolution, rarity, capture, tracking, battles, and faint recovery.');
+  // Trainer battles: no catching or running, the whole team must be beaten, prize money and badges are awarded.
+  {
+    const trainersResult = await build({ entryPoints: ['src/trainers.ts'], bundle: true, write: false, platform: 'node', format: 'esm', loader: { '.json': 'json' } });
+    const { gymFor, gymTrainers, routeTrainer } = await import(`data:text/javascript;base64,${Buffer.from(trainersResult.outputFiles[0].contents).toString('base64')}`);
+    const gym = gymFor('seed-a', { x: 96, z: 0, name: 'Testopolis' });
+    assert.equal(gym.key, gymFor('seed-a', { x: 96, z: 0, name: 'Testopolis' }).key);
+    const [t1, t2, leader] = gymTrainers('seed-a', gym, 0);
+    assert.equal(leader.kind, 'gym-leader');
+    assert.ok(leader.badge && leader.team.length >= 3 && t1.team.length >= 2 && t2.kind === 'gym-trainer');
+    for (const [id] of leader.team) assert.ok(species(id).types.includes(gym.type), `Gym ${gym.type} has off-type ${species(id).name}`);
+    assert.ok(gymTrainers('seed-a', gym, 5)[2].team[0][1] > leader.team[0][1], 'Gyms should get tougher with more badges');
+    const route = routeTrainer('seed-a', 10, 20, 15, 'grass');
+    assert.ok(route.team.length >= 1 && route.prize > 0);
+    const champ = Game.fresh('trainer-test', 4);
+    champ.data.party[0] = makePokemon(4, 100);
+    const weak = { ...leader, team: leader.team.map(([id]) => [id, 2]) };
+    assert.ok(champ.startTrainerBattle(weak));
+    assert.match(champ.throwBall('poke'), /can't catch/);
+    assert.match(champ.run(), /no running/);
+    assert.ok(champ.battle, 'Trainer battle ended early');
+    const money = champ.data.money;
+    for (let i = 0; i < 80 && champ.battle; i++) champ.attack(champ.movesFor(champ.lead).find((entry) => entry.power > 0).id);
+    assert.equal(champ.battle, null, 'Did not finish the trainer battle');
+    assert.ok(champ.data.money > money, 'No prize money');
+    assert.ok(champ.beat(leader.key));
+    assert.equal(champ.badgeCount, 1);
+    assert.ok(!champ.beat(leader.key.replace('leader', 'trainer:0')));
+  }
+  console.log('Checked steering, fishing rod purchase and 70% bite, raft, XP and evolution, rarity, capture, tracking, battles, trainer battles and badges, and faint recovery.');
 } finally {
   Math.random = originalRandom;
 }

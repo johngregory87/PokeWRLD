@@ -4,7 +4,7 @@ import { CharacterFactory, type CharacterRig } from './characters';
 import type { Building } from './world';
 import { stylize } from './render/shading';
 
-export type InteriorInteraction = 'shop' | 'nurse' | 'pc' | 'house' | 'inn' | 'slots' | 'blackjack' | 'travel' | 'trade' | 'campbed' | 'healtable' | 'church' | null;
+export type InteriorInteraction = 'shop' | 'nurse' | 'pc' | 'house' | 'inn' | 'slots' | 'blackjack' | 'travel' | 'trade' | 'campbed' | 'healtable' | 'church' | 'gym-trainer-0' | 'gym-trainer-1' | 'gym-leader' | null;
 
 const tmp = new THREE.Color();
 
@@ -51,7 +51,7 @@ export class InteriorScene {
     this.exitZ = kind === 'tent' ? 2.4 : 3.55;
     const seed = Math.abs(building.x * 17 + building.z * 31) | 0;
     const hotel = kind === 'inn' && building.city === true;
-    const wall = kind === 'church' ? 0xeee6d6 : kind === 'tent' ? 0x7aa05e : kind === 'travel' ? 0xe8f4fb : kind === 'trade' ? 0xeaf3ec : kind === 'centre' ? 0xfff4ec : kind === 'shop' ? 0xeef4f6 : kind === 'casino' ? 0x4a2a5a : hotel ? 0xe8e0d2 : kind === 'inn' ? 0xf4e4c8 : [0xf1e2c6, 0xe7eadb, 0xf2dccf][seed % 3];
+    const wall = kind === 'gym' ? 0xf2f0ea : kind === 'church' ? 0xeee6d6 : kind === 'tent' ? 0x7aa05e : kind === 'travel' ? 0xe8f4fb : kind === 'trade' ? 0xeaf3ec : kind === 'centre' ? 0xfff4ec : kind === 'shop' ? 0xeef4f6 : kind === 'casino' ? 0x4a2a5a : hotel ? 0xe8e0d2 : kind === 'inn' ? 0xf4e4c8 : [0xf1e2c6, 0xe7eadb, 0xf2dccf][seed % 3];
     const wainscot = kind === 'church' ? 0x8a6a4a : kind === 'tent' ? 0x5f8548 : kind === 'travel' ? 0x2f8fb0 : kind === 'trade' ? 0x3f9a6a : kind === 'centre' ? 0xf28b86 : kind === 'shop' ? 0x8fb7da : kind === 'casino' ? 0x2a1636 : hotel ? 0x2f3f5f : kind === 'inn' ? 0x7a8f5a : [0x9b7a5a, 0x6f8f7a, 0xa0705f][seed % 3];
     const trim = kind === 'church' ? 0x6b4b34 : kind === 'tent' ? 0x8a6a44 : kind === 'travel' ? 0xf2a23a : kind === 'trade' ? 0x2a6f8a : kind === 'centre' ? 0xe2463f : kind === 'shop' ? 0x2f6fcf : kind === 'casino' ? 0xe8b830 : hotel ? 0xc9a24a : kind === 'inn' ? 0x6b4b34 : 0x6b4b34;
 
@@ -114,6 +114,7 @@ export class InteriorScene {
     else if (kind === 'trade') this.tradeHall();
     else if (kind === 'tent') this.tent();
     else if (kind === 'church') this.church();
+    else if (kind === 'gym') this.gym();
     else this.house(seed);
 
     const merged = mergeGeometries(this.solid)!;
@@ -136,14 +137,26 @@ export class InteriorScene {
       this.materials.push(glowMaterial);
     }
 
-    const outfit = kind === 'church' ? 6 : kind === 'travel' ? 3 : kind === 'trade' ? 6 : kind === 'centre' ? 1 : kind === 'shop' ? 4 : kind === 'inn' ? 2 : kind === 'casino' ? 5 : [2, 3, 5, 6][seed % 4];
+    const outfit = kind === 'gym' ? 7 : kind === 'church' ? 6 : kind === 'travel' ? 3 : kind === 'trade' ? 6 : kind === 'centre' ? 1 : kind === 'shop' ? 4 : kind === 'inn' ? 2 : kind === 'casino' ? 5 : [2, 3, 5, 6][seed % 4];
     this.resident = characters.create(outfit, false);
     this.resident.root.scale.setScalar(1.2);
-    const spot: Record<string, [number, number]> = { church: [0, -2.35], tent: [0, 0], house: [1.5, -1.5], centre: [0, -2.75], shop: [1.65, -2.75], inn: [-3.0, -2.85], casino: [0, -2.95], travel: [0, -2.75], trade: [0, -2.75] };
+    const spot: Record<string, [number, number]> = { gym: [0, -3.0], church: [0, -2.35], tent: [0, 0], house: [1.5, -1.5], centre: [0, -2.75], shop: [1.65, -2.75], inn: [-3.0, -2.85], casino: [0, -2.95], travel: [0, -2.75], trade: [0, -2.75] };
     this.resident.root.position.set(spot[kind][0], 0, spot[kind][1]);
     this.resident.root.rotation.y = 0;
     this.group.add(this.resident.root);
     if (kind === 'tent') this.resident.root.visible = false;
+    if (kind === 'gym') {
+      // The leader waits on a raised dais; two gym trainers stand guard along the arena.
+      this.resident.root.position.y = 0.16;
+      for (const [x, z, ry, outfitIndex] of InteriorScene.GYM_TRAINERS) {
+        const rig = characters.create(outfitIndex, false);
+        rig.root.scale.setScalar(1.2);
+        rig.root.position.set(x, 0, z);
+        rig.root.rotation.y = ry;
+        this.group.add(rig.root);
+        this.extras.push(rig);
+      }
+    }
     if (kind === 'trade') {
       for (const [x, z, ry, outfitIndex] of [[-3.6, 1.2, Math.PI / 2, 2], [3.6, 0.4, -Math.PI / 2, 5], [3.6, 2.2, -Math.PI / 2, 3], [-3.6, -0.4, Math.PI / 2, 4]] as const) {
         const rig = characters.create(outfitIndex, true);
@@ -154,6 +167,41 @@ export class InteriorScene {
         this.extras.push(rig);
       }
     }
+  }
+
+  /** Gym trainers: x, z, facing, outfit. */
+  static readonly GYM_TRAINERS: ReadonlyArray<readonly [number, number, number, number]> = [[-2.0, 0.7, Math.PI / 2, 2], [2.0, -1.0, -Math.PI / 2, 5]];
+
+  /** A gym: an arena court in the gym's type colour, statues by the door, banners and the leader's dais. */
+  private gym(): void {
+    const accent = this.building.accent ?? 0xd8453a;
+    const shade = (hex: number, k: number) => { const c = new THREE.Color(hex).multiplyScalar(k); return c.getHex(); };
+    // Court with white lines and a centre circle.
+    this.box(5.4, 0.03, 4.6, 0, 0.015, -0.6, accent);
+    this.box(5.0, 0.032, 4.2, 0, 0.017, -0.6, shade(accent, 0.86));
+    for (const [w, d, x, z] of [[5.0, 0.07, 0, -2.7], [5.0, 0.07, 0, 1.5], [0.07, 4.2, -2.5, -0.6], [0.07, 4.2, 2.5, -0.6], [5.0, 0.07, 0, -0.6]] as const) this.box(w, 0.035, d, x, 0.02, z, 0xfaf6ee);
+    this.cyl(0.75, 0.75, 0.036, 0, 0.02, -0.6, 0xfaf6ee, 28);
+    this.cyl(0.65, 0.65, 0.038, 0, 0.021, -0.6, shade(accent, 0.86), 28);
+    // Leader's dais and banners.
+    this.box(2.8, 0.16, 1.3, 0, 0.08, -3.1, 0xd8d2c6);
+    this.box(2.9, 0.04, 1.4, 0, 0.17, -3.1, accent);
+    for (const x of [-2.6, 2.6]) {
+      this.box(0.9, 1.7, 0.04, x, 1.75, -3.92, accent);
+      this.box(0.9, 0.18, 0.05, x, 2.62, -3.91, shade(accent, 0.7));
+      this.cyl(0.18, 0.18, 0.05, x, 1.9, -3.89, 0xfaf6ee, 18, Math.PI / 2);
+    }
+    this.box(3.2, 0.5, 0.05, 0, 2.55, -3.92, shade(accent, 0.75));
+    // Gym statues either side of the door.
+    for (const x of [-2.2, 2.2]) {
+      this.box(0.7, 0.5, 0.7, x, 0.25, 2.55, 0xb8b2a6);
+      this.box(0.5, 0.06, 0.5, x, 0.53, 2.55, accent);
+      this.cyl(0.18, 0.24, 0.7, x, 0.9, 2.55, 0xd0cbc0, 10);
+      this.cyl(0.26, 0.26, 0.26, x, 1.38, 2.55, 0xd0cbc0, 14);
+    }
+    // Spectator benches along the sides.
+    for (const side of [-1, 1]) for (const z of [-2.2, 0.4]) this.box(0.5, 0.42, 1.6, side * 4.1, 0.21, z, 0x8a6a4a);
+    this.plant(-4.2, 2.6, 0.8);
+    this.plant(4.2, 2.6, 0.8);
   }
 
   /** Half-width of the tent floor, ridge height and front/back of the tent interior. */
@@ -698,6 +746,12 @@ export class InteriorScene {
       if (Math.abs(x) < 3.1 && z > -2.3 && z < -1.0) return false;
       if (Math.abs(x) > 3.2 && z > -0.9 && z < 2.7) return false;
     }
+    if (this.building.kind === 'gym') {
+      if (Math.abs(x) < 1.5 && z < -2.4) return false;
+      for (const [tx, tz] of InteriorScene.GYM_TRAINERS) if (Math.hypot(x - tx, z - tz) < 0.5) return false;
+      if (Math.abs(Math.abs(x) - 2.2) < 0.5 && z > 2.1) return false;
+      if (Math.abs(x) > 3.75) return false;
+    }
     if (this.building.kind === 'church') {
       if (Math.abs(x) < 1.35 && z < -2.65) return false;
       if (x < -1.55 && x > -2.25 && z < -2.25) return false;
@@ -733,6 +787,9 @@ export class InteriorScene {
     } else if (this.building.kind === 'casino') {
       if (x < -2.9 && z > -3.2 && z < 2.2) return 'slots';
       if (Math.abs(x) < 1.9 && z > -0.85 && z < 0.25) return 'blackjack';
+    } else if (this.building.kind === 'gym') {
+      for (const [i, [tx, tz]] of InteriorScene.GYM_TRAINERS.entries()) if (Math.hypot(x - tx, z - tz) < 1.15) return i === 0 ? 'gym-trainer-0' : 'gym-trainer-1';
+      if (Math.abs(x) < 1.3 && z > -2.4 && z < -1.3) return 'gym-leader';
     } else if (this.building.kind === 'church') {
       if (Math.abs(x) < 1.1 && z > -2.05 && z < -1.15) return 'church';
     } else if (Math.hypot(x - 1.5, z + 1.5) < 1.45) return 'house';

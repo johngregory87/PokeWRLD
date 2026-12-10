@@ -24,7 +24,7 @@ const shinyArtPages = new Map();
 const world = new World('validation-seed');
 const twin = new World('validation-seed');
 const characters = new CharacterFactory();
-for (const [kind, targets] of [['shop', ['shop']], ['centre', ['nurse', 'pc']], ['house', ['house']], ['inn', ['inn', 'pc']], ['casino', ['slots', 'blackjack']], ['travel', ['travel']], ['trade', ['trade']], ['tent', ['campbed', 'healtable']], ['church', ['church']]]) {
+for (const [kind, targets] of [['shop', ['shop']], ['centre', ['nurse', 'pc']], ['house', ['house']], ['inn', ['inn', 'pc']], ['casino', ['slots', 'blackjack']], ['travel', ['travel']], ['trade', ['trade']], ['tent', ['campbed', 'healtable']], ['church', ['church']], ['gym', ['gym-trainer-0', 'gym-trainer-1', 'gym-leader']]]) {
   const room = new InteriorScene({ x: 0, z: 0, width: 3, depth: 3, kind }, characters);
   assert.equal(room.interactionAt(0, 2.75), null, `${kind} opened at the entrance`);
   const seen = new Set(['0,11']);

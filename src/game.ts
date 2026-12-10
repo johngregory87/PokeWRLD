@@ -1,6 +1,7 @@
 import { RELEASED_SPECIES, availableEncounterPool, availableMoves, displayName, encounterPool, habitat as speciesHabitat, homeRegion, minimumWildLevel, move, randomStarter, RARITY_WEIGHT, rarityOf, ROSTER_VERSION, SPECIES, species, STARTER_IDS, typeEffectiveness, type Move, type Species } from './species';
 import type { Biome } from './world';
 import { CAMP_KIT_PRICE } from './camp';
+import type { TrainerSpec } from './trainers';
 import type { Rarity } from './species';
 
 const SELL_BASE: Record<Rarity, number> = { common: 60, uncommon: 120, rare: 250, 'very rare': 500, legendary: 2500, mythical: 4000 };
@@ -73,6 +74,10 @@ export interface SaveData {
   homeSeed?: string;
   /** Map cells explored, per world seed. */
   explored?: Record<string, string[]>;
+  /** Gym badges earned (badge ids are per world). */
+  badges?: Array<{ id: string; name: string; type: string; colour: string; city: string; seed: string }>;
+  /** Trainers already beaten, per world: "seed|key". */
+  beaten?: string[];
   visitedWorlds?: string[];
 }
 
@@ -97,6 +102,8 @@ export interface Battle {
   lastWildDamage: number;
   lastPlayerDamageClass: Move['damageClass'] | null;
   lastWildDamageClass: Move['damageClass'] | null;
+  /** Set for battles against another trainer: their team and which Pokémon is out. */
+  trainer?: TrainerSpec & { party: Pokemon[]; index: number };
 }
 
 export const RAFT_PRICE = 1000;
@@ -400,6 +407,7 @@ export class Game {
       this.battle = null;
       return `${log} Your party fainted. You hurried back to your tent, and your Pokémon came round with half their HP.`;
     }
+    this.data.inside = undefined;
     this.data.x = 1.5;
     this.data.z = 1.5;
     this.heal();
@@ -408,6 +416,8 @@ export class Game {
   }
 
   private wildFaint(attacker: Pokemon, defender: Pokemon, log: string): string {
+    const trainer = this.battle?.trainer;
+    if (trainer) return this.trainerMonFaint(attacker, defender, log, trainer);
     const xpGain = defender.level * 12;
     const moneyGain = 30 + defender.level * 5;
     attacker.xp += xpGain;
@@ -418,6 +428,44 @@ export class Game {
     this.battle = null;
     const readyToEvolve = attacker.level > oldLevel && this.evolutionOptions(attacker).some((entry) => entry.evolution?.trigger !== 'use-item' && entry.evolution?.trigger !== 'trade');
     return `${log} Wild ${monName(defender)} fainted. Gained ${xpGain} XP and ₽${moneyGain}${attacker.level > oldLevel ? `, and reached level ${attacker.level}` : ''}${readyToEvolve ? '. Ready to evolve in Party' : ''}.`;
+  }
+
+  /** XP for beating one of a trainer's Pokémon (a bit more than wild ones). */
+  private award(attacker: Pokemon, defender: Pokemon): { xp: number; levelled: boolean } {
+    const xp = Math.round(defender.level * 12 * 1.5);
+    const oldLevel = attacker.level;
+    attacker.xp += xp;
+    while (attacker.xp >= (attacker.level + 1) ** 3) attacker.level++;
+    if (attacker.level > oldLevel) attacker.hp += maxHp(attacker) - (Math.floor((2 * species(attacker.speciesId).stats[0] * oldLevel) / 100) + oldLevel + 10);
+    return { xp, levelled: attacker.level > oldLevel };
+  }
+
+  private trainerMonFaint(attacker: Pokemon, defender: Pokemon, log: string, trainer: NonNullable<Battle['trainer']>): string {
+    const { xp, levelled } = this.award(attacker, defender);
+    log += ` ${trainer.name}'s ${monName(defender)} fainted. ${monName(attacker)} gained ${xp} XP${levelled ? ` and reached level ${attacker.level}` : ''}.`;
+    const next = trainer.party[trainer.index + 1];
+    if (next && this.battle) {
+      trainer.index++;
+      const b = this.battle;
+      b.wild = next;
+      b.wildStages = {}; b.wildConfusion = 0; b.wildSeeded = false; b.wildProtected = false; b.wildCritBoost = false; b.wildAquaRing = false; b.wildWish = 0;
+      if (!this.data.seen.includes(next.speciesId)) this.data.seen.push(next.speciesId);
+      log += ` ${trainer.name} sent out ${monName(next)}!`;
+      b.log = log;
+      return log;
+    }
+    // Won the battle. Each badge you hold adds 10% to the prize.
+    const prize = Math.round(trainer.prize * (1 + 0.1 * this.badgeCount));
+    this.data.money += prize;
+    if (!this.beat(trainer.key)) (this.data.beaten ??= []).push(`${this.data.seed}|${trainer.key}`);
+    let badge = '';
+    if (trainer.badge && !(this.data.badges ?? []).some((b) => b.id === trainer.badge!.id && b.seed === this.data.seed)) {
+      (this.data.badges ??= []).push({ ...trainer.badge, seed: this.data.seed });
+      badge = ` You received the ${trainer.badge.name}!`;
+    }
+    this.battle = null;
+    const ready = this.evolutionOptions(attacker).some((entry) => entry.evolution?.trigger !== 'use-item' && entry.evolution?.trigger !== 'trade') && levelled;
+    return `${log} You defeated ${trainer.title} ${trainer.name}! "${trainer.defeat}" ${prize ? `You got ₽${prize.toLocaleString()}.` : ''}${badge}${ready ? ' Someone\'s ready to evolve in Party.' : ''}`;
   }
 
   private endTurn(log: string): string {
@@ -508,6 +556,20 @@ export class Game {
     }
   }
 
+  /** Has this trainer (in this world) already been beaten? */
+  beat(key: string): boolean { return (this.data.beaten ?? []).includes(`${this.data.seed}|${key}`); }
+
+  get badgeCount(): number { return this.data.badges?.length ?? 0; }
+
+  startTrainerBattle(spec: TrainerSpec): boolean {
+    if (this.battle || !this.data.party.some((mon) => mon.hp > 0)) return false;
+    const party = spec.team.map(([id, level]) => makePokemon(id, Math.max(1, Math.min(100, level))));
+    const first = party[0];
+    if (!this.data.seen.includes(first.speciesId)) this.data.seen.push(first.speciesId);
+    this.battle = { wild: first, log: `${spec.title} ${spec.name} sent out ${monName(first)}!`, playerStages: {}, wildStages: {}, playerConfusion: 0, wildConfusion: 0, playerSeeded: false, wildSeeded: false, playerProtected: false, wildProtected: false, playerCritBoost: false, wildCritBoost: false, playerAquaRing: false, wildAquaRing: false, playerWish: 0, wildWish: 0, lastPlayerDamage: 0, lastWildDamage: 0, lastPlayerDamageClass: null, lastWildDamageClass: null, trainer: { ...spec, party, index: 0 } };
+    return true;
+  }
+
   private startWildBattle(chosen: Species): void {
     const highestLevel = Math.max(...this.data.party.map((mon) => mon.level));
     const lowestWildLevel = Math.max(1, highestLevel - 2, minimumWildLevel(chosen));
@@ -576,6 +638,7 @@ export class Game {
   throwBall(kind: BallKind = 'poke'): string {
     if (!this.battle) return '';
     const ball = BALLS[kind];
+    if (this.battle.trainer) return 'You can\'t catch another trainer\'s Pokémon!';
     if (this.data[ball.inventory] <= 0) return `You have no ${ball.name}s.`;
     this.data[ball.inventory]--;
     const wild = this.battle.wild;
@@ -654,6 +717,7 @@ export class Game {
 
   run(): string {
     if (!this.battle) return '';
+    if (this.battle.trainer) return 'There\'s no running from a trainer battle!';
     this.battle = null;
     return 'Got away safely.';
   }

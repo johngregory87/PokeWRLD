@@ -127,7 +127,7 @@ function gableRoof(width: number, depth: number, rise: number, y: number, z: num
   return parts;
 }
 
-type SignKind = 'centre' | 'shop' | 'bnb' | 'hotel' | 'casino' | 'travel' | 'trade';
+type SignKind = 'centre' | 'shop' | 'bnb' | 'hotel' | 'casino' | 'travel' | 'trade' | 'gym';
 interface BuildingGeometry {
   body: THREE.BufferGeometry;
   glass: THREE.BufferGeometry;
@@ -143,6 +143,7 @@ const SIGN_STYLE: Record<SignKind, { bg: string; fg: string; text: string; board
   casino: { bg: '#3a1a4a', fg: '#ffd94a', text: '★ CASINO ★', board: ['Lucky', 'Casino'], detail: 'Slots · Blackjack' },
   travel: { bg: '#2f8fb0', fg: '#ffffff', text: '✈ TRAVEL', board: ['Travel', 'Agency'], detail: 'Tickets to new worlds' },
   trade: { bg: '#2a6f8a', fg: '#eafff4', text: 'TRADE CENTRE', board: ['Trade', 'Centre'], detail: 'New offers every day' },
+  gym: { bg: '#2a2f3a', fg: '#ffd24a', text: 'POKéMON GYM', board: ['Pokémon', 'Gym'], detail: 'Win a badge!' },
 };
 
 const ROOFS = [0xd2483a, 0x3a78c8, 0x3f8a46, 0x9358b0, 0xe08a2e, 0x2f7f7a];
@@ -177,7 +178,7 @@ export class BuildingKit {
     const haloTexture = new THREE.CanvasTexture(halo);
     haloTexture.colorSpace = THREE.SRGBColorSpace;
     this.haloMaterial = new THREE.SpriteMaterial({ map: haloTexture, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 });
-    const kinds: SignKind[] = ['centre', 'shop', 'bnb', 'hotel', 'casino', 'travel', 'trade'];
+    const kinds: SignKind[] = ['centre', 'shop', 'bnb', 'hotel', 'casino', 'travel', 'trade', 'gym'];
     this.signs = Object.fromEntries(kinds.map((k) => [k, this.signMaterial(k)])) as Record<SignKind, THREE.MeshBasicMaterial>;
     this.boards = Object.fromEntries(kinds.map((k) => [k, this.boardMaterial(k)])) as Record<SignKind, THREE.MeshBasicMaterial>;
     this.boardFrame = mergeGeometries([
@@ -229,7 +230,7 @@ export class BuildingKit {
       ctx.beginPath(); ctx.arc(86, 94, 58, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = style.fg;
       ctx.font = '900 64px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      const glyph = { centre: '♥', shop: '◆', bnb: '☾', hotel: 'H', casino: '7', travel: '✈', trade: '⇄' }[kind];
+      const glyph = { centre: '♥', shop: '◆', bnb: '☾', hotel: 'H', casino: '7', travel: '✈', trade: '⇄', gym: '★' }[kind];
       ctx.fillText(glyph, 86, 98);
       ctx.textAlign = 'left';
       ctx.fillStyle = '#2b2a33';
@@ -467,6 +468,42 @@ export class BuildingKit {
       body.push(box(1.3, 0.1, 0.7, 0, 0.12, front + 0.35, 0xb5b1a8));
       for (const side of [-1, 1]) body.push(sphere(0.3, side * 1.38, 0.3, front + 0.4, 0x4f9a43, 0.85));
       sign = { kind: 'trade', y: base + H - 0.3, z: front + 0.06, scale: 1.05 };
+    } else if (building.kind === 'gym') {
+      // Pokémon Gym: a broad arena hall under a curved roof, with a big badge emblem over the door.
+      const base = 0.22, W = 3.0, D = 2.6, z0 = -0.12, front = z0 + D / 2, H = 2.1;
+      body.push(box(3.15, base, 2.95, 0, base / 2, z0, 0x9a948a));
+      body.push(box(W, H, D, 0, base + H / 2, z0, 0xe9e4da));
+      body.push(box(W + 0.05, 0.3, D + 0.05, 0, base + 0.15, z0, 0x5a6070));
+      // Curved roof: a half-cylinder running front to back, with ribs.
+      const roof = new THREE.CylinderGeometry(W / 2 + 0.08, W / 2 + 0.08, D + 0.2, 20, 1, false, -Math.PI / 2, Math.PI);
+      roof.rotateX(Math.PI / 2);
+      roof.scale(1, 0.55, 1);
+      roof.translate(0, base + H, z0);
+      body.push(coloured(roof, 0xd8453a));
+      for (const z of [-1.1, -0.1, 0.9]) {
+        const rib = new THREE.TorusGeometry(W / 2 + 0.1, 0.05, 6, 20, Math.PI);
+        rib.scale(1, 0.55, 1);
+        rib.translate(0, base + H, z0 + z);
+        body.push(coloured(rib, 0xf4f0e6));
+      }
+      // Columns, double doors and the emblem.
+      for (const x of [-1.3, 1.3]) body.push(box(0.26, H, 0.26, x, base + H / 2, front + 0.08, 0xd8d2c6));
+      glass.push(box(1.1, 1.25, 0.08, 0, base + 0.63, front + 0.02, 0));
+      body.push(box(0.05, 1.25, 0.1, 0, base + 0.63, front + 0.05, 0x5a6070));
+      body.push(box(1.4, 0.12, 0.9, 0, 0.13, front + 0.45, 0xd8453a));
+      // Poké Ball emblem: white disc, red top half, black band and button.
+      const disc = (r: number, d: number, colour: number, half = false, dz = 0) => {
+        const g = new THREE.CylinderGeometry(r, r, d, 24, 1, false, half ? -Math.PI / 2 : 0, half ? Math.PI : Math.PI * 2);
+        g.rotateX(Math.PI / 2);
+        if (half) g.rotateZ(Math.PI / 2);
+        g.translate(0, base + H + 0.38, front + 0.04 + dz);
+        return coloured(g, colour);
+      };
+      body.push(disc(0.42, 0.1, 0xffffff), disc(0.42, 0.11, 0xd8453a, true, 0.005));
+      body.push(box(0.86, 0.07, 0.12, 0, base + H + 0.38, front + 0.05, 0x2a2f3a));
+      body.push(disc(0.12, 0.14, 0xffffff, false, 0.02));
+      for (const side of [-1, 1]) body.push(sphere(0.3, side * 1.55, 0.3, front + 0.45, 0x3f8a3a, 0.9));
+      sign = { kind: 'gym', y: base + H - 0.32, z: front + 0.17, scale: 0.95 };
     } else if (building.kind === 'casino') {
       const base = 0.22, W = 2.85, D = 2.5, z0 = -0.1, front = z0 + D / 2, H = 2.6;
       body.push(box(3.0, base, 2.85, 0, base / 2, z0, 0x2a1636));

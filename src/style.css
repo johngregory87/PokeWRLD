@@ -741,3 +741,27 @@ body.reduced-motion #fish-alert .fish-alert-mark { animation: none; }
 .map-key .key-tent { background: #2f7a46; border-radius: 2px; clip-path: polygon(50% 0, 100% 100%, 0 100%); border: 0; }
 .map-key .key-you { background: #2f6fe0; border-radius: 2px; clip-path: polygon(50% 0, 100% 100%, 50% 75%, 0 100%); border: 0; }
 @media (max-width: 700px) { #overlay.map-mode #dialog { width: 100vw; height: 100dvh; border-radius: 0; } }
+
+/* ───────── Gyms, trainers and badges ───────── */
+#dialog.sheet-gym, #dialog.sheet-badges { --theme: #2a2f3a; }
+.trainer-team { display: flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 900; color: var(--muted, #6b6258); margin-bottom: 3px; }
+.trainer-team i, .gym-team i { width: 11px; height: 11px; border-radius: 50%; background: linear-gradient(#e2463f 0 45%, #2a2420 45% 55%, #fff 55%); border: 1.5px solid #2a2420; display: inline-block; }
+.trainer-team i:first-of-type { margin-left: 4px; }
+.trainer-team i.out { filter: grayscale(1) opacity(.4); }
+.gym-team { display: flex; align-items: center; gap: 5px; margin: 10px 0 4px; font-weight: 800; font-size: 13px; }
+.gym-team i { width: 16px; height: 16px; }
+.gym-team span { margin-left: 6px; color: var(--muted, #6b6258); }
+.badge-preview { display: flex; gap: 12px; align-items: center; margin-top: 10px; padding: 10px; border-radius: 14px; background: var(--paper-2, #f4ecdc); }
+.badge-preview p { margin: 2px 0 0; }
+.badge-medal { --badge: #d8453a; display: grid; place-items: center; width: 48px; height: 48px; flex: none; border-radius: 50%; color: #fff; background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--badge) 55%, #fff), var(--badge) 60%, color-mix(in srgb, var(--badge) 70%, #000)); border: 3px solid #2a2420; box-shadow: 0 3px 0 #2a2420, inset 0 -4px 0 rgba(0,0,0,.18); }
+.badge-medal .icon { width: 24px; height: 24px; }
+.badge-case { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin-bottom: 10px; }
+.badge-slot { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 12px 8px; border-radius: 16px; background: var(--paper-2, #f4ecdc); }
+.badge-slot small { color: var(--muted, #6b6258); font-weight: 700; }
+.run-tab:disabled { opacity: .4; }
+.badge-strip { display: flex; align-items: center; gap: 4px; width: 100%; margin: 10px 0 2px; padding: 8px 12px; border-radius: 14px; border: 2px solid #2a2420; background: var(--paper-2, #f4ecdc); text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.badge-strip > span:last-child { display: flex; flex-direction: column; margin-left: 8px; }
+.badge-strip small { color: var(--muted, #6b6258); font-weight: 700; }
+.badge-medal.mini { width: 28px; height: 28px; border-width: 2px; box-shadow: 0 2px 0 #2a2420; }
+.badge-medal.mini .icon { width: 14px; height: 14px; }
+.badge-medal.empty { --badge: #b9b2a4; opacity: .55; }

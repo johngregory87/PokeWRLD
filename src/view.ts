@@ -594,6 +594,7 @@ export class WorldView {
   }
 
   /** Where to stand on entering the current interior, and how far forward its doorway is. */
+  get hasInterior(): boolean { return this.interior !== null; }
   get interiorEntryZ(): number { return this.interior?.entryZ ?? 2.7; }
   get interiorExitZ(): number { return this.interior?.exitZ ?? 3.55; }
 

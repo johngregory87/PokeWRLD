@@ -3,6 +3,7 @@ import { BALLS, BERRY_REGROW_HOURS, Game, isNocturnal, sellPrice, makePokemon, m
 import { dexNumber, displayName, encounterPool, habitat as speciesHabitat, isReleased, minimumWildLevel, rarityOf, RELEASED_COUNT, RELEASED_SPECIES, releasedId, ROSTER_VERSION, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { doorstep, World, type Biome, type Building, type TraderSite } from './world';
 import { MapView, cellsAround } from './map';
+import { gymFor, gymTrainers, GYM_TYPES, type TrainerSpec } from './trainers';
 import { WorldView, type GraphicsQuality } from './view';
 import { WEATHER_LABELS, weatherFor, type Weather } from './render/sky';
 import { bar, battleBackdrop, battleScene, biomeIcon, icon, sheet, statusChip, typeChip, typeColour } from './ui';
@@ -39,7 +40,7 @@ const overlayElement = document.querySelector<HTMLDivElement>('#overlay')!;
 const dialogElement = document.querySelector<HTMLDivElement>('#dialog')!;
 const keys = new Set<string>();
 
-type Panel = 'starter' | 'party' | 'bag' | 'dex' | 'map' | 'centre' | 'pc' | 'shop' | 'house' | 'church' | 'inn' | 'casino' | 'travel' | 'trade' | 'trader' | 'settings' | 'campbed' | 'healtable' | 'camp' | null;
+type Panel = 'starter' | 'party' | 'bag' | 'dex' | 'map' | 'gym' | 'badges' | 'centre' | 'pc' | 'shop' | 'house' | 'church' | 'inn' | 'casino' | 'travel' | 'trade' | 'trader' | 'settings' | 'campbed' | 'healtable' | 'camp' | null;
 let casinoTab: 'slots' | 'blackjack' = 'slots';
 let slotBet = SLOT_BETS[0];
 let blackjackBet = BLACKJACK_BETS[0];
@@ -205,7 +206,7 @@ function restoreInterior(): void {
   const inside = game.data.inside;
   if (!inside) return;
   const building = currentBuilding();
-  if (building?.x === inside.x && building.z === inside.z) view.enterBuilding(building);
+  if (building?.x === inside.x && building.z === inside.z) { prepareBuilding(building); view.enterBuilding(building); }
   else game.data.inside = undefined;
 }
 
@@ -329,6 +330,30 @@ function closePanel(): void {
   overlayElement.classList.remove('map-mode');
 }
 
+// ───────── Gyms and trainer battles ─────────
+let gymPick = 0;
+let badgesBefore = game.badgeCount;
+function gymAt(building: Building) {
+  const city = world.settlementNear(building.x, building.z)!;
+  return gymFor(game.data.seed, city);
+}
+/** Gyms are themed by type: tint the arena before it's built. */
+function prepareBuilding(building: Building): void {
+  if (building.kind === 'gym') building.accent = parseInt(gymAt(building).colour.slice(1), 16);
+}
+function gymWelcome(building: Building): string {
+  const gym = gymAt(building);
+  return `${gym.city} Gym — ${displayName(gym.type)} type. Leader ${gym.leader} waits at the back.`;
+}
+function startTrainerFight(spec: TrainerSpec): void {
+  if (!game.startTrainerBattle(spec)) { showMessage('Your Pokémon need healing first.'); return; }
+  badgesBefore = game.badgeCount;
+  panel = null;
+  audio.play('encounter');
+  renderBattle();
+  save();
+}
+
 // ───────── World map ─────────
 /** Explored map cells for the world you're in. */
 let explored = new Set<string>();
@@ -424,7 +449,9 @@ function battleStyle(): string {
 
 function foeCard(wild: Pokemon, fromHp?: number): string {
   const entry = species(wild.speciesId);
-  return `<div class="info-card foe">
+  const trainer = game.battle?.trainer;
+  const team = trainer ? `<div class="trainer-team" aria-label="${trainer.party.filter((m) => m.hp > 0).length} of ${trainer.party.length} Pokémon left">${trainer.title} ${trainer.name} ${trainer.party.map((m) => `<i class="${m.hp > 0 ? '' : 'out'}"></i>`).join('')}</div>` : '';
+  return `<div class="info-card foe">${team}
     <div class="row1">${shinyMark(wild.shiny)}<span>${displayName(entry.name)}</span>${statusChip(wild.status)}<span class="lv">Lv ${wild.level}</span></div>
     <div class="types">${entry.types.map(typeChip).join('')}</div>
     <div class="hp-line"><span>HP</span>${bar(wild.hp, maxHp(wild), 'hp', fromHp)}</div>
@@ -493,7 +520,8 @@ function renderBattle(): void {
   if (!hasSpriteCode(wild.speciesId, wild.shiny)) void loadSpriteCode([wild.speciesId], wild.shiny).then(() => { if (game.battle === battle) renderBattle(); });
   const foeArt = `<div class="${wild.shiny ? 'shiny-art' : ''}">${portrait(wild.speciesId, 'portrait', wild.shiny)}</div>`;
   if (phase === 'silhouette' || phase === 'reveal') {
-    const banner = phase === 'silhouette' ? 'Something stirs…' : `${wild.shiny ? '✦ ' : ''}A wild ${monName(wild)} appeared!`;
+    const trainer = battle.trainer;
+    const banner = trainer ? (phase === 'silhouette' ? `${trainer.title} ${trainer.name} wants to battle!` : `${trainer.name} sent out ${monName(wild)}!`) : phase === 'silhouette' ? 'Something stirs…' : `${wild.shiny ? '✦ ' : ''}A wild ${monName(wild)} appeared!`;
     dialogElement.innerHTML = `<div class="battle${battleClasses()}" style="${battleStyle()}">${backdropMarkup}
       <div class="battle-field">
         <div class="battle-stage foe"><div class="platform"></div><div class="battle-mon ${phase === 'silhouette' ? 'enter-foe silhouette' : 'reveal'}">${foeArt}</div>${phase === 'reveal' && wild.shiny ? sparkleBurst(9) : ''}</div>
@@ -524,7 +552,7 @@ function renderBattle(): void {
           <button class="tab" data-action="battle-tab" data-tab="fight" aria-pressed="${battleTab === 'fight'}">${icon('sword')}Fight</button>
           <button class="tab" data-action="battle-tab" data-tab="bag" aria-pressed="${battleTab === 'bag'}">${icon('bag')}Bag</button>
           <button class="tab" data-action="battle-tab" data-tab="party" aria-pressed="${battleTab === 'party'}">${icon('swap')}Party</button>
-          <button class="tab run-tab" data-action="run" aria-keyshortcuts="R">${icon('run')}Run</button>
+          <button class="tab run-tab" data-action="run" aria-keyshortcuts="R" ${battle.trainer ? 'disabled title="You can\'t run from a trainer battle"' : ''}>${icon('run')}Run</button>
         </div>
         <div class="battle-tab-body">${battleTabBody(lead)}</div>
       </div>
@@ -561,6 +589,9 @@ async function endBattleSequence(result: string, foeFainted: boolean): Promise<v
   closeBattleOverlay();
   // Whited out with a tent up: wake inside it.
   if (game.data.inside?.tent) { restoreInterior(); audio.play('door'); save(); }
+  else if (!game.data.inside && view.hasInterior) view.exitBuilding();
+  // A new badge: show it off.
+  if (badgesBefore < game.badgeCount) { badgesBefore = game.badgeCount; audio.play('evolve'); panel = 'badges'; renderPanel(); }
   showMessage(result);
 }
 
@@ -1173,6 +1204,24 @@ function renderPanel(): void {
         ${shopCard('camp', 'Camping Kit', CAMP_KIT_PRICE, 'Tent, chair, table and campfire', 'buy-camp', undefined, game.data.campKit)}
         </div>`,
       footer: `<span class="money-banner" style="margin-right:auto">${icon('coin')}₽${game.data.money.toLocaleString()}</span>` });
+  } else if (panel === 'gym' && activeBuilding) {
+    const gym = gymAt(activeBuilding);
+    const spec = gymTrainers(game.data.seed, gym, game.badgeCount)[gymPick];
+    const beaten = game.beat(spec.key);
+    const hasBadge = (game.data.badges ?? []).some((b) => b.id === gym.badge.id && b.seed === game.data.seed);
+    const leader = spec.kind === 'gym-leader';
+    const line = leader && hasBadge ? `Wear the ${gym.badge.name} with pride. Come back for a rematch any time!` : beaten ? spec.defeat : spec.intro;
+    dialogElement.innerHTML = sheet({ theme: 'gym', icon: leader ? 'trophy' : 'sword', title: `${spec.title} ${spec.name}`, subtitle: `${gym.city} Gym · ${displayName(gym.type)} type`,
+      body: `<div class="speech">${line}</div>
+        <div class="gym-team">${spec.team.map(() => '<i></i>').join('')}<span>${spec.team.length} Pokémon · around Lv ${spec.team[0][1]}–${Math.max(...spec.team.map((t) => t[1]))}</span></div>
+        ${leader ? `<div class="badge-preview"><span class="badge-medal" style="--badge:${gym.colour}">${icon('trophy')}</span><div><strong>${gym.badge.name}</strong><p class="muted">${hasBadge ? 'Already yours.' : `Beat ${gym.leader} to earn it. Gyms get tougher with every badge you hold (you have ${game.badgeCount}).`}</p></div></div>` : `<p class="muted">Prize ₽${spec.prize.toLocaleString()}${beaten ? ' · already beaten (rematches pay nothing)' : ''}</p>`}`,
+      footer: `<button class="btn-primary" data-action="gym-battle" ${game.data.party.some((m) => m.hp > 0) ? '' : 'disabled'}>${icon('sword')}${beaten || hasBadge ? 'Rematch' : 'Battle!'}</button>` });
+  } else if (panel === 'badges') {
+    const badges = (game.data.badges ?? []);
+    dialogElement.innerHTML = sheet({ theme: 'gym', icon: 'trophy', title: 'Badges', subtitle: `${badges.length} earned`,
+      body: badges.length ? `<div class="badge-case">${badges.map((b) => `<div class="badge-slot"><span class="badge-medal" style="--badge:${b.colour}">${icon('trophy')}</span><strong>${b.name}</strong><small>${b.city} Gym · ${displayName(b.type)}</small></div>`).join('')}</div>
+        <p class="muted">Every city has a Pokémon Gym. Gym battles get tougher with each badge you hold. Each badge also makes trainers pay 10% more prize money.</p>`
+        : '<div class="speech">No badges yet. Every city has a Pokémon Gym — beat its leader to earn a badge!</div>' });
   } else if (panel === 'bag') {
     const items: Array<[ItemKind, string, number, string]> = [
       ['poke', 'Poké Ball', game.data.balls, 'Standard catch rate'],
@@ -1193,6 +1242,7 @@ function renderPanel(): void {
     const keys = keyItems.filter(([, , has]) => has);
     dialogElement.innerHTML = sheet({ theme: 'bag', icon: 'bag', title: 'Bag', subtitle: `${game.data.trainerName}'s belongings`,
       body: `${trainerCard()}
+        <button class="badge-strip" data-action="badges">${(game.data.badges ?? []).slice(0, 8).map((b) => `<span class="badge-medal mini" style="--badge:${b.colour}">${icon('trophy')}</span>`).join('') || `<span class="badge-medal mini empty">${icon('trophy')}</span>`}<span><strong>${game.badgeCount} badge${game.badgeCount === 1 ? '' : 's'}</strong><small>Win them at city Gyms · tap to view</small></span></button>
         <h3>Items</h3>
         ${owned.length ? `<div class="bag-grid-panel">${owned.map(([kind, name, count, detail]) => `<div class="bag-item">${itemArt(kind)}<div><strong>${name}</strong><small>${detail}</small></div><span class="bag-count">× ${count}</span></div>`).join('')}</div>` : '<p class="muted">Your bag is empty. Visit a Poké Mart to stock up.</p>'}
         <h3>Key items</h3>
@@ -1377,7 +1427,8 @@ function interact(): void {
     if (building && interaction) {
       activeBuilding = building;
       activeTrader = null;
-      if (interaction === 'slots' || interaction === 'blackjack') { casinoTab = interaction; panel = 'casino'; }
+      if (interaction === 'gym-trainer-0' || interaction === 'gym-trainer-1' || interaction === 'gym-leader') { gymPick = interaction === 'gym-leader' ? 2 : Number(interaction.slice(-1)); panel = 'gym'; }
+      else if (interaction === 'slots' || interaction === 'blackjack') { casinoTab = interaction; panel = 'casino'; }
       else panel = interaction === 'nurse' ? 'centre' : interaction;
       audio.play('menu');
       renderPanel();
@@ -1703,6 +1754,7 @@ dialogElement.addEventListener('click', (event) => {
     if (action === 'attack') { audio.play('attack'); battleFx.allyLunge = true; }
     if (action === 'potion' || action === 'berry') audio.play('heal');
     if (action === 'switch') { audio.play('menu'); battleTab = 'fight'; }
+    if (action === 'ball' && game.battle?.trainer) { game.battle.log = result; renderBattle(); return; }
     if (action === 'ball') {
       audio.play('ball');
       if (game.battle) game.battle.log = result;
@@ -1777,6 +1829,13 @@ dialogElement.addEventListener('click', (event) => {
   if (action === 'map-zoom-in') { mapView.zoomBy(1.5); return; }
   if (action === 'map-zoom-out') { mapView.zoomBy(1 / 1.5); return; }
   if (action === 'map-centre') { mapView.recentre(); return; }
+  if (action === 'gym-battle' && activeBuilding) {
+    const spec = gymTrainers(game.data.seed, gymAt(activeBuilding), game.badgeCount)[gymPick];
+    const rematch = game.beat(spec.key);
+    startTrainerFight(rematch ? { ...spec, prize: 0, badge: spec.badge } : spec);
+    return;
+  }
+  if (action === 'badges') { panel = 'badges'; renderPanel(); return; }
   if (action === 'fishing-mode') { settings.simpleFishing = target.dataset.value === 'simple'; applySettings(); renderPanel(); return; }
   if (action === 'reduced-motion') { settings.reducedMotion = !settings.reducedMotion; applySettings(); }
   if (action === 'toggle-music') { settings.music = !settings.music; applySettings(); void audio.unlock(); }
@@ -2306,9 +2365,10 @@ function frame(now: number): void {
       if (!door && !game.data.inside && canMoveTo(nx, game.data.z)) game.data.x = nx;
       if (door) {
         game.data.inside = { x: door.x, z: door.z, px: 0, pz: 2.7 };
+        prepareBuilding(door);
         view.enterBuilding(door);
         audio.play('door');
-        showMessage(door.kind === 'centre' ? 'Visit the nurse to heal or use the PC on the right.' : door.kind === 'shop' ? 'Walk up to the shopkeeper at the counter.' : door.kind === 'church' ? 'A quiet little church. The vicar is by the altar.' : 'Walk up to the resident to talk.');
+        showMessage(door.kind === 'centre' ? 'Visit the nurse to heal or use the PC on the right.' : door.kind === 'shop' ? 'Walk up to the shopkeeper at the counter.' : door.kind === 'church' ? 'A quiet little church. The vicar is by the altar.' : door.kind === 'gym' ? gymWelcome(door) : 'Walk up to the resident to talk.');
         encounterDistance = 0;
         save();
       } else if (!game.data.inside && canMoveTo(game.data.x, nz)) game.data.z = nz;
@@ -2351,7 +2411,7 @@ function frame(now: number): void {
     const insideBuilding = currentBuilding();
     const kind = insideBuilding?.kind;
     const town = kind === 'tent' ? '' : world.settlementNear(inside.x, inside.z)?.name ?? '';
-    const roomName = kind === 'centre' ? 'Pokémon Centre' : kind === 'shop' ? 'Poké Mart' : kind === 'inn' ? (insideBuilding?.city ? 'Grand Hotel' : 'Bed & Breakfast') : kind === 'casino' ? 'Lucky Casino' : kind === 'travel' ? 'Travel Agency' : kind === 'trade' ? 'Trade Centre' : kind === 'church' ? 'Church' : kind === 'tent' ? 'Your tent' : 'House';
+    const roomName = kind === 'centre' ? 'Pokémon Centre' : kind === 'shop' ? 'Poké Mart' : kind === 'inn' ? (insideBuilding?.city ? 'Grand Hotel' : 'Bed & Breakfast') : kind === 'casino' ? 'Lucky Casino' : kind === 'travel' ? 'Travel Agency' : kind === 'trade' ? 'Trade Centre' : kind === 'church' ? 'Church' : kind === 'gym' ? 'Pokémon Gym' : kind === 'tent' ? 'Your tent' : 'House';
     const roomIcon = kind === 'centre' || kind === 'shop' || kind === 'inn' || kind === 'casino' || kind === 'travel' || kind === 'trade' || kind === 'tent' ? kind : 'inside';
     setPlace(roomName, kind === 'tent' ? 'Camp · indoors' : town ? `${town} · indoors` : 'Indoors', roomIcon, kind === 'centre' ? '#e2463f' : kind === 'shop' ? '#2f6fcf' : kind === 'inn' ? '#5f7f3a' : kind === 'casino' ? '#9b3ab5' : kind === 'travel' ? '#2f8fb0' : kind === 'trade' ? '#2a6f8a' : kind === 'tent' ? '#e8823a' : '#8a6a4a');
     const interaction = view.interiorInteractionAt(inside.px, inside.pz);
@@ -2519,7 +2579,7 @@ if (import.meta.env.DEV) {
       for (let r = 0; r < 40; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
         const b = world.buildingAt(Math.floor(game.data.x) + dx, Math.floor(game.data.z) + dz);
         if (b?.kind === kind) {
-          if (!panelName) { game.data.inside = { x: b.x, z: b.z, px: 0, pz: 1.6 }; view.enterBuilding(b); return true; }
+          if (!panelName) { game.data.inside = { x: b.x, z: b.z, px: 0, pz: 1.6 }; prepareBuilding(b); view.enterBuilding(b); return true; }
           activeBuilding = b; panel = panelName; renderPanel(); return true;
         }
       }

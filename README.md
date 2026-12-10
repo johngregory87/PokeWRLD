@@ -75,3 +75,9 @@ Settings → Developer tools opens with PIN 4224. It can add money, items and ke
 ## World map (preview)
 
 Press **M** or tap **Map** to open a map of everywhere you've been. It starts as blank parchment and fills in as you explore: about 30 steps around you is revealed as you travel, drawn a pixel per tile with hill shading, snowy peaks, water, roads and buildings. Towns (yellow) and cities (red) you've found are labelled, your camp is marked with a green tent, and a blue arrow shows where you are and which way you're facing. Drag to move around, pinch or scroll (or use + and −) to zoom, and "Centre on me" to jump back. Exploration is saved separately for each world you travel to.
+
+## Gyms and badges (preview)
+
+Every city has a **Pokémon Gym** (the arched hall with a Poké Ball emblem and a "Pokémon Gym" sign). Each gym specialises in one of the 18 types, picked per city and world, and its arena is tinted in that type's colour. Inside, two gym trainers stand along the court and the Gym Leader waits on a dais at the back: walk up to any of them to see their line-up and challenge them.
+
+Trainer battles work like wild battles, except you can't catch their Pokémon or run away, and they send out their whole team one after another. Each of their Pokémon gives 1.5× the usual XP, and winning pays prize money (10% more for every badge you hold). Beat a Gym Leader to earn their badge — Ember, Tide, Bloom, Volt and so on — which opens your badge case. You can take on gyms in any order: gym teams scale with how many badges you already have (level 13 for your first, about 8 levels higher for each badge after). Your badges show in the Bag (tap them for the full badge case). Beaten trainers and leaders can be rematched, but rematches don't pay. If your team is wiped out in a gym, you're sent back to Firstfield (or your tent) as usual.
