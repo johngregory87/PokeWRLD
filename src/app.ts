@@ -1,7 +1,7 @@
 import './style.css';
-import { BALLS, BERRY_REGROW_HOURS, Game, isNocturnal, sellPrice, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData } from './game';
+import { BALLS, BERRY_REGROW_HOURS, encounterMood, Game, isNocturnal, sellPrice, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData } from './game';
 import { dexNumber, displayName, encounterPool, habitat as speciesHabitat, isReleased, minimumWildLevel, rarityOf, RELEASED_COUNT, RELEASED_SPECIES, releasedId, ROSTER_VERSION, SPECIES_COUNT, species, STARTER_IDS } from './species';
-import { doorstep, World, type Biome, type Building, type TraderSite } from './world';
+import { doorstep, World, type Biome, type Building, type Tile, type TraderSite } from './world';
 import { MapView, cellsAround } from './map';
 import { BIOME_TYPE, gymFor, gymTrainers, GYM_TYPES, routeTrainer, trainerFacing, type TrainerSpec } from './trainers';
 import { WorldView, type GraphicsQuality } from './view';
@@ -352,6 +352,27 @@ function startTrainerFight(spec: TrainerSpec): void {
   audio.play('encounter');
   renderBattle();
   save();
+}
+
+// ───────── Weather, time and place ─────────
+let placeCache = { x: NaN, z: NaN, place: null as 'churchyard' | 'peak' | null };
+/** Is the trainer in a churchyard (among the graves) or up above the snowline? */
+function specialPlace(tile: Tile): 'churchyard' | 'peak' | null {
+  const tx = Math.floor(game.data.x), tz = Math.floor(game.data.z);
+  if (placeCache.x === tx && placeCache.z === tz) return placeCache.place;
+  let place: 'churchyard' | 'peak' | null = null;
+  if (tile.settlement && !tile.building) {
+    for (let dz = -3; dz <= 3 && !place; dz++) for (let dx = -3; dx <= 3 && !place; dx++) if (world.tile(tx + dx, tz + dz).feature === 'grave') place = 'churchyard';
+  } else if (!tile.settlement && world.elevation(game.data.x, game.data.z) > 11.5) place = 'peak';
+  placeCache = { x: tx, z: tz, place };
+  return place;
+}
+/** The place card line when the weather, hour or place changes who's about (only where wild Pokémon live). */
+function moodLabel(tile: Tile): string | null {
+  const place = specialPlace(tile);
+  const wild = tile.kind === 'grass' || (tile.kind === 'water' && baitWaiting) || place === 'peak' || (place === 'churchyard' && isNight());
+  if (!wild) return null;
+  return encounterMood({ weather: weatherStrength > 0.4 ? weatherNow : 'clear', hour: (game.data.time ?? 9) % 24, place }, isNight()).label;
 }
 
 // ───────── Route trainers ─────────
@@ -2467,17 +2488,22 @@ function frame(now: number): void {
   audio.update();
   // Wild Pokémon jump out of tall grass, or take the bait trailing off your raft.
   if (baitWaiting && (game.data.inside || tile.kind !== 'water')) setBait(false);
-  if (!game.data.inside && !game.battle && !panel && ((tile.kind === 'grass' && !world.onPad(game.data.x, game.data.z)) || (tile.kind === 'water' && baitWaiting))) {
+  // Special places: churchyards after dark and snowy peaks are wild even without tall grass.
+  const place = game.data.inside ? null : specialPlace(tile);
+  const wildGround = place === 'peak' || (place === 'churchyard' && isNight());
+  if (!game.data.inside && !game.battle && !panel && ((tile.kind === 'grass' && !world.onPad(game.data.x, game.data.z)) || (tile.kind === 'water' && baitWaiting) || (wildGround && tile.kind !== 'water'))) {
     encounterDistance += travelled;
     if (encounterDistance >= 1) {
       encounterDistance = 0;
-      if (Math.random() < 0.12 && game.beginEncounter(Math.round(game.data.x / 96), Math.round(game.data.z / 96), tile.kind, tile.biome, isNight())) {
+      const habitat = tile.kind === 'water' ? 'water' : 'grass';
+      const chance = tile.kind === 'grass' || tile.kind === 'water' ? 0.12 : 0.07;
+      if (Math.random() < chance && game.beginEncounter(Math.round(game.data.x / 96), Math.round(game.data.z / 96), habitat, tile.biome, isNight(), { weather: weatherStrength > 0.4 ? weatherNow : 'clear', hour: (game.data.time ?? 9) % 24, place })) {
         if (tile.kind === 'water') setBait(false); // The bait got taken.
         renderBattle();
         save();
       }
     }
-  } else if (tile.kind !== 'grass' && !(tile.kind === 'water' && baitWaiting)) encounterDistance = 0;
+  } else if (tile.kind !== 'grass' && !(tile.kind === 'water' && baitWaiting) && !wildGround) encounterDistance = 0;
   let hintLabel = '';
   if (game.data.inside) {
     const inside = game.data.inside;
@@ -2496,6 +2522,7 @@ function frame(now: number): void {
     view.update(game.data.x, game.data.z, dt, running(), panel !== null);
     const biomeName = BIOME_NAMES[tile.biome];
     if (tile.settlement) setPlace(tile.settlement.name, `${tile.settlement.kind === 'city' ? 'City' : 'Town'} · ${biomeName}`, tile.settlement.kind, '#d08a3a');
+    else if (moodLabel(tile)) setPlace(biomeName, moodLabel(tile)!, tile.biome, BIOME_ACCENTS[tile.biome]);
     else setPlace(biomeName, tile.kind === 'grass' ? 'Tall grass — wild Pokémon!' : tile.kind === 'water' ? baitWaiting ? 'Rafting — bait out, paddle to attract Pokémon' : 'Rafting — dangle bait to find Pokémon' : tile.kind === 'road' ? 'Route' : tile.kind === 'bridge' ? 'Bridge' : 'Wilds', tile.biome, BIOME_ACCENTS[tile.biome]);
     const trader = view.nearbyTrader(game.data.x, game.data.z);
     const routeSite = trader ? null : nearbyRouteTrainer();

@@ -376,6 +376,29 @@ try {
     assert.equal(champ.badgeCount, 1);
     assert.ok(!champ.beat(leader.key.replace('leader', 'trainer:0')));
   }
+  // Weather, hour and place change who turns up.
+  {
+    const { encounterMood } = await import(`data:text/javascript;base64,${encoded}`);
+    assert.deepEqual(encounterMood({ weather: 'rain', hour: 12 }, false).types, ['water']);
+    assert.deepEqual(encounterMood({ place: 'churchyard', hour: 23 }, true).types, ['ghost']);
+    assert.ok(encounterMood({ weather: 'clear', hour: 6 }, false).rareVisitors);
+    const stubbed = Math.random;
+    Math.random = originalRandom;
+    const counts = { water: 0, ghost: 0 };
+    for (let i = 0; i < 300; i++) {
+      const rainy = Game.fresh('mood-test', 4);
+      rainy.data.party[0].level = 40;
+      assert.ok(rainy.beginEncounter(3, 3, 'grass', 'grassland', false, { weather: 'rain', hour: 12 }));
+      if (species(rainy.battle.wild.speciesId).types.includes('water')) counts.water++;
+      const spooky = Game.fresh('mood-test', 4);
+      spooky.data.party[0].level = 40;
+      assert.ok(spooky.beginEncounter(3, 3, 'grass', 'grassland', true, { hour: 23, place: 'churchyard' }));
+      if (species(spooky.battle.wild.speciesId).types.includes('ghost')) counts.ghost++;
+    }
+    assert.ok(counts.water > 40, `Rain brought too few Water types: ${counts.water}/300`);
+    assert.equal(counts.ghost, 300, 'Churchyards at night should be all ghosts');
+    Math.random = stubbed;
+  }
   console.log('Checked steering, fishing rod purchase and 70% bite, raft, XP and evolution, rarity, capture, tracking, battles, trainer battles and badges, and faint recovery.');
 } finally {
   Math.random = originalRandom;

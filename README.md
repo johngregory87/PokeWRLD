@@ -85,3 +85,17 @@ Trainer battles work like wild battles, except you can't catch their Pokémon or
 ## Route trainers (preview)
 
 About one in three stretches of countryside has a trainer — a Youngster, Lass, Hiker, Fisher, Ace Trainer and so on — standing three steps off a road looking across it, or, away from the roads, on the highest ground around. They look left and right every few seconds; walk into their line of sight within about five steps and a "!" pops up over their head, they turn to face you and the battle starts. You can also walk up and press E (or tap) to challenge them. Their teams lean towards the local biome's type (Bug in forests, Rock on mountains, Water by rivers and the coast…) and sit around your strongest Pokémon's level. Beaten trainers stay put and just chat. They won't ambush you while you're rafting, fishing, sitting, in a menu or if your whole team has fainted, and there's a short breather after each battle.
+
+## Weather, time and place (preview)
+
+Who turns up now depends on the conditions, and the place card tells you when something's changed (only while you're somewhere wild Pokémon live):
+
+- **Rain** — Water types come ashore into the tall grass (2.5× as likely). **Storms** bring Electric types too.
+- **Snow** — Ice types (3×). **Sandstorms** — Ground and Rock types. **Fog** — Ghost and Psychic types.
+- **Sunny middays** (11:00–16:00, clear skies) — Fire and Grass types (1.6×).
+- **Night** — Ghost and Dark types (2×), on top of the existing nocturnal Pokémon.
+- **Dawn** (05:00–07:00) — rare and very rare Pokémon are 3× as likely, and a couple of rare visitors drop by.
+- **Churchyards after dark** — walk among the graves at night and only Ghost types appear, even without tall grass.
+- **Snowy peaks** — above the snowline, Ice types roam the open ground as well as the grass.
+
+Two visiting species of each favoured type join the local mix, so you'll see Pokémon that don't normally live there.

@@ -117,6 +117,29 @@ const NOCTURNAL_IDS = new Set([
   41, 42, 169, 43, 44, 45, 182, 92, 93, 94, 163, 164, 167, 168, 197, 198, 200, 215, 228, 229, 302, 353, 354, 355, 356, 477,
   401, 402, 425, 426, 429, 430, 491, 509, 510, 527, 528, 607, 608, 609, 714, 715, 734, 735, 821, 822, 823, 885, 886, 887,
 ]);
+export interface EncounterConditions {
+  weather?: string;
+  hour?: number;
+  /** Special places: a churchyard, or high ground above the snowline. */
+  place?: 'churchyard' | 'peak' | null;
+}
+
+/** Which types are out and about in these conditions, and how much more likely they are. */
+export function encounterMood(c: EncounterConditions, night: boolean): { types: string[]; boost: number; rareVisitors: boolean; label: string | null } {
+  const hour = (c.hour ?? 12) % 24;
+  if (c.place === 'churchyard' && night) return { types: ['ghost'], boost: 6, rareVisitors: false, label: 'Churchyard at night — ghosts about!' };
+  if (c.place === 'peak') return { types: ['ice'], boost: 3, rareVisitors: false, label: 'Snowy peak — Ice types about' };
+  if (c.weather === 'storm') return { types: ['electric', 'water'], boost: 2.5, rareVisitors: false, label: 'Storm — Electric types about' };
+  if (c.weather === 'rain') return { types: ['water'], boost: 2.5, rareVisitors: false, label: 'Rain — Water types about' };
+  if (c.weather === 'snow') return { types: ['ice'], boost: 3, rareVisitors: false, label: 'Snow — Ice types about' };
+  if (c.weather === 'sandstorm') return { types: ['ground', 'rock'], boost: 2.5, rareVisitors: false, label: 'Sandstorm — Ground and Rock types about' };
+  if (c.weather === 'fog') return { types: ['ghost', 'psychic'], boost: 2, rareVisitors: false, label: 'Fog — Ghost and Psychic types about' };
+  if (hour >= 5 && hour < 7) return { types: [], boost: 1, rareVisitors: true, label: 'Dawn — rare Pokémon about' };
+  if (night) return { types: ['ghost', 'dark'], boost: 2, rareVisitors: false, label: 'Night — Ghost and Dark types about' };
+  if (c.weather === 'clear' && hour >= 11 && hour < 16) return { types: ['fire', 'grass'], boost: 1.6, rareVisitors: false, label: 'Sunny — Fire and Grass types about' };
+  return { types: [], boost: 1, rareVisitors: false, label: null };
+}
+
 export function isNocturnal(entry: Species): boolean {
   return entry.types.includes('ghost') || entry.types.includes('dark') || NOCTURNAL_IDS.has(entry.id);
 }
@@ -511,7 +534,11 @@ export class Game {
     return log;
   }
 
-  beginEncounter(rx: number, rz: number, habitat: 'grass' | 'water', biome: Biome = 'grassland', night = false): boolean {
+  /**
+   * Conditions that change who turns up: weather, the hour, and special places.
+   * Returns the types that are favoured right now (for the HUD) — see encounterMood().
+   */
+  beginEncounter(rx: number, rz: number, habitat: 'grass' | 'water', biome: Biome = 'grassland', night = false, conditions: EncounterConditions = {}): boolean {
     if (this.battle) return false;
     const highestLevel = Math.max(...this.data.party.map((mon) => mon.level));
     const highestWildLevel = highestLevel + 2;
@@ -521,7 +548,25 @@ export class Game {
     const trackedHome = tracked ? this.trackedRegion(tracked) : null;
     const trackingHere = tracked !== null && trackedHome?.[0] === rx && trackedHome?.[1] === rz && speciesHabitat(tracked) === habitat && minimumWildLevel(species(tracked)) <= highestWildLevel;
     if (trackingHere && !pool.some((entry) => entry.id === tracked)) pool.push(species(tracked));
-    if (night) {
+    // Visitors drawn in by the conditions. They can wander out of their usual habitat (Water types come ashore in the rain).
+    const visitorsOf = (types: string[], count: number, salt: number, rareOnly = false) => {
+      const list = RELEASED_SPECIES.filter((entry) => entry.types.some((t) => types.includes(t)) && !entry.legendary && !entry.mythical && !entry.provisional && minimumWildLevel(entry) <= highestWildLevel && (!rareOnly || ['rare', 'very rare'].includes(rarityOf(entry))));
+      const out: Species[] = [];
+      for (let i = 0; i < count && list.length; i++) {
+        const pick = list[Math.abs(rx * 73 + rz * 151 + i * 37 + salt) % list.length];
+        if (!out.includes(pick)) out.push(pick);
+      }
+      return out;
+    };
+    const mood = encounterMood(conditions, night);
+    // Haunted churchyards after dark: nothing but ghosts.
+    if (conditions.place === 'churchyard' && night) {
+      const ghosts = visitorsOf(['ghost'], 4, 11);
+      if (ghosts.length) { pool.length = 0; pool.push(...ghosts); }
+    }
+    for (const [i, type] of mood.types.entries()) for (const visitor of visitorsOf([type], 2, 97 + i * 13)) if (!pool.some((entry) => entry.id === visitor.id)) pool.push(visitor);
+    if (mood.rareVisitors) for (const visitor of visitorsOf(['normal', 'fairy', 'psychic', 'dragon', 'flying', 'grass', 'water', 'fire', 'electric'], 2, Math.floor((this.data.time ?? 0) / 24), true)) if (!pool.some((entry) => entry.id === visitor.id)) pool.push(visitor);
+    if (night && conditions.place !== 'churchyard') {
       // A couple of nocturnal visitors join each area after dark.
       const visitors = RELEASED_SPECIES.filter((entry) => isNocturnal(entry) && !entry.legendary && !entry.mythical && !entry.provisional && speciesHabitat(entry.id) === habitat && minimumWildLevel(entry) <= highestWildLevel);
       for (let i = 0; i < 2 && visitors.length; i++) {
@@ -530,7 +575,10 @@ export class Game {
       }
     }
     const weights = pool.map((entry) => {
-      const base = RARITY_WEIGHT[rarityOf(entry)] * (favouredBiomes[entry.types[0]]?.includes(biome) ? 1.5 : 0.8) * (regionalIds.has(entry.id) ? 1.5 : 1) * (night && isNocturnal(entry) ? 3 : 1);
+      const rarity = rarityOf(entry);
+      const favoured = entry.types.some((t) => mood.types.includes(t)) ? mood.boost : 1;
+      const dawnRare = mood.rareVisitors && (rarity === 'rare' || rarity === 'very rare') ? 3 : 1;
+      const base = RARITY_WEIGHT[rarity] * (favouredBiomes[entry.types[0]]?.includes(biome) ? 1.5 : 0.8) * (regionalIds.has(entry.id) ? 1.5 : 1) * (night && isNocturnal(entry) ? 3 : 1) * favoured * dawnRare;
       return base * (trackingHere && entry.id === tracked ? 8 : 1);
     });
     const total = weights.reduce((sum, weight) => sum + weight, 0);
