@@ -810,3 +810,6 @@ body.reduced-motion #fish-alert .fish-alert-mark { animation: none; }
 #discovery-banner strong { font-size: clamp(20px, 4.5vw, 30px); font-weight: 900; line-height: 1.15; }
 #discovery-banner em { font-style: normal; font-size: 14px; font-weight: 700; color: #ffe7a0; }
 .mon-art[data-action="cry"] { cursor: pointer; }
+.ability-chip.hidden-ability { background: #f3e6ff !important; color: #6a3a9a; }
+.ability-chip small { font-size: 9px; text-transform: uppercase; letter-spacing: .06em; }
+.ability-chip.inactive { opacity: .7; }

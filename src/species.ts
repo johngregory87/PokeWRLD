@@ -8,6 +8,8 @@ export interface Species {
   stats: number[];
   weight: number;
   captureRate: number;
+  /** Real abilities: [first, second or null, hidden or null] (PokeAPI identifiers). */
+  abilities?: Array<string | null>;
   /** Lives only in water (fish, shellfish, jellyfish, whales…). Other Water types also come onto land. */
   aquatic?: boolean;
   /** Experience group: 1 slow, 2 medium, 3 fast, 4 medium-slow, 5 erratic, 6 fluctuating. */

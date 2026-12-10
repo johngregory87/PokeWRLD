@@ -3,7 +3,7 @@ import type { Biome } from './world';
 import { CAMP_KIT_PRICE } from './camp';
 import type { TrainerSpec } from './trainers';
 import type { Quest } from './quests';
-import { abilityOf, boosterFor, HELD_ITEMS, PINCH_TYPE, type HeldItemId } from './abilities';
+import { abilityOf, boosterFor, HELD_ITEMS, PINCH_TYPE, type HeldItemId, rollAbilitySlot, abilityName } from './abilities';
 import type { Rarity } from './species';
 
 const GRANT_BASE: Record<Rarity, number> = { common: 60, uncommon: 120, rare: 250, 'very rare': 500, legendary: 2500, mythical: 4000 };
@@ -35,6 +35,8 @@ export interface Pokemon {
   evs?: number[];
   /** Nature (0–24, see NATURES). Older Pokémon have none, which counts as neutral. */
   nature?: number;
+  /** Which of its species' abilities it has: 0 or 1 (regular) or 2 (hidden). */
+  abilitySlot?: number;
 }
 
 export interface SaveData {
@@ -144,6 +146,11 @@ export interface Battle {
   wildRecharge?: boolean;
   playerProtectChain?: number;
   wildProtectChain?: number;
+  /** Flinching this turn, and Flash Fire's boost. */
+  playerFlinch?: boolean;
+  wildFlinch?: boolean;
+  playerFlashFire?: boolean;
+  wildFlashFire?: boolean;
 }
 
 export const RAFT_PRICE = 1000;
@@ -276,6 +283,21 @@ export function gainEffort(mon: Pokemon, defeated: Pokemon): void {
   if (mon.hp > 0) mon.hp = Math.min(maxHp(mon), mon.hp + maxHp(mon) - oldMax);
 }
 
+/** Pixilate and friends turn Normal moves into their own type. */
+const TYPE_SKINS: Record<string, string> = { aerilate: 'flying', pixilate: 'fairy', refrigerate: 'ice', galvanize: 'electric' };
+/** Abilities that make a Pokémon immune to one type (for the trainer AI's sums). */
+const ABSORBS: Record<string, string> = { levitate: 'ground', 'volt-absorb': 'electric', 'lightning-rod': 'electric', 'motor-drive': 'electric', 'water-absorb': 'water', 'storm-drain': 'water', 'dry-skin': 'water', 'sap-sipper': 'grass', 'flash-fire': 'fire', 'well-baked-body': 'fire', 'earth-eater': 'ground' };
+const BITE_MOVES = new Set(['bite', 'crunch', 'fire-fang', 'ice-fang', 'thunder-fang', 'poison-fang', 'psychic-fangs', 'hyper-fang', 'super-fang', 'jaw-lock', 'fishious-rend']);
+const PULSE_MOVES = new Set(['water-pulse', 'dark-pulse', 'dragon-pulse', 'aura-sphere', 'origin-pulse', 'terrain-pulse', 'heal-pulse']);
+const SLICING_MOVES = new Set(['cut', 'slash', 'fury-cutter', 'air-cutter', 'razor-leaf', 'leaf-blade', 'night-slash', 'psycho-cut', 'x-scissor', 'air-slash', 'cross-poison', 'aerial-ace', 'sacred-sword', 'razor-shell', 'secret-sword', 'solar-blade', 'stone-axe', 'ceaseless-edge', 'aqua-cutter', 'kowtow-cleave', 'bitter-blade', 'population-bomb', 'behemoth-blade', 'tachyon-cutter', 'mighty-cleave']);
+const SOUND_MOVES = new Set(['growl', 'roar', 'sing', 'supersonic', 'screech', 'snore', 'uproar', 'hyper-voice', 'bug-buzz', 'chatter', 'round', 'echoed-voice', 'relic-song', 'snarl', 'disarming-voice', 'boomburst', 'perish-song', 'metal-sound', 'grass-whistle', 'noble-roar', 'parting-shot', 'confide', 'sparkling-aria', 'clanging-scales', 'overdrive', 'torch-song', 'alluring-voice', 'psychic-noise', 'heal-bell']);
+const BALL_MOVES = new Set(['shadow-ball', 'sludge-bomb', 'seed-bomb', 'energy-ball', 'focus-blast', 'aura-sphere', 'electro-ball', 'gyro-ball', 'weather-ball', 'mud-bomb', 'egg-bomb', 'zap-cannon', 'octazooka', 'rock-blast', 'magnet-bomb', 'acid-spray', 'mist-ball', 'pollen-puff', 'pyro-ball', 'barrage', 'beak-blast', 'bullet-seed', 'ice-ball', 'syrup-bomb', 'searing-shot', 'rock-wrecker']);
+/** A damaging move with an added effect (what Sheer Force trades for power). */
+function hasSecondaryEffect(chosen: Move): boolean {
+  if (chosen.damageClass === 'status') return false;
+  return (chosen.ailment !== 'none' && chosen.ailmentChance > 0) || chosen.flinchChance > 0 || (chosen.statChanges.length > 0 && chosen.statChance > 0 && chosen.category !== 'damage-raise');
+}
+
 /** Moves that need a turn to charge (the semi-invulnerable ones hide the user while they do). */
 const CHARGE_MOVES: Record<string, string> = {
   'solar-beam': 'absorbed light', 'solar-blade': 'absorbed light', 'sky-attack': 'became cloaked in a harsh light', 'skull-bash': 'tucked in its head',
@@ -291,7 +313,7 @@ const SELF_KO_MOVES = new Set(['self-destruct', 'explosion', 'misty-explosion'])
 const PROTECT_MOVES = new Set(['protect', 'detect', 'kings-shield', 'spiky-shield', 'baneful-bunker', 'obstruct', 'silk-trap', 'burning-bulwark']);
 
 export function makePokemon(speciesId: number, level: number, shiny = false): Pokemon {
-  const mon: Pokemon = { uid: crypto.randomUUID(), speciesId, level, xp: xpForLevel(speciesId, level), hp: 0, shiny, pp: {}, status: null, statusTurns: 0, ivs: Array.from({ length: 6 }, () => Math.floor(Math.random() * 32)), evs: [0, 0, 0, 0, 0, 0], nature: Math.floor(Math.random() * 25) };
+  const mon: Pokemon = { uid: crypto.randomUUID(), speciesId, level, xp: xpForLevel(speciesId, level), hp: 0, shiny, pp: {}, status: null, statusTurns: 0, ivs: Array.from({ length: 6 }, () => Math.floor(Math.random() * 32)), evs: [0, 0, 0, 0, 0, 0], nature: Math.floor(Math.random() * 25), abilitySlot: rollAbilitySlot(speciesId) };
   mon.hp = maxHp(mon);
   return mon;
 }
@@ -328,6 +350,12 @@ export class Game {
         mon.ivs ??= Array.from({ length: 6 }, () => Math.floor(next() * 32));
         mon.evs ??= [0, 0, 0, 0, 0, 0];
         mon.hp = Math.min(mon.hp, maxHp(mon));
+      }
+      // Pokémon from before real abilities get one of their species' regular abilities, fixed by their ID.
+      if (mon.abilitySlot === undefined) {
+        let h = 0;
+        for (const ch of String(mon.uid)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+        mon.abilitySlot = rollAbilitySlot(mon.speciesId, () => ((h = (h * 1103515245 + 12345) >>> 0) / 4294967296) * 1.06 + 0.06);
       }
     }
   }
@@ -414,13 +442,15 @@ export class Game {
 
   private stages(player: boolean): Record<number, number> { return player ? this.battle!.playerStages : this.battle!.wildStages; }
 
-  private battleStat(mon: Pokemon, index: number, player: boolean, critical: 'attack' | 'defense' | null = null): number {
+  private battleStat(mon: Pokemon, index: number, player: boolean, critical: 'attack' | 'defense' | 'ignore' | null = null): number {
     let stage = this.stages(player)[index + 1] ?? 0;
     if (critical === 'attack') stage = Math.max(0, stage);
     if (critical === 'defense') stage = Math.min(0, stage);
+    if (critical === 'ignore') stage = 0;
     const factor = stage >= 0 ? (2 + stage) / 2 : 2 / (2 - stage);
-    const paralysis = index === 5 && mon.status === 'paralysis' ? 0.5 : 1;
-    return Math.max(1, Math.floor(stat(mon, index) * factor * paralysis));
+    const quickFeet = index === 5 && mon.status && abilityOf(mon) === 'quick-feet';
+    const paralysis = index === 5 && mon.status === 'paralysis' && !quickFeet ? 0.5 : 1;
+    return Math.max(1, Math.floor(stat(mon, index) * factor * paralysis * (quickFeet ? 1.5 : 1)));
   }
 
   private variablePower(attacker: Pokemon, defender: Pokemon, chosen: Move, player: boolean): number {
@@ -451,41 +481,150 @@ export class Game {
   private lastHit = { critical: false, effectiveness: 1 };
 
   /** Critical hit chance by stage (Gen 7+): 1/24, 1/8, 1/2, then always. */
-  private criticalChance(chosen: Move, player: boolean): number {
-    const stage = ((player ? this.battle!.playerCritBoost : this.battle!.wildCritBoost) ? 2 : 0) + Math.max(0, chosen.critRate ?? 0);
+  private criticalChance(attacker: Pokemon, defender: Pokemon, chosen: Move, player: boolean): number {
+    const theirs = abilityOf(defender);
+    if (theirs === 'battle-armor' || theirs === 'shell-armor') return 0;
+    if (abilityOf(attacker) === 'merciless' && defender.status === 'poison') return 1;
+    const stage = ((player ? this.battle!.playerCritBoost : this.battle!.wildCritBoost) ? 2 : 0) + Math.max(0, chosen.critRate ?? 0) + (abilityOf(attacker) === 'super-luck' ? 1 : 0);
     return stage >= 3 ? 1 : [1 / 24, 1 / 8, 1 / 2][stage];
+  }
+
+  /** The type a move really has (Pixilate and friends turn Normal moves into their own type). */
+  moveType(attacker: Pokemon, chosen: Move): string {
+    const own = abilityOf(attacker);
+    if (chosen.id === 0) return chosen.type;
+    if (own === 'normalize') return 'normal';
+    if (chosen.type === 'normal' && TYPE_SKINS[own]) return TYPE_SKINS[own];
+    return chosen.type;
+  }
+
+  /** Type effectiveness, with Scrappy letting Normal and Fighting moves hit Ghosts. */
+  private effectivenessOf(attacker: Pokemon, defender: Pokemon, type: string): number {
+    const types = species(defender.speciesId).types;
+    if (abilityOf(attacker) === 'scrappy' && (type === 'normal' || type === 'fighting') && types.includes('ghost')) return typeEffectiveness(type, types.filter((t) => t !== 'ghost'));
+    return typeEffectiveness(type, types);
+  }
+
+  /**
+   * Abilities that make a Pokémon immune to a move (returns the rest of the battle message), absorbing it for
+   * healing or a boost where the ability does. null if the move gets through.
+   */
+  private abilityImmunity(attacker: Pokemon, defender: Pokemon, chosen: Move, type: string, defenderIsPlayer: boolean): string | null {
+    const theirs = abilityOf(defender);
+    const named = `${monName(defender)}'s ${abilityName(theirs)}`;
+    const heal = (fraction: number) => {
+      const healed = Math.min(maxHp(defender) - defender.hp, Math.max(1, Math.floor(maxHp(defender) * fraction)));
+      defender.hp += healed;
+      return healed ? `${named} restored ${healed} HP!` : `${named} made it useless.`;
+    };
+    if (theirs === 'levitate' && type === 'ground' && chosen.damageClass !== 'status') return `${monName(defender)} floated over it with Levitate.`;
+    if (theirs === 'soundproof' && SOUND_MOVES.has(chosen.name)) return `${named} blocks sound.`;
+    if (theirs === 'bulletproof' && BALL_MOVES.has(chosen.name)) return `${named} blocks it.`;
+    if (type === 'electric' && (theirs === 'volt-absorb')) return heal(1 / 4);
+    if (type === 'water' && (theirs === 'water-absorb' || theirs === 'dry-skin')) return heal(1 / 4);
+    if (type === 'ground' && theirs === 'earth-eater') return heal(1 / 4);
+    if (type === 'electric' && theirs === 'lightning-rod') return `${named} drew it in! ${this.changeStat(defender, defenderIsPlayer, 4, 1, false)}`;
+    if (type === 'water' && theirs === 'storm-drain') return `${named} drew it in! ${this.changeStat(defender, defenderIsPlayer, 4, 1, false)}`;
+    if (type === 'electric' && theirs === 'motor-drive') return `${named} absorbed it! ${this.changeStat(defender, defenderIsPlayer, 6, 1, false)}`;
+    if (type === 'grass' && theirs === 'sap-sipper') return `${named} absorbed it! ${this.changeStat(defender, defenderIsPlayer, 2, 1, false)}`;
+    if (type === 'fire' && theirs === 'well-baked-body') return `${named} absorbed it! ${this.changeStat(defender, defenderIsPlayer, 3, 2, false)}`;
+    if (type === 'fire' && theirs === 'flash-fire') {
+      this.battle![defenderIsPlayer ? 'playerFlashFire' : 'wildFlashFire'] = true;
+      return `${named} took the flames and powered up its Fire moves!`;
+    }
+    return null;
+  }
+
+  /** A move's priority, with Prankster (status moves), Gale Wings (Flying moves at full HP) and Triage (healing moves). */
+  movePriority(mon: Pokemon, chosen: Move): number {
+    const own = abilityOf(mon);
+    let priority = chosen.priority;
+    if (own === 'prankster' && chosen.damageClass === 'status') priority += 1;
+    if (own === 'gale-wings' && chosen.type === 'flying' && mon.hp === maxHp(mon)) priority += 1;
+    if (own === 'triage' && (chosen.healing > 0 || chosen.drain > 0 || chosen.name === 'rest')) priority += 3;
+    return priority;
   }
 
   /** The main-series damage formula (Gen 5+), applied step by step with the games' rounding. */
   private attackDamage(attacker: Pokemon, defender: Pokemon, chosen: Move, player: boolean, power: number): number {
-    const effectiveness = chosen.id === 0 ? 1 : typeEffectiveness(chosen.type, species(defender.speciesId).types);
-    const isCritical = effectiveness > 0 && Math.random() < this.criticalChance(chosen, player);
+    const own = abilityOf(attacker), theirs = abilityOf(defender);
+    const type = this.moveType(attacker, chosen);
+    const effectiveness = chosen.id === 0 ? 1 : this.effectivenessOf(attacker, defender, type);
+    const isCritical = effectiveness > 0 && Math.random() < this.criticalChance(attacker, defender, chosen, player);
     this.lastHit = { critical: isCritical, effectiveness };
     if (effectiveness === 0) return 0;
     const physical = chosen.damageClass === 'physical';
-    const attack = this.battleStat(attacker, physical ? 1 : 3, player, isCritical ? 'attack' : null);
-    const defense = this.battleStat(defender, physical ? 2 : 4, !player, isCritical ? 'defense' : null);
-    const own = abilityOf(attacker.speciesId), theirs = abilityOf(defender.speciesId);
-    let damage = Math.floor(Math.floor(Math.floor(2 * attacker.level / 5 + 2) * power * attack / defense) / 50) + 2;
-    if (isCritical) damage = Math.floor(damage * 1.5);
+    // Unaware ignores the other side's stat changes.
+    const attack = this.battleStat(attacker, physical ? 1 : 3, player, theirs === 'unaware' ? 'ignore' : isCritical ? 'attack' : null)
+      * (physical && (own === 'huge-power' || own === 'pure-power') ? 2 : 1) * (physical && own === 'hustle' ? 1.5 : 1) * (own === 'water-bubble' && type === 'water' ? 2 : 1);
+    const defense = this.battleStat(defender, physical ? 2 : 4, !player, own === 'unaware' ? 'ignore' : isCritical ? 'defense' : null)
+      * (physical && theirs === 'marvel-scale' && defender.status ? 1.5 : 1) * (physical && theirs === 'fur-coat' ? 2 : 1);
+    // Abilities that power up certain moves.
+    let movePower = power;
+    if (own === 'technician' && power <= 60) movePower *= 1.5;
+    if (own === 'iron-fist' && chosen.name.includes('punch')) movePower *= 1.2;
+    if (own === 'reckless' && (chosen.drain < 0 || chosen.name.includes('jump-kick'))) movePower *= 1.2;
+    if (own === 'strong-jaw' && BITE_MOVES.has(chosen.name)) movePower *= 1.5;
+    if (own === 'mega-launcher' && PULSE_MOVES.has(chosen.name)) movePower *= 1.5;
+    if (own === 'sharpness' && SLICING_MOVES.has(chosen.name)) movePower *= 1.5;
+    if (own === 'tough-claws' && physical) movePower *= 1.3;
+    if (own === 'sheer-force' && hasSecondaryEffect(chosen)) movePower *= 1.3;
+    if (chosen.type === 'normal' && type !== 'normal' && TYPE_SKINS[own]) movePower *= 1.2;
+    if (own === 'normalize' && chosen.id !== 0) movePower *= 1.2;
+    if ((own === 'steelworker' && type === 'steel') || (own === 'dragons-maw' && type === 'dragon') || (own === 'rocky-payload' && type === 'rock')) movePower *= 1.5;
+    if (own === 'transistor' && type === 'electric') movePower *= 1.3;
+    if (type === 'fire' && (player ? this.battle!.playerFlashFire : this.battle!.wildFlashFire)) movePower *= 1.5;
+    let damage = Math.floor(Math.floor(Math.floor(2 * attacker.level / 5 + 2) * Math.floor(movePower) * attack / defense) / 50) + 2;
+    if (isCritical) damage = Math.floor(damage * (own === 'sniper' ? 2.25 : 1.5));
     damage = Math.floor(damage * (85 + Math.floor(Math.random() * 16)) / 100);
-    if (chosen.id !== 0 && species(attacker.speciesId).types.includes(chosen.type)) damage = Math.floor(damage * (own === 'adaptability' ? 2 : 1.5));
+    if (chosen.id !== 0 && species(attacker.speciesId).types.includes(type)) damage = Math.floor(damage * (own === 'adaptability' ? 2 : 1.5));
     damage = Math.floor(damage * effectiveness);
     if (physical && attacker.status === 'burn' && own !== 'guts') damage = Math.floor(damage / 2);
     // Abilities and held items.
     let modifier = 1;
-    if (PINCH_TYPE[own] === chosen.type && attacker.hp <= maxHp(attacker) / 3) modifier *= 1.5;
+    if (PINCH_TYPE[own] === type && attacker.hp <= maxHp(attacker) / 3) modifier *= 1.5;
     if (own === 'guts' && attacker.status && physical) modifier *= 1.5;
-    if (attacker.held && HELD_ITEMS[attacker.held].boosts === chosen.type) modifier *= 1.2;
-    if (theirs === 'thick-fat' && (chosen.type === 'fire' || chosen.type === 'ice')) modifier *= 0.5;
-    if (theirs === 'solid-rock' && effectiveness > 1) modifier *= 0.75;
+    if (own === 'tinted-lens' && effectiveness < 1) modifier *= 2;
+    if (attacker.held && HELD_ITEMS[attacker.held].boosts === type) modifier *= 1.2;
+    if (theirs === 'thick-fat' && (type === 'fire' || type === 'ice')) modifier *= 0.5;
+    if ((theirs === 'solid-rock' || theirs === 'filter' || theirs === 'prism-armor') && effectiveness > 1) modifier *= 0.75;
+    if ((theirs === 'multiscale' || theirs === 'shadow-shield') && defender.hp === maxHp(defender)) modifier *= 0.5;
+    if (theirs === 'heatproof' && type === 'fire') modifier *= 0.5;
+    if (theirs === 'water-bubble' && type === 'fire') modifier *= 0.5;
+    if (theirs === 'dry-skin' && type === 'fire') modifier *= 1.25;
+    if (theirs === 'fluffy') modifier *= (physical ? 0.5 : 1) * (type === 'fire' ? 2 : 1);
+    if (theirs === 'ice-scales' && !physical) modifier *= 0.5;
+    if (theirs === 'purifying-salt' && type === 'ghost') modifier *= 0.5;
     return Math.max(1, Math.floor(damage * modifier));
+  }
+
+  /**
+   * Change a stat stage, with the abilities that get in the way or react: Clear Body and friends block drops from the foe,
+   * Simple doubles changes, Contrary reverses them, and Defiant/Competitive sharply raise Attack/Sp. Atk when the foe lowers a stat.
+   */
+  private changeStat(mon: Pokemon, monIsPlayer: boolean, id: number, amount: number, byFoe: boolean, source = ''): string {
+    const own = abilityOf(mon);
+    const label = ['', 'HP', 'Attack', 'Defense', 'Sp. Atk', 'Sp. Def', 'Speed', 'accuracy', 'evasion'][id] ?? 'stat';
+    if (own === 'contrary') amount = -amount;
+    if (amount < 0 && byFoe) {
+      if (own === 'clear-body' || own === 'white-smoke' || own === 'full-metal-body') return `${monName(mon)}'s ${abilityName(own)} stops its stats being lowered${source}.`;
+      if ((own === 'hyper-cutter' && id === 2) || (own === 'big-pecks' && id === 3) || (own === 'keen-eye' && id === 7)) return `${monName(mon)}'s ${abilityName(own)} stops its ${label} being lowered.`;
+    }
+    if (own === 'simple') amount *= 2;
+    const stages = this.stages(monIsPlayer);
+    const old = stages[id] ?? 0;
+    stages[id] = Math.max(-6, Math.min(6, old + amount));
+    if (stages[id] === old) return `${monName(mon)}'s ${label} won't go any ${amount > 0 ? 'higher' : 'lower'}.`;
+    let message = `${monName(mon)}'s ${label} ${amount >= 2 ? 'rose sharply' : amount > 0 ? 'rose' : amount <= -2 ? 'harshly fell' : 'fell'}${source}.`;
+    if (amount < 0 && byFoe && (own === 'defiant' || own === 'competitive')) message += ' ' + this.changeStat(mon, monIsPlayer, own === 'defiant' ? 2 : 4, 2, false, ` thanks to ${abilityName(own)}`);
+    return message;
   }
 
   private canAct(mon: Pokemon, player: boolean): string | null {
     if (mon.status === 'sleep') {
       if ((mon.statusTurns ?? 1) > 0) {
-        mon.statusTurns = Math.max(0, (mon.statusTurns ?? 1) - 1);
+        mon.statusTurns = Math.max(0, (mon.statusTurns ?? 1) - (abilityOf(mon) === 'early-bird' ? 2 : 1));
+        if (mon.statusTurns === 0 && abilityOf(mon) === 'early-bird') { mon.status = null; return null; }
         return `${monName(mon)} is asleep.`;
       }
       mon.status = null;
@@ -494,6 +633,11 @@ export class Game {
     if (mon.status === 'freeze') {
       if (Math.random() >= 0.2) return `${monName(mon)} is frozen solid.`;
       mon.status = null;
+    }
+    if (this.battle![player ? 'playerFlinch' : 'wildFlinch']) {
+      this.battle![player ? 'playerFlinch' : 'wildFlinch'] = false;
+      const steadfast = abilityOf(mon) === 'steadfast' ? ' ' + this.changeStat(mon, player, 6, 1, false, ' thanks to Steadfast') : '';
+      return `${monName(mon)} flinched and couldn't move!${steadfast}`;
     }
     if (mon.status === 'paralysis' && Math.random() < 0.25) return `${monName(mon)} is paralyzed and cannot move.`;
     const key = player ? 'playerConfusion' : 'wildConfusion';
@@ -509,15 +653,20 @@ export class Game {
   }
 
   private inflictAilment(defender: Pokemon, ailment: string, defenderIsPlayer: boolean): string {
+    const guard = abilityOf(defender);
     if (ailment === 'confusion') {
       const key = defenderIsPlayer ? 'playerConfusion' : 'wildConfusion';
+      if (guard === 'own-tempo' || guard === 'oblivious') return `${monName(defender)}'s ${abilityName(guard)} keeps it from becoming confused.`;
       if (this.battle![key]) return '';
       this.battle![key] = 2 + Math.floor(Math.random() * 3);
       return `${monName(defender)} became confused.`;
     }
     if (!['burn', 'poison', 'paralysis', 'sleep', 'freeze'].includes(ailment) || defender.status) return '';
+    const blockedBy = ({ sleep: ['insomnia', 'vital-spirit', 'sweet-veil'], paralysis: ['limber'], poison: ['immunity', 'pastel-veil'], burn: ['water-veil', 'water-bubble', 'thermal-exchange'], freeze: ['magma-armor'] } as Record<string, string[]>)[ailment] ?? [];
+    if (blockedBy.includes(guard) || guard === 'purifying-salt' || guard === 'comatose') return `${monName(defender)}'s ${abilityName(guard)} protects it.`;
     const types = species(defender.speciesId).types;
-    if ((ailment === 'burn' && types.includes('fire')) || (ailment === 'poison' && (types.includes('poison') || types.includes('steel'))) || (ailment === 'freeze' && types.includes('ice')) || (ailment === 'paralysis' && types.includes('electric'))) return '';
+    const corrosive = ailment === 'poison' && this.battle && abilityOf(defenderIsPlayer ? this.battle.wild : this.lead) === 'corrosion';
+    if ((ailment === 'burn' && types.includes('fire')) || (ailment === 'poison' && !corrosive && (types.includes('poison') || types.includes('steel'))) || (ailment === 'freeze' && types.includes('ice')) || (ailment === 'paralysis' && types.includes('electric'))) return '';
     defender.status = ailment as Pokemon['status'];
     if (ailment === 'sleep') defender.statusTurns = 1 + Math.floor(Math.random() * 3);
     return `${monName(defender)} was ${ailment === 'sleep' ? 'put to sleep' : ailment === 'freeze' ? 'frozen' : ailment === 'paralysis' ? 'paralyzed' : ailment === 'poison' ? 'poisoned' : 'burned'}.`;
@@ -532,7 +681,7 @@ export class Game {
     // Two-turn moves: charge now, strike next turn (PP is only used on the first turn).
     const charged = this.battle![`${side}Charge`] === chosen.id;
     this.battle![`${side}Charge`] = undefined;
-    if (chosen.id !== 0 && !charged) attacker.pp![chosen.id]--;
+    if (chosen.id !== 0 && !charged) attacker.pp![chosen.id] = Math.max(0, attacker.pp![chosen.id] - (abilityOf(defender) === 'pressure' ? 2 : 1));
     if (CHARGE_MOVES[chosen.name] && !charged) {
       this.battle![`${side}Charge`] = chosen.id;
       return `${monName(attacker)} ${CHARGE_MOVES[chosen.name]}!`;
@@ -541,18 +690,25 @@ export class Game {
     // A target that's flown up, dug down, dived or vanished can't be hit.
     const hiding = this.battle![`${foe}Charge`];
     if (hiding !== undefined && SEMI_INVULNERABLE.has(move(hiding).name) && chosen.target !== 7 && chosen.target !== 8 && chosen.damageClass !== 'status') return `${name}, but ${monName(defender)} avoided the attack.`;
-    const rawAccuracy = (this.stages(player)[7] ?? 0) - (this.stages(!player)[8] ?? 0);
-    const accuracyStage = abilityOf(attacker.speciesId) === 'keen-eye' ? Math.max(0, rawAccuracy) : rawAccuracy;
-    if (chosen.type === 'ground' && chosen.damageClass !== 'status' && abilityOf(defender.speciesId) === 'levitate') {
-      return `${name}, but ${monName(defender)} floated over it with Levitate.`;
+    const own = abilityOf(attacker), theirs = abilityOf(defender);
+    const type = this.moveType(attacker, chosen);
+    const rawAccuracy = (theirs === 'unaware' ? 0 : this.stages(player)[7] ?? 0) - (own === 'unaware' ? 0 : this.stages(!player)[8] ?? 0);
+    const accuracyStage = own === 'keen-eye' ? Math.max(0, rawAccuracy) : rawAccuracy;
+    // Abilities that make the target immune to a type (some absorb it for a boost or healing).
+    const atFoe = chosen.target !== 7 && chosen.target !== 8 && chosen.id !== 0;
+    if (atFoe) {
+      const immunity = this.abilityImmunity(attacker, defender, chosen, type, !player);
+      if (immunity !== null) return `${name}, but ${immunity}`;
     }
-    const accuracyFactor = accuracyStage >= 0 ? (3 + accuracyStage) / 3 : 3 / (3 - accuracyStage);
+    const accuracyFactor = (accuracyStage >= 0 ? (3 + accuracyStage) / 3 : 3 / (3 - accuracyStage)) * (own === 'compound-eyes' ? 1.3 : 1) * (own === 'hustle' && chosen.damageClass === 'physical' ? 0.8 : 1);
+    const sureHit = own === 'no-guard' || theirs === 'no-guard';
     if (chosen.category === 'ohko') {
-      if (defender.level > attacker.level || Math.random() * 100 >= 30 + attacker.level - defender.level) return `${name}, but missed.`;
-    } else if (chosen.accuracy !== null && Math.random() * 100 >= chosen.accuracy * accuracyFactor) return `${name}, but missed.`;
+      if (defender.level > attacker.level || (!sureHit && Math.random() * 100 >= 30 + attacker.level - defender.level)) return `${name}, but missed.`;
+    } else if (!sureHit && chosen.accuracy !== null && Math.random() * 100 >= chosen.accuracy * accuracyFactor) return `${name}, but missed.`;
     if ((player ? this.battle!.wildProtected : this.battle!.playerProtected) && chosen.target !== 7 && chosen.target !== 8) return `${name}, but ${monName(defender)} protected itself.`;
     if (chosen.name === 'thunder-wave' && species(defender.speciesId).types.includes('ground')) return `${name}, but it had no effect.`;
-    if (chosen.id !== 0 && chosen.damageClass !== 'status' && typeEffectiveness(chosen.type, species(defender.speciesId).types) === 0) return `${name}, but it had no effect.`;
+    if (chosen.id !== 0 && chosen.damageClass !== 'status' && this.effectivenessOf(attacker, defender, type) === 0) return `${name}, but it had no effect.`;
+    if (theirs === 'wonder-guard' && chosen.id !== 0 && chosen.damageClass !== 'status' && this.effectivenessOf(attacker, defender, type) <= 1) return `${name}, but ${monName(defender)}'s Wonder Guard protects it.`;
     const selfKey = player ? 'player' : 'wild';
     if (chosen.name === 'rest') {
       if (attacker.hp === maxHp(attacker) && !attacker.status) return `${name}, but it failed.`;
@@ -588,9 +744,9 @@ export class Game {
     let damage = 0;
     const startHp = defender.hp;
     const power = this.variablePower(attacker, defender, chosen, player);
-    if (chosen.category === 'ohko') damage = defender.level > attacker.level || abilityOf(defender.speciesId) === 'sturdy' ? 0 : defender.hp;
+    if (chosen.category === 'ohko') damage = defender.level > attacker.level || abilityOf(defender) === 'sturdy' ? 0 : defender.hp;
     else if (power > 0 && chosen.damageClass !== 'status') {
-      const hits = chosen.minHits + Math.floor(Math.random() * (chosen.maxHits - chosen.minHits + 1));
+      const hits = own === 'skill-link' ? chosen.maxHits : chosen.minHits + Math.floor(Math.random() * (chosen.maxHits - chosen.minHits + 1));
       for (let i = 0; i < hits && defender.hp > 0; i++) {
         const hit = this.attackDamage(attacker, defender, chosen, player, power);
         const dealt = Math.min(defender.hp, hit);
@@ -614,20 +770,45 @@ export class Game {
     const holdOn: string[] = [];
     // Sturdy and the Focus Sash: hang on from full HP.
     if (defender.hp === 0 && startHp === maxHp(defender) && startHp > 1) {
-      if (abilityOf(defender.speciesId) === 'sturdy') { defender.hp = 1; damage = Math.max(0, damage - 1); holdOn.push(`${monName(defender)} endured the hit with Sturdy!`); }
+      if (theirs === 'sturdy') { defender.hp = 1; damage = Math.max(0, damage - 1); holdOn.push(`${monName(defender)} endured the hit with Sturdy!`); }
       else if (defender.held === 'focus-sash') { defender.hp = 1; damage = Math.max(0, damage - 1); defender.held = null; holdOn.push(`${monName(defender)} hung on using its Focus Sash!`); }
     }
     if (chosen.name === 'final-gambit' && damage > 0) attacker.hp = 0;
     if (SELF_KO_MOVES.has(chosen.name)) { attacker.hp = 0; holdOn.push(`${monName(attacker)} fainted from the blast.`); }
     if (RECHARGE_MOVES.has(chosen.name) && damage > 0) this.battle![`${selfKey}Recharge`] = true;
-    // Contact abilities hit back at physical attackers.
+    // Contact abilities hit back at physical attackers (physical moves stand in for contact moves).
     if (damage > 0 && chosen.damageClass === 'physical' && attacker.hp > 0) {
-      const theirs = abilityOf(defender.speciesId);
-      if (theirs === 'static' && !attacker.status && Math.random() < 0.3 && !species(attacker.speciesId).types.includes('electric')) { attacker.status = 'paralysis'; holdOn.push(`${monName(attacker)} was paralysed by Static!`); }
-      if (theirs === 'poison-point' && !attacker.status && Math.random() < 0.3 && !species(attacker.speciesId).types.some((t) => t === 'poison' || t === 'steel')) { attacker.status = 'poison'; holdOn.push(`${monName(attacker)} was poisoned by Poison Point!`); }
-      if (theirs === 'rough-skin' && abilityOf(attacker.speciesId) !== 'magic-guard') { const hurt = Math.min(attacker.hp, Math.max(1, Math.floor(maxHp(attacker) / 8))); attacker.hp -= hurt; holdOn.push(`${monName(attacker)} was hurt by Rough Skin.`); }
-      if (theirs === 'cute-charm' && Math.random() < 0.3) { this.battle![player ? 'playerConfusion' : 'wildConfusion'] = 2 + Math.floor(Math.random() * 2); holdOn.push(`${monName(attacker)} became confused by Cute Charm!`); }
+      const attackerTypes = species(attacker.speciesId).types;
+      const give = (ailment: string, label: string) => { const text = this.inflictAilment(attacker, ailment, player); if (text && !text.includes('protects')) holdOn.push(`${text.replace(/\.$/, '')} by ${label}!`); };
+      if (theirs === 'static' && !attacker.status && Math.random() < 0.3) give('paralysis', 'Static');
+      if (theirs === 'poison-point' && !attacker.status && Math.random() < 0.3) give('poison', 'Poison Point');
+      if (theirs === 'flame-body' && !attacker.status && Math.random() < 0.3) give('burn', 'Flame Body');
+      if (theirs === 'effect-spore' && !attacker.status && !attackerTypes.includes('grass') && Math.random() < 0.3) give(['sleep', 'paralysis', 'poison'][Math.floor(Math.random() * 3)], 'Effect Spore');
+      if ((theirs === 'rough-skin' || theirs === 'iron-barbs') && own !== 'magic-guard') { const hurt = Math.min(attacker.hp, Math.max(1, Math.floor(maxHp(attacker) / 8))); attacker.hp -= hurt; holdOn.push(`${monName(attacker)} was hurt by ${abilityName(theirs)}.`); }
+      if (theirs === 'cute-charm' && Math.random() < 0.3 && !this.battle![player ? 'playerConfusion' : 'wildConfusion']) { this.battle![player ? 'playerConfusion' : 'wildConfusion'] = 2 + Math.floor(Math.random() * 2); holdOn.push(`${monName(attacker)} became confused by Cute Charm!`); }
+      if (theirs === 'gooey' || theirs === 'tangling-hair') holdOn.push(this.changeStat(attacker, player, 6, -1, true, ` from ${abilityName(theirs)}`));
+      if (own === 'poison-touch' && !defender.status && defender.hp > 0 && Math.random() < 0.3) { const text = this.inflictAilment(defender, 'poison', !player); if (text) holdOn.push(`${text} (Poison Touch)`); }
     }
+    // Abilities that react to being hit.
+    if (damage > 0 && defender.hp > 0) {
+      if (theirs === 'justified' && type === 'dark') holdOn.push(this.changeStat(defender, !player, 2, 1, false, ' thanks to Justified'));
+      if (theirs === 'rattled' && ['bug', 'ghost', 'dark'].includes(type)) holdOn.push(this.changeStat(defender, !player, 6, 1, false, ' thanks to Rattled'));
+      if (theirs === 'stamina') holdOn.push(this.changeStat(defender, !player, 3, 1, false, ' thanks to Stamina'));
+      if (theirs === 'water-compaction' && type === 'water') holdOn.push(this.changeStat(defender, !player, 3, 2, false, ' thanks to Water Compaction'));
+      if (theirs === 'steam-engine' && (type === 'water' || type === 'fire')) holdOn.push(this.changeStat(defender, !player, 6, 6, false, ' thanks to Steam Engine'));
+      if (theirs === 'thermal-exchange' && type === 'fire') holdOn.push(this.changeStat(defender, !player, 2, 1, false, ' thanks to Thermal Exchange'));
+      if (theirs === 'weak-armor' && chosen.damageClass === 'physical') holdOn.push(this.changeStat(defender, !player, 3, -1, false, ' from Weak Armor'), this.changeStat(defender, !player, 6, 2, false, ' from Weak Armor'));
+      if (theirs === 'anger-point' && this.lastHit.critical && chosen.category !== 'ohko') { this.stages(!player)[2] = 6; holdOn.push(`${monName(defender)}'s Anger Point maxed its Attack!`); }
+    }
+    // Moxie and friends: a knockout fires the user up.
+    if (damage > 0 && defender.hp === 0 && attacker.hp > 0) {
+      if (own === 'moxie' || own === 'chilling-neigh') holdOn.push(this.changeStat(attacker, player, 2, 1, false, ` thanks to ${abilityName(own)}`));
+      if (own === 'grim-neigh') holdOn.push(this.changeStat(attacker, player, 4, 1, false, ' thanks to Grim Neigh'));
+    }
+    // Flinching: only works if the user moved first (cleared at the end of the turn).
+    const secondaries = own !== 'sheer-force' && theirs !== 'shield-dust';
+    const flinchChance = (chosen.flinchChance || (own === 'stench' && chosen.damageClass !== 'status' ? 10 : 0)) * (own === 'serene-grace' ? 2 : 1);
+    if (damage > 0 && defender.hp > 0 && secondaries && flinchChance > 0 && theirs !== 'inner-focus' && Math.random() * 100 < flinchChance) this.battle![player ? 'wildFlinch' : 'playerFlinch'] = true;
     // Oran Berry: a quick snack at half HP.
     if (defender.hp > 0 && defender.held === 'oran-berry' && defender.hp <= maxHp(defender) / 2) {
       const healed = Math.min(maxHp(defender) - defender.hp, Math.max(1, Math.floor(maxHp(defender) / 4)));
@@ -656,25 +837,22 @@ export class Game {
       attacker.hp += healed;
       if (healed) messages.push(`Recovered ${healed} HP.`);
     }
-    if (chosen.drain < 0 && damage > 0 && abilityOf(attacker.speciesId) !== 'magic-guard') {
+    if (chosen.drain < 0 && damage > 0 && own !== 'magic-guard' && (own !== 'rock-head' || chosen.id === 0)) {
       const recoil = chosen.id === 0 ? Math.max(1, Math.floor(maxHp(attacker) / 4)) : Math.max(1, Math.floor(damage * -chosen.drain / 100));
       attacker.hp = Math.max(0, attacker.hp - recoil);
       messages.push(`Took ${recoil} recoil damage.`);
     }
     const effectTargetIsPlayer = chosen.target === 7 || chosen.target === 8 || chosen.category === 'damage-raise' ? player : !player;
     const effectTarget = effectTargetIsPlayer === player ? attacker : defender;
-    const effectChance = chosen.damageClass === 'status' || chosen.category === 'damage-raise' ? 100 : chosen.statChance || chosen.effectChance;
-    if (chosen.statChanges.length && (chosen.damageClass === 'status' || Math.random() * 100 < effectChance)) {
-      for (const [id, amount] of chosen.statChanges) {
-        if (amount < 0 && effectTarget !== attacker && abilityOf(effectTarget.speciesId) === 'clear-body') { messages.push(`${monName(effectTarget)}'s Clear Body stops its stats being lowered.`); break; }
-        const stages = this.stages(effectTargetIsPlayer);
-        const old = stages[id] ?? 0;
-        stages[id] = Math.max(-6, Math.min(6, old + amount));
-        if (stages[id] !== old) messages.push(`${monName(effectTarget)}'s ${['', 'HP', 'Attack', 'Defense', 'Sp. Atk', 'Sp. Def', 'Speed', 'accuracy', 'evasion'][id] ?? 'stat'} ${amount > 0 ? 'rose' : 'fell'}.`);
-      }
+    const grace = own === 'serene-grace' ? 2 : 1;
+    const effectChance = chosen.damageClass === 'status' || chosen.category === 'damage-raise' ? 100 : (chosen.statChance || chosen.effectChance) * grace;
+    // Sheer Force drops added effects for power; Shield Dust blocks them on the target.
+    const blockedSecondary = chosen.damageClass !== 'status' && (own === 'sheer-force' || (theirs === 'shield-dust' && effectTarget === defender));
+    if (chosen.statChanges.length && !blockedSecondary && (chosen.damageClass === 'status' || Math.random() * 100 < effectChance)) {
+      for (const [id, amount] of chosen.statChanges) messages.push(this.changeStat(effectTarget, effectTargetIsPlayer, id, amount, effectTarget !== attacker));
     }
-    const ailmentChance = chosen.damageClass === 'status' ? 100 : chosen.ailmentChance || chosen.effectChance;
-    if (chosen.ailment !== 'none' && (chosen.damageClass === 'status' || damage > 0) && Math.random() * 100 < ailmentChance) {
+    const ailmentChance = chosen.damageClass === 'status' ? 100 : (chosen.ailmentChance || chosen.effectChance) * grace;
+    if (chosen.ailment !== 'none' && !blockedSecondary && (chosen.damageClass === 'status' || damage > 0) && Math.random() * 100 < ailmentChance) {
       let message = '';
       if (chosen.ailment === 'leech-seed') {
         const key = effectTargetIsPlayer ? 'playerSeeded' : 'wildSeeded';
@@ -682,7 +860,15 @@ export class Game {
           this.battle![key] = true;
           message = `${monName(effectTarget)} was seeded.`;
         }
-      } else message = this.inflictAilment(effectTarget, chosen.ailment, effectTargetIsPlayer);
+      } else {
+        const before = effectTarget.status;
+        message = this.inflictAilment(effectTarget, chosen.ailment, effectTargetIsPlayer);
+        // Synchronize passes burns, paralysis and poison back to whoever caused them.
+        if (!before && effectTarget.status && effectTarget !== attacker && abilityOf(effectTarget) === 'synchronize' && ['burn', 'paralysis', 'poison'].includes(effectTarget.status) && !attacker.status) {
+          const back = this.inflictAilment(attacker, effectTarget.status, player);
+          if (back && !back.includes('protects')) message += ` ${monName(effectTarget)}'s Synchronize: ${back}`;
+        }
+      }
       if (message) messages.push(message);
     }
     messages.push(...holdOn);
@@ -692,15 +878,16 @@ export class Game {
 
   /** Rough damage a move would do (average roll, no critical) — for the trainer AI. */
   private estimateDamage(attacker: Pokemon, defender: Pokemon, chosen: Move, player: boolean): number {
-    const effectiveness = typeEffectiveness(chosen.type, species(defender.speciesId).types);
+    const type = this.moveType(attacker, chosen);
+    const effectiveness = this.effectivenessOf(attacker, defender, type);
     if (effectiveness === 0 || chosen.damageClass === 'status') return 0;
+    if (ABSORBS[abilityOf(defender)] === type || (abilityOf(defender) === 'wonder-guard' && effectiveness <= 1)) return 0;
     if (chosen.category === 'ohko') return defender.level > attacker.level ? 0 : defender.hp * (30 + attacker.level - defender.level) / 100;
     const power = this.variablePower(attacker, defender, chosen, player);
     if (!power) return 0;
-    if (chosen.type === 'ground' && abilityOf(defender.speciesId) === 'levitate') return 0;
     const physical = chosen.damageClass === 'physical';
     const base = Math.floor(Math.floor(Math.floor(2 * attacker.level / 5 + 2) * power * this.battleStat(attacker, physical ? 1 : 3, player) / this.battleStat(defender, physical ? 2 : 4, !player)) / 50) + 2;
-    const stab = species(attacker.speciesId).types.includes(chosen.type) ? (abilityOf(attacker.speciesId) === 'adaptability' ? 2 : 1.5) : 1;
+    const stab = species(attacker.speciesId).types.includes(type) ? (abilityOf(attacker) === 'adaptability' ? 2 : 1.5) : 1;
     const hits = (chosen.minHits + chosen.maxHits) / 2;
     const slow = CHARGE_MOVES[chosen.name] || RECHARGE_MOVES.has(chosen.name) ? 0.55 : 1;
     return base * 0.925 * stab * effectiveness * hits * slow * ((chosen.accuracy ?? 100) / 100);
@@ -796,7 +983,26 @@ export class Game {
     this.data.money += moneyGain;
     this.battle = null;
     const readyToEvolve = attacker.level > oldLevel && this.evolutionOptions(attacker).some((entry) => entry.evolution?.trigger !== 'use-item' && entry.evolution?.trigger !== 'trade');
-    return `${log} ${legend ? `${monName(defender)} fled! It might return tomorrow.` : `Wild ${monName(defender)} fainted.`} Gained ${xpGain} XP and ₽${moneyGain}${attacker.level > oldLevel ? `, and reached level ${attacker.level}` : ''}${readyToEvolve ? '. Ready to evolve in Party' : ''}.`;
+    const found = this.afterBattleAbilities();
+    return `${log} ${legend ? `${monName(defender)} fled! It might return tomorrow.` : `Wild ${monName(defender)} fainted.`} Gained ${xpGain} XP and ₽${moneyGain}${attacker.level > oldLevel ? `, and reached level ${attacker.level}` : ''}${readyToEvolve ? '. Ready to evolve in Party' : ''}.${found}`;
+  }
+
+  /** After a wild battle: Natural Cure heals status, and Pickup sometimes finds an item. */
+  private afterBattleAbilities(): string {
+    let log = '';
+    for (const mon of this.data.party) {
+      if (mon.hp <= 0) continue;
+      const own = abilityOf(mon);
+      if (own === 'natural-cure' && mon.status) mon.status = null;
+      if (own === 'pickup' && Math.random() < 0.1) {
+        const roll = Math.random();
+        if (roll < 0.35) { this.data.potions++; log += ` ${monName(mon)} picked up a Potion!`; }
+        else if (roll < 0.65) { this.data.balls++; log += ` ${monName(mon)} picked up a Poké Ball!`; }
+        else if (roll < 0.9) { this.data.berries = (this.data.berries ?? 0) + 1; log += ` ${monName(mon)} picked up a Berry!`; }
+        else { this.data.greatBalls++; log += ` ${monName(mon)} picked up a Great Ball!`; }
+      }
+    }
+    return log;
   }
 
   /** XP for beating one of a trainer's Pokémon (a bit more than wild ones). */
@@ -841,7 +1047,13 @@ export class Game {
     const wild = this.battle.wild;
     const lead = this.lead;
     for (const mon of [lead, wild]) {
-      if (mon.hp <= 0 || (mon.status !== 'burn' && mon.status !== 'poison') || abilityOf(mon.speciesId) === 'magic-guard') continue;
+      if (mon.hp <= 0 || (mon.status !== 'burn' && mon.status !== 'poison') || abilityOf(mon) === 'magic-guard') continue;
+      if (mon.status === 'poison' && abilityOf(mon) === 'poison-heal') {
+        const healed = Math.min(maxHp(mon) - mon.hp, Math.max(1, Math.floor(maxHp(mon) / 8)));
+        mon.hp += healed;
+        if (healed) log += ` ${monName(mon)} restored ${healed} HP with Poison Heal.`;
+        continue;
+      }
       const damage = Math.min(mon.hp, Math.max(1, Math.floor(maxHp(mon) / (mon.status === 'burn' ? 16 : 8))));
       mon.hp -= damage;
       log += ` ${monName(mon)} took ${damage} ${mon.status} damage.`;
@@ -849,7 +1061,7 @@ export class Game {
       if (lead.hp === 0) return this.playerFaint(lead, log);
     }
     for (const [mon, receiver, seeded] of [[lead, wild, this.battle.playerSeeded], [wild, lead, this.battle.wildSeeded]] as const) {
-      if (!seeded || mon.hp <= 0 || abilityOf(mon.speciesId) === 'magic-guard') continue;
+      if (!seeded || mon.hp <= 0 || abilityOf(mon) === 'magic-guard') continue;
       const damage = Math.min(mon.hp, Math.max(1, Math.floor(maxHp(mon) / 8)));
       mon.hp -= damage;
       receiver.hp = Math.min(maxHp(receiver), receiver.hp + damage);
@@ -875,6 +1087,14 @@ export class Game {
         if (healed) log += ` ${monName(mon)}'s wish restored ${healed} HP.`;
       }
     }
+    for (const [mon, isPlayer] of [[lead, true], [wild, false]] as const) {
+      if (mon.hp <= 0) continue;
+      const own = abilityOf(mon);
+      if (own === 'speed-boost') log += ' ' + this.changeStat(mon, isPlayer, 6, 1, false, ' thanks to Speed Boost');
+      if (own === 'shed-skin' && mon.status && Math.random() < 0.3) { log += ` ${monName(mon)} shed its skin and was cured!`; mon.status = null; }
+    }
+    this.battle.playerFlinch = false;
+    this.battle.wildFlinch = false;
     this.battle.playerProtected = false;
     this.battle.wildProtected = false;
     this.battle.lastPlayerDamage = 0;
@@ -1043,12 +1263,20 @@ export class Game {
 
   /** Intimidate: a Pokémon entering battle lowers the opponent's Attack. */
   private entered(mon: Pokemon, player: boolean): string {
-    if (!this.battle || abilityOf(mon.speciesId) !== 'intimidate') return '';
+    if (!this.battle) return '';
+    const own = abilityOf(mon);
     const foe = player ? this.battle.wild : this.lead;
-    if (abilityOf(foe.speciesId) === 'clear-body') return ` ${monName(foe)}'s Clear Body blocks Intimidate.`;
-    const stages = this.stages(!player);
-    stages[2] = Math.max(-6, (stages[2] ?? 0) - 1);
-    return ` ${monName(mon)}'s Intimidate lowered ${monName(foe)}'s Attack!`;
+    let log = '';
+    if (own === 'pressure') log += ` ${monName(mon)} is exerting its Pressure!`;
+    if (own === 'intimidate') {
+      const theirs = abilityOf(foe);
+      if (['inner-focus', 'oblivious', 'own-tempo', 'scrappy'].includes(theirs)) log += ` ${monName(foe)}'s ${abilityName(theirs)} kept it from being intimidated.`;
+      else {
+        log += ` ${monName(mon)}'s Intimidate: ${this.changeStat(foe, !player, 2, -1, true)}`;
+        if (theirs === 'rattled') log += ' ' + this.changeStat(foe, !player, 6, 1, false, ' thanks to Rattled');
+      }
+    }
+    return log;
   }
 
   /** Give a held item from the bag (any item it was already holding goes back in the bag). */
@@ -1146,7 +1374,8 @@ export class Game {
     const playerClaw = claw(attacker), enemyClaw = !playerClaw && claw(defender);
     const enemySpeed = this.battleStat(defender, 5, false), playerSpeed = this.battleStat(attacker, 5, true);
     // Higher priority first, then the faster Pokémon; speed ties are a coin flip.
-    const enemyFirst = enemyMove.priority > chosenMove.priority || (enemyMove.priority === chosenMove.priority && (enemyClaw || (!playerClaw && (enemySpeed > playerSpeed || (enemySpeed === playerSpeed && Math.random() < 0.5)))));
+    const enemyPriority = this.movePriority(defender, enemyMove), playerPriority = this.movePriority(attacker, chosenMove);
+    const enemyFirst = enemyPriority > playerPriority || (enemyPriority === playerPriority && (enemyClaw || (!playerClaw && (enemySpeed > playerSpeed || (enemySpeed === playerSpeed && Math.random() < 0.5)))));
     let log = '';
     if (enemyFirst) {
       log = this.enemyTurn(enemyMove);
@@ -1262,7 +1491,11 @@ export class Game {
     if (!this.battle) return '';
     const mon = this.data.party[index];
     if (!mon || mon.hp <= 0 || mon === this.lead) return 'Choose another healthy Pokémon.';
+    const outgoing = this.lead;
+    if (outgoing.hp > 0 && abilityOf(outgoing) === 'natural-cure') outgoing.status = null;
+    if (outgoing.hp > 0 && abilityOf(outgoing) === 'regenerator') outgoing.hp = Math.min(maxHp(outgoing), outgoing.hp + Math.floor(maxHp(outgoing) / 3));
     [this.data.party[0], this.data.party[index]] = [this.data.party[index], this.data.party[0]];
+    this.battle.playerFlashFire = false;
     this.battle.playerCharge = undefined; this.battle.playerRecharge = false; this.battle.playerProtectChain = 0;
     this.battle.playerStages = {};
     this.battle.playerConfusion = 0;

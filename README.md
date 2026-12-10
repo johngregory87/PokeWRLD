@@ -200,3 +200,18 @@ The first time you walk into a town or city, a banner shows "**Red discovered As
 ## Pokémon cries (preview)
 
 Every Pokémon has its real cry, from the [PokeAPI cries](https://github.com/PokeAPI/cries) collection, converted to small MP3s in `public/cries/` (`latest/` and `legacy/`). You hear a wild Pokémon's cry when it appears, a trainer's next Pokémon as it's sent out, and your own Pokémon as it enters battle. Fainting Pokémon give a lower, slower cry. Tap a portrait on the Party screen to hear it. **Settings → Pokémon cries** switches between Modern (latest games), Retro (the original sound chip; Gen 1–5, with newer Pokémon using modern) and Off. Cries follow the sound-effects volume.
+
+## Real abilities (preview)
+
+Every Pokémon now has one of its species' **real abilities** from PokeAPI. Pikachu has Static, or rarely its hidden ability Lightning Rod. A Pokémon gets one of its species' regular abilities, or its **hidden ability 1 time in 20** (marked "Hidden" on the Party card). It keeps that slot when it evolves, so a hidden-ability Charmander becomes a Solar Power Charizard. Pokémon from older saves get a fixed regular ability. Hover or long-press an ability for its in-game description. `scripts/import-extras.mjs` pulls in the ability data.
+
+About 130 abilities work in battle (`ACTIVE_ABILITIES` in `src/abilities.ts`):
+- **Power**: Technician, Huge Power, Adaptability, Pixilate, Sheer Force, Tough Claws, Strong Jaw, Iron Fist, Sniper and more.
+- **Defence**: Multiscale, Filter, Thick Fat, Fur Coat, Fluffy and more.
+- **Immunities and absorbing**: Levitate, Volt/Water Absorb, Lightning Rod, Storm Drain, Flash Fire, Sap Sipper, Wonder Guard, Soundproof and more.
+- **Status protection**: Insomnia, Limber, Immunity, Own Tempo, Inner Focus, Shield Dust and more.
+- **Contact effects**: Static, Flame Body, Effect Spore, Rough Skin, Poison Point and more.
+- **Stat abilities**: Intimidate, Clear Body, Defiant, Competitive, Contrary, Simple, Speed Boost, Moxie, Justified and more.
+- **Turn order and other**: Prankster, Gale Wings, Triage, No Guard, Compound Eyes, Skill Link, Serene Grace, Regenerator, Natural Cure, Poison Heal, Shed Skin, Pressure, and Pickup (sometimes finds an item after a wild battle).
+
+The rest, mostly abilities that need weather, double battles or held items the game doesn't have, show their description with a note that they have no effect in battle yet.

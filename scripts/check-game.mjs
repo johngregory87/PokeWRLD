@@ -591,6 +591,52 @@ try {
     assert.equal(g.data.itemFinder, true);
     assert.match(g.buyItemFinder(), /already/);
   }
+  // Real ability effects.
+  {
+    Math.random = originalRandom;
+    const duel = (mine, mySlot, theirs, theirSlot, level = 40) => {
+      const g = Game.fresh('ability-duel', 4);
+      g.data.party[0] = makePokemon(mine, level); g.data.party[0].abilitySlot = mySlot;
+      g.startWildBattle(species(theirs));
+      g.battle.wild = makePokemon(theirs, level); g.battle.wild.abilitySlot = theirSlot;
+      return g;
+    };
+    const moveTable = JSON.parse(await (await import('node:fs/promises')).readFile('src/data/species.json', 'utf8')).moves;
+    const named = (name) => move(Object.values(moveTable).find((m) => m.name === name).id);
+    // Volt Absorb (Lanturn) heals instead of taking an Electric hit.
+    const volt = duel(25, 0, 171, 0); volt.battle.wild.hp = 10;
+    assert.match(volt.useMove(volt.data.party[0], volt.battle.wild, named('thunderbolt'), true), /Volt Absorb restored/);
+    assert.ok(volt.battle.wild.hp > 10);
+    // Flash Fire (Growlithe) takes the flames and powers up.
+    const fire = duel(4, 0, 58, 1);
+    assert.match(fire.useMove(fire.data.party[0], fire.battle.wild, named('ember'), true), /Flash Fire/);
+    assert.ok(fire.battle.wildFlashFire);
+    // Wonder Guard (Shedinja): only super-effective hits land.
+    const ghost = duel(19, 0, 292, 0);
+    assert.match(ghost.useMove(ghost.data.party[0], ghost.battle.wild, named('bite'), true), /fainted|damage|missed/);
+    const guarded = duel(1, 0, 292, 0);
+    assert.match(guarded.useMove(guarded.data.party[0], guarded.battle.wild, named('vine-whip'), true), /Wonder Guard|missed/);
+    // Intimidate into Defiant (Mankey): Attack falls, then sharply rises.
+    const angry = duel(56, 2, 58, 0);
+    angry.battle.playerStages = {};
+    const entry = angry.entered(angry.battle.wild, false);
+    assert.match(entry, /Defiant/);
+    assert.equal(angry.battle.playerStages[2], 1);
+    // Insomnia (Hypno) can't be put to sleep.
+    const awake = duel(1, 0, 97, 0);
+    assert.match(awake.inflictAilment(awake.battle.wild, 'sleep', false), /Insomnia/);
+    assert.equal(awake.battle.wild.status, null);
+    // Technician (Scyther) powers up weak moves.
+    const tech = duel(123, 1, 143, 0, 50), plain = duel(123, 0, 143, 0, 50);
+    plain.data.party[0] = { ...tech.data.party[0], abilitySlot: 0 }; plain.battle.wild = { ...tech.battle.wild };
+    let a = 0, b = 0;
+    for (let i = 0; i < 200; i++) { a += tech.attackDamage(tech.data.party[0], tech.battle.wild, named('quick-attack'), true, 40); b += plain.attackDamage(plain.data.party[0], plain.battle.wild, named('quick-attack'), true, 40); }
+    assert.ok(a > b * 1.4, `Technician should be ~1.5×: ${a} vs ${b}`);
+    // Prankster status moves go first.
+    const prank = duel(302, 2, 16, 0);
+    assert.equal(prank.movePriority(prank.data.party[0], named('confuse-ray')), 1);
+    Math.random = () => 0;
+  }
   // Nuggets go in the bag and are sold at a Poké Mart.
   {
     const g = Game.fresh('nugget-test', 4);
@@ -608,8 +654,17 @@ try {
   {
     const abilitiesBuild = await build({ entryPoints: ['src/abilities.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
     const { abilityOf } = await import(`data:text/javascript;base64,${Buffer.from(abilitiesBuild.outputFiles[0].contents).toString('base64')}`);
-    assert.equal(abilityOf(4), 'blaze');
-    assert.equal(abilityOf(74), 'sturdy', 'Geodude (Rock/Ground) should be Sturdy');
+    const { speciesAbilities, rollAbilitySlot } = await import(`data:text/javascript;base64,${Buffer.from(abilitiesBuild.outputFiles[0].contents).toString('base64')}`);
+    // Real abilities from PokeAPI: [first, second, hidden].
+    assert.deepEqual(speciesAbilities(25), ['static', null, 'lightning-rod']);
+    assert.deepEqual(speciesAbilities(74), ['rock-head', 'sturdy', 'sand-veil']);
+    assert.equal(abilityOf({ speciesId: 4 }), 'blaze');
+    assert.equal(abilityOf({ speciesId: 25, abilitySlot: 2 }), 'lightning-rod');
+    assert.equal(abilityOf({ speciesId: 4, abilitySlot: 2 }), 'solar-power');
+    assert.equal(abilityOf({ speciesId: 6, abilitySlot: 2 }), 'solar-power', 'evolving keeps the slot');
+    assert.equal(abilityOf({ speciesId: 25, abilitySlot: 1 }), 'static', 'no second ability falls back to the first');
+    assert.equal(rollAbilitySlot(25, () => 0.01), 2, 'a low roll gives the hidden ability');
+    assert.equal(rollAbilitySlot(74, () => 0.4), 1);
     const t = Game.fresh('held-test', 4);
     t.addHeld('leftovers');
     const mon = t.data.party[0];
@@ -626,8 +681,10 @@ try {
       const g = Game.fresh('sturdy-test', 4);
       g.data.party[0] = makePokemon(150, 100);
       assert.ok(g.startTrainerBattle({ key: 'x', name: 'T', title: 'Hiker', outfit: 0, team: [[74, 5]], prize: 1, kind: 'route', intro: '', defeat: '' }));
+      g.battle.wild.abilitySlot = 1; // Sturdy
       g.attack(g.movesFor(g.lead).find((entry) => entry.power > 0 && entry.type !== 'ground').id);
       if (g.battle && g.battle.wild.hp >= 1) survived++;
+      if (i === 0) assert.equal(g.battle?.wild.abilitySlot ?? 1, 1);
     }
     Math.random = stubbed;
     assert.ok(survived > 10, `Sturdy should usually hold on: ${survived}/20`);

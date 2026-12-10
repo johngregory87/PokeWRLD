@@ -3,7 +3,7 @@ import { BALLS, BERRY_REGROW_HOURS, encounterMood, Game, isNocturnal, researchGr
 import { dexNumber, displayName, encounterPool, isReleased, minimumWildLevel, rarityOf, RELEASED_COUNT, RELEASED_SPECIES, releasedId, ROSTER_VERSION, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { doorstep, REGION_SIZE, World, type Settlement, type Biome, type Building, type Tile, type TraderSite } from './world';
 import { MapView, MAP_CELL, cellsAround } from './map';
-import { ABILITIES, abilityOf, HELD_ITEMS, type HeldItemId } from './abilities';
+import { ABILITIES, ACTIVE_ABILITIES, abilityName, abilityOf, HELD_ITEMS, type HeldItemId } from './abilities';
 import { questFor, questSummary, residentName, REWARD_NAMES, type Quest } from './quests';
 import { legendFor, SHRINE_HINTS, type ShrineKind } from './legends';
 import { BIOME_TYPE, gymFor, gymTrainers, GYM_TYPES, routeTrainer, trainerFacing, type TrainerSpec } from './trainers';
@@ -882,7 +882,7 @@ function monCard(mon: Pokemon, actions: string, options: { moves?: boolean; lead
     <div class="mon-info">
       <div class="mon-name">${shinyMark(mon.shiny)}${displayName(entry.name)}${options.lead ? '<span class="lead-badge">Lead</span>' : ''}${statusChip(mon.status)}<span class="mon-level">Lv ${mon.level}</span></div>
       <div class="types">${entry.types.map(typeChip).join('')}</div>
-      <div class="mon-extra"><span title="${ABILITIES[abilityOf(mon.speciesId)].text}">✦ ${ABILITIES[abilityOf(mon.speciesId)].name}</span>${natureChip(mon)}${mon.held ? `<span title="${HELD_ITEMS[mon.held].text}">🎒 ${HELD_ITEMS[mon.held].name}</span>` : ''}</div>
+      <div class="mon-extra">${abilityChip(mon)}${natureChip(mon)}${mon.held ? `<span title="${HELD_ITEMS[mon.held].text}">🎒 ${HELD_ITEMS[mon.held].name}</span>` : ''}</div>
       <div class="mon-statline">${statLine(mon)}</div>
       <div class="mon-stat"><span>HP</span><span>${mon.hp} / ${maxHp(mon)}</span></div>${health(mon)}
       <div class="mon-stat"><span>XP</span><span>${xpProgress(mon).earned} / ${xpProgress(mon).needed} to Lv ${mon.level + 1}</span></div>${experience(mon)}
@@ -890,6 +890,14 @@ function monCard(mon: Pokemon, actions: string, options: { moves?: boolean; lead
     </div>
     ${actions ? `<div class="mon-actions">${actions}</div>` : ''}
   </article>`;
+}
+
+/** The Pokémon's ability, with its in-game description (and a note if it has no effect in battle here). */
+function abilityChip(mon: Pokemon): string {
+  const id = abilityOf(mon);
+  const hidden = mon.abilitySlot === 2;
+  const text = `${ABILITIES[id]?.text ?? ''}${ACTIVE_ABILITIES.has(id) ? '' : ' (No effect in battle in this game yet.)'}`;
+  return `<span class="ability-chip${hidden ? ' hidden-ability' : ''}${ACTIVE_ABILITIES.has(id) ? '' : ' inactive'}" title="${htmlText(text)}">✦ ${abilityName(id)}${hidden ? ' <small>Hidden</small>' : ''}</span>`;
 }
 
 /** Nature, stats and effort values, on the Party card. */

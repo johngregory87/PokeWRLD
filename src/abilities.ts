@@ -1,45 +1,67 @@
 /**
- * Abilities and held items. Each Pokémon gets a classic ability that suits one
- * of its types (picked by species, so every Clefairy has the same one).
+ * Abilities and held items. Every Pokémon has one of its species' real abilities (two regular ones and a rarer
+ * hidden one, from PokeAPI). The battle engine implements the ones in ACTIVE_ABILITIES; the rest are shown with
+ * their in-game description but have no effect here (most depend on weather, double battles or items we don't have).
  * Node-safe.
  */
+import abilityData from './data/abilities.json';
 import { species } from './species';
 
-export type AbilityId =
-  | 'blaze' | 'torrent' | 'overgrow' | 'swarm' | 'static' | 'poison-point' | 'sturdy' | 'solid-rock' | 'clear-body'
-  | 'thick-fat' | 'magic-guard' | 'levitate' | 'rough-skin' | 'intimidate' | 'cute-charm' | 'guts' | 'keen-eye' | 'adaptability';
+export type AbilityId = string;
 
-export const ABILITIES: Record<AbilityId, { name: string; text: string }> = {
-  blaze: { name: 'Blaze', text: 'Fire moves are 1.5× stronger when its HP is low.' },
-  torrent: { name: 'Torrent', text: 'Water moves are 1.5× stronger when its HP is low.' },
-  overgrow: { name: 'Overgrow', text: 'Grass moves are 1.5× stronger when its HP is low.' },
-  swarm: { name: 'Swarm', text: 'Bug moves are 1.5× stronger when its HP is low.' },
-  static: { name: 'Static', text: 'Physical attackers may be paralysed.' },
-  'poison-point': { name: 'Poison Point', text: 'Physical attackers may be poisoned.' },
-  sturdy: { name: 'Sturdy', text: 'Survives a knockout blow from full HP with 1 HP.' },
-  'solid-rock': { name: 'Solid Rock', text: 'Takes less damage from super-effective moves.' },
-  'clear-body': { name: 'Clear Body', text: 'Opponents can\'t lower its stats.' },
-  'thick-fat': { name: 'Thick Fat', text: 'Takes half damage from Fire and Ice moves.' },
-  'magic-guard': { name: 'Magic Guard', text: 'Only hurt by direct attacks — no burn, poison, seeding or recoil damage.' },
-  levitate: { name: 'Levitate', text: 'Floats, so Ground moves miss it.' },
-  'rough-skin': { name: 'Rough Skin', text: 'Physical attackers take damage too.' },
-  intimidate: { name: 'Intimidate', text: 'Lowers the opponent\'s Attack when it enters battle.' },
-  'cute-charm': { name: 'Cute Charm', text: 'Physical attackers may become confused.' },
-  guts: { name: 'Guts', text: 'Attack is 1.5× when it has a status problem (and burns don\'t weaken it).' },
-  'keen-eye': { name: 'Keen Eye', text: 'Its accuracy can\'t be lowered.' },
-  adaptability: { name: 'Adaptability', text: 'Moves of its own type are 2× instead of 1.5×.' },
-};
+export const ABILITIES: Record<string, { name: string; text: string }> = abilityData;
 
-const BY_TYPE: Record<string, AbilityId> = {
+/** Abilities the battle engine knows how to use. */
+export const ACTIVE_ABILITIES = new Set<string>([
+  // Power and damage
+  'blaze', 'torrent', 'overgrow', 'swarm', 'guts', 'adaptability', 'huge-power', 'pure-power', 'hustle', 'technician', 'iron-fist', 'reckless',
+  'strong-jaw', 'mega-launcher', 'tough-claws', 'sheer-force', 'sharpness', 'steelworker', 'water-bubble', 'transistor', 'dragons-maw', 'rocky-payload',
+  'aerilate', 'pixilate', 'refrigerate', 'galvanize', 'normalize', 'sniper', 'tinted-lens', 'scrappy', 'unaware', 'flash-fire',
+  // Defence
+  'thick-fat', 'solid-rock', 'filter', 'prism-armor', 'multiscale', 'shadow-shield', 'heatproof', 'dry-skin', 'fluffy', 'ice-scales', 'fur-coat',
+  'marvel-scale', 'purifying-salt', 'sturdy', 'battle-armor', 'shell-armor', 'wonder-guard', 'magic-guard', 'rock-head',
+  // Immunities and absorbing
+  'levitate', 'volt-absorb', 'water-absorb', 'lightning-rod', 'storm-drain', 'motor-drive', 'sap-sipper', 'earth-eater', 'well-baked-body', 'soundproof', 'bulletproof',
+  // Status
+  'insomnia', 'vital-spirit', 'sweet-veil', 'limber', 'immunity', 'pastel-veil', 'water-veil', 'thermal-exchange', 'magma-armor', 'own-tempo', 'oblivious',
+  'inner-focus', 'shield-dust', 'early-bird', 'synchronize', 'corrosion', 'shed-skin', 'poison-heal', 'natural-cure', 'regenerator', 'comatose',
+  // Contact
+  'static', 'poison-point', 'flame-body', 'effect-spore', 'rough-skin', 'iron-barbs', 'cute-charm', 'gooey', 'tangling-hair', 'poison-touch',
+  // Stats
+  'intimidate', 'clear-body', 'white-smoke', 'full-metal-body', 'hyper-cutter', 'big-pecks', 'keen-eye', 'simple', 'contrary', 'defiant', 'competitive',
+  'speed-boost', 'moxie', 'chilling-neigh', 'grim-neigh', 'justified', 'rattled', 'weak-armor', 'stamina', 'water-compaction', 'steam-engine', 'anger-point', 'steadfast', 'quick-feet',
+  // Moves and turns
+  'compound-eyes', 'no-guard', 'skill-link', 'serene-grace', 'stench', 'prankster', 'gale-wings', 'triage', 'pressure', 'pickup', 'super-luck', 'merciless',
+]);
+
+/** Stand-in for species without ability data (provisional ones): a classic ability for one of its types. */
+const BY_TYPE: Record<string, string> = {
   fire: 'blaze', water: 'torrent', grass: 'overgrow', bug: 'swarm', electric: 'static', poison: 'poison-point', rock: 'sturdy',
   ground: 'solid-rock', steel: 'clear-body', ice: 'thick-fat', psychic: 'magic-guard', ghost: 'levitate', dragon: 'rough-skin',
   dark: 'intimidate', fairy: 'cute-charm', fighting: 'guts', flying: 'keen-eye', normal: 'adaptability',
 };
 
-export function abilityOf(speciesId: number): AbilityId {
-  const types = species(speciesId).types;
-  return BY_TYPE[types[(speciesId * 7) % types.length]] ?? 'adaptability';
+/** A species' abilities: [first, second (or null), hidden (or null)]. */
+export function speciesAbilities(speciesId: number): Array<string | null> {
+  const entry = species(speciesId);
+  if (entry.abilities?.[0] && !entry.provisional) return entry.abilities;
+  return [BY_TYPE[entry.types[(speciesId * 7) % entry.types.length]] ?? 'adaptability', null, null];
 }
+
+/** A Pokémon's ability: its species' ability in the slot it was born with (kept through evolution). */
+export function abilityOf(mon: { speciesId: number; abilitySlot?: number }): AbilityId {
+  const list = speciesAbilities(mon.speciesId);
+  return list[mon.abilitySlot ?? 0] ?? list[0]!;
+}
+
+/** Pick an ability slot for a new Pokémon: either regular ability, and the hidden one 1 time in 20. */
+export function rollAbilitySlot(speciesId: number, random = Math.random): number {
+  const list = speciesAbilities(speciesId);
+  if (list[2] && random() < 1 / 20) return 2;
+  return list[1] && random() < 0.5 ? 1 : 0;
+}
+
+export function abilityName(id: AbilityId): string { return ABILITIES[id]?.name ?? id.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' '); }
 
 export const PINCH_TYPE: Partial<Record<AbilityId, string>> = { blaze: 'fire', torrent: 'water', overgrow: 'grass', swarm: 'bug' };
 
