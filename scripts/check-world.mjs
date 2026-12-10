@@ -279,6 +279,20 @@ for (const seed of ['pallet-check', 'a', 'b', 'c', 'd', 'e', 'f', 'g']) {
   assert.equal(spawn.filter((b) => b.kind === 'lab').length, 1, `${seed}: the starting town has Professor Oak's lab`);
   assert.equal(spawn.filter((b) => b.home).length, 1, `${seed}: the starting town has your house`);
 }
+{
+  // Town names: plenty of variety, and never the same name within a few regions of each other.
+  const w = new World('names-check');
+  const names = new Map();
+  let count = 0;
+  for (let gz = -14; gz <= 14; gz++) for (let gx = -14; gx <= 14; gx++) {
+    const s = w.settlementAtGrid(gx, gz);
+    if (!s) continue;
+    count++;
+    for (const [other, [ox, oz]] of names) if (other === s.name) assert.ok(Math.max(Math.abs(ox - gx), Math.abs(oz - gz)) > 3, `${s.name} repeats nearby`);
+    names.set(s.name, [gx, gz]);
+  }
+  assert.ok(names.size > count * 0.9, `Only ${names.size} distinct names for ${count} settlements`);
+}
 console.log(`Checked ${SPECIES_COUNT} species routes and habitats; ${towns} towns, ${cities} cities, ${islands} island tiles, ${boats} boats in samples.`);
 
 // Camping: a tent is only ever allowed on plain open ground outside settlements.

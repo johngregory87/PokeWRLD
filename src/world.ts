@@ -138,6 +138,13 @@ function stringSeed(value: string): number {
 interface BiomeSite { x: number; z: number; biome: Biome }
 const landBiomes: Biome[] = ['grassland', 'meadow', 'forest', 'jungle', 'mountain', 'desert', 'swamp', 'tundra', 'savanna'];
 
+// Settlement names: about 100 first halves × 50 endings, plus a few styles — thousands of combinations.
+const NAME_FIRST = ['Ash', 'Alder', 'Amber', 'Apple', 'Aspen', 'Bay', 'Beech', 'Birch', 'Black', 'Blythe', 'Bramble', 'Bright', 'Brook', 'Bryn', 'Cedar', 'Chester', 'Clay', 'Clover', 'Coral', 'Corn', 'Cotton', 'Crane', 'Crow', 'Dale', 'Dawn', 'Deer', 'Dune', 'Elder', 'Elm', 'Ember', 'Fair', 'Fallow', 'Fern', 'Finch', 'Flint', 'Fox', 'Frost', 'Glen', 'Gold', 'Granite', 'Green', 'Grey', 'Hare', 'Harbor', 'Hawk', 'Hazel', 'Heather', 'Holly', 'Honey', 'Iron', 'Ivy', 'Juniper', 'Kestrel', 'Lark', 'Laurel', 'Lily', 'Linden', 'Maple', 'Marsh', 'Meadow', 'Mist', 'Moon', 'Moss', 'North', 'Oak', 'Otter', 'Pebble', 'Pine', 'Poppy', 'Quarry', 'Raven', 'Red', 'Reed', 'River', 'Robin', 'Rose', 'Rowan', 'Rush', 'Salt', 'Sand', 'Shell', 'Silver', 'Sky', 'Sloe', 'South', 'Sparrow', 'Spring', 'Star', 'Stone', 'Storm', 'Summer', 'Sun', 'Swan', 'Thistle', 'Thorn', 'Tide', 'Wren', 'West', 'White', 'Willow', 'Wind', 'Winter', 'Wolf', 'Yarrow', 'Yew'] as const;
+const NAME_SECOND = ['bank', 'borough', 'bourne', 'bridge', 'brook', 'burn', 'bury', 'by', 'combe', 'cliff', 'cote', 'croft', 'dale', 'den', 'don', 'field', 'fold', 'ford', 'gate', 'glen', 'grove', 'ham', 'haven', 'heath', 'hill', 'holm', 'hollow', 'hurst', 'ley', 'marsh', 'mere', 'minster', 'moor', 'mouth', 'ness', 'port', 'ridge', 'shaw', 'stead', 'stow', 'thorpe', 'ton', 'vale', 'view', 'well', 'wick', 'wood', 'worth'] as const;
+const NAME_CITY_SECOND = ['ton', 'field', 'port', 'bridge', 'gate', 'view', 'wood', 'mont', 'burgh', 'haven', 'ridge', 'ford'] as const;
+const NAME_PREFIX = ['Little', 'Old', 'Upper', 'Lower', 'East', 'West', 'Great', 'New'] as const;
+const NAME_TRAILER = ['Bay', 'Cross', 'Green', 'Hollow', 'Falls', 'Point', 'End', 'Rise'] as const;
+
 export class World {
   readonly seed: string;
   private readonly seedNumber: number;
@@ -222,16 +229,47 @@ export class World {
     // Settlements are spaced out, leaving plenty of wilderness (and camping spots) between them.
     if ((gx === 0 && gz === 0) || (roll < 0.25 && !openSea)) {
       const kind = gx === 0 && gz === 0 ? 'town' : this.hash(gx, gz, 82) < 0.12 ? 'city' : 'town';
-      const syllables = ['Ash', 'Brook', 'Cedar', 'Dawn', 'Elm', 'Fern', 'Gold', 'Harbor', 'Ivy', 'Juniper', 'Moss', 'Oak', 'Pine', 'River', 'Stone', 'Willow'];
-      const a = syllables[Math.floor(this.hash(gx, gz, 83) * syllables.length)];
-      const b = ['ford', 'vale', 'haven', 'wick', 'mere', 'field'][Math.floor(this.hash(gx, gz, 84) * 6)];
       const radius = kind === 'city' ? 25 : 20;
       const layout = planLayout(kind, radius, (salt) => this.hash(gx, gz, 700 + salt), gx === 0 && gz === 0);
-      result = { x: gx === 0 ? 0 : gx * REGION_SIZE, z: gz === 0 ? 0 : gz * REGION_SIZE, kind, name: gx === 0 && gz === 0 ? 'Firstfield' : a + b, radius, layout };
+      result = { x: gx === 0 ? 0 : gx * REGION_SIZE, z: gz === 0 ? 0 : gz * REGION_SIZE, kind, name: gx === 0 && gz === 0 ? 'Firstfield' : this.settlementName(gx, gz, kind), radius, layout };
     }
     this.settlementCache.set(key, result);
     if (this.settlementCache.size > 512) this.settlementCache.delete(this.settlementCache.keys().next().value!);
     return result;
+  }
+
+  /** A well-mixed hash for names (the terrain hash is too regular for picking from long lists). */
+  private nameHash(gx: number, gz: number, attempt: number, salt: number): number {
+    const text = `${this.seed}|${gx}|${gz}|${attempt}|${salt}`;
+    let h = 2166136261;
+    for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+    h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12; h = Math.imul(h, 0x297a2d39); h ^= h >>> 15;
+    return (h >>> 0) / 4294967296;
+  }
+  /** One of thousands of names; neighbouring towns never share one. */
+  private nameCandidate(gx: number, gz: number, attempt: number, kind: 'town' | 'city'): string {
+    const pick = <T,>(list: readonly T[], salt: number) => list[Math.floor(this.nameHash(gx, gz, attempt, salt) * list.length)];
+    const first = pick(NAME_FIRST, 83);
+    const second = pick(NAME_SECOND, 84);
+    // Cities are sometimes styled "… City"; a few towns get a two-word name like "Little Ashford" or "Ashford Bay".
+    const style = this.nameHash(gx, gz, attempt, 85);
+    if (kind === 'city' && style < 0.45) return `${first}${pick(NAME_CITY_SECOND, 86)} City`;
+    const base = first + second;
+    if (style > 0.93) return `${pick(NAME_PREFIX, 87)} ${base}`;
+    if (style > 0.86) return `${base} ${pick(NAME_TRAILER, 88)}`;
+    return base;
+  }
+  private settlementName(gx: number, gz: number, kind: 'town' | 'city'): string {
+    const taken = new Set<string>(['Firstfield']);
+    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
+      if (!dx && !dz) continue;
+      for (const k of [0, 1]) for (const kk of ['town', 'city'] as const) taken.add(this.nameCandidate(gx + dx, gz + dz, k, kk).replace(/ City$/, ''));
+    }
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const name = this.nameCandidate(gx, gz, attempt, kind);
+      if (!taken.has(name.replace(/ City$/, ''))) return name;
+    }
+    return this.nameCandidate(gx, gz, 12, kind);
   }
 
   settlementNear(x: number, z: number): Settlement | null {

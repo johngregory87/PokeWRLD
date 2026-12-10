@@ -156,3 +156,7 @@ Route trainers no longer spot you and force a battle. Walk up to one (they turn 
 ## Nuggets (preview)
 
 Nuggets and Big Nuggets are now rare finds (only a few percent of hidden items, most likely on high ground). They go in your Bag instead of turning straight into money. Sell them at any Poké Mart: a Nugget is worth ₽5,000 and a Big Nugget ₽20,000.
+
+## Town and city names (preview)
+
+Settlement names now combine about 100 first halves with 50 endings, so there are thousands of combinations. A few styles add variety: "Little …", "… Bay", and cities called "… City". Towns within a few regions of each other never share a name. Firstfield is still home.
