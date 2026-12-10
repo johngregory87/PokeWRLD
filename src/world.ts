@@ -643,6 +643,7 @@ export class World {
     if (this.hash(cx, cz, 1201) < 0.36 && Math.hypot(cx * 48, cz * 48) > 60) {
       const x0 = cx * 48, z0 = cz * 48;
       const ok = (x: number, z: number) => {
+        if (x < x0 || x >= x0 + 48 || z < z0 || z >= z0 + 48) return false;
         const t = this.tile(x, z);
         if (t.kind !== 'ground' || t.tree || t.feature || t.building || t.obstacle || t.settlement) return false;
         const home = this.settlementAtGrid(Math.round(x / REGION_SIZE), Math.round(z / REGION_SIZE));
