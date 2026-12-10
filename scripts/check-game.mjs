@@ -523,6 +523,17 @@ try {
     assert.ok(smart >= 18, `Starmie should go for Water/Psychic moves against Charmander: ${smart}/20`);
     Math.random = () => 0;
   }
+  // The Itemfinder is bought once.
+  {
+    const g = Game.fresh('finder', 4);
+    g.data.money = 1000;
+    assert.match(g.buyItemFinder(), /costs/);
+    g.data.money = 2000;
+    assert.match(g.buyItemFinder(), /purchased/);
+    assert.equal(g.data.money, 500);
+    assert.equal(g.data.itemFinder, true);
+    assert.match(g.buyItemFinder(), /already/);
+  }
   // Nuggets go in the bag and are sold at a Poké Mart.
   {
     const g = Game.fresh('nugget-test', 4);

@@ -1,8 +1,8 @@
-export type ItemKind = 'poke' | 'great' | 'ultra' | 'potion' | 'stone' | 'cable' | 'rod' | 'tracker' | 'raft' | 'berry' | 'camp' | 'nugget' | 'bignugget';
+export type ItemKind = 'poke' | 'great' | 'ultra' | 'potion' | 'stone' | 'cable' | 'rod' | 'tracker' | 'raft' | 'berry' | 'camp' | 'nugget' | 'bignugget' | 'finder';
 
 const names: Record<ItemKind, string> = {
   poke: 'Poké Ball', great: 'Great Ball', ultra: 'Ultra Ball', potion: 'Potion', stone: 'Evolution Item',
-  cable: 'Link Cable', rod: 'Fishing Rod', tracker: 'Pokémon Tracker', raft: 'Raft', berry: 'Berry', camp: 'Camping Kit', nugget: 'Nugget', bignugget: 'Big Nugget',
+  cable: 'Link Cable', rod: 'Fishing Rod', tracker: 'Pokémon Tracker', raft: 'Raft', berry: 'Berry', camp: 'Camping Kit', nugget: 'Nugget', bignugget: 'Big Nugget', finder: 'Itemfinder',
 };
 
 function ballArt(top: string, accent: string, detail: string): string {
@@ -19,6 +19,9 @@ const nuggetArt = (r: number) => `<ellipse cx="32" cy="55" rx="${r}" ry="4" fill
     <path d="M${32 - r} 44c-2-10 4-${r} ${r * 0.8}-${r + 2}c6-4 ${r}-1 ${r + 4} 3c5 5 4 14-2 18-7 5-${r * 1.4} 4-${r * 1.6}-3z" fill="#f2c13a" stroke="#8a6414" stroke-width="2.5" stroke-linejoin="round"/>
     <path d="M${32 - r * 0.4} 30c3-3 8-4 12-2" fill="none" stroke="#fff6c8" stroke-width="3" stroke-linecap="round"/><circle cx="${32 + r * 0.3}" cy="42" r="2" fill="#fff6c8"/>`;
 const pictures: Record<ItemKind, string> = {
+  finder: `<ellipse cx="32" cy="56" rx="20" ry="4" fill="#071621" opacity=".24"/><rect x="17" y="12" width="30" height="40" rx="8" fill="#4a7fc9" stroke="#1f3a5f" stroke-width="3"/>
+    <circle cx="32" cy="27" r="9" fill="#bfe8ff" stroke="#1f3a5f" stroke-width="2.5"/><circle cx="32" cy="27" r="3" fill="#ffd84a"/><path d="M32 18v-9M41 27h7M23 27h-7" stroke="#ffd84a" stroke-width="2.5" stroke-linecap="round"/>
+    <rect x="23" y="41" width="18" height="5" rx="2.5" fill="#1f3a5f"/>`,
   nugget: nuggetArt(14),
   bignugget: nuggetArt(20),
   camp: `<ellipse cx="32" cy="55" rx="24" ry="4" fill="#071621" opacity=".24"/>

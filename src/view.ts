@@ -34,7 +34,7 @@ interface ChunkView {
   /** Windmill sails, turned every frame. */
   spinners: THREE.Object3D[];
   /** Hidden-item glints in this chunk. */
-  glints: Array<{ sprite: THREE.Sprite; key: string; x: number; z: number; aura?: boolean }>;
+  glints: Array<{ sprite: THREE.Sprite; key: string; x: number; z: number; aura?: boolean; hidden?: boolean }>;
   /** Route trainers standing in this chunk. */
   trainers: Array<{ rig: CharacterRig; site: { x: number; z: number; facing: number; key: string } }>;
 }
@@ -256,6 +256,8 @@ export class WorldView {
   isBushBare: ((x: number, z: number) => boolean) | null = null;
   /** Has this hidden item been picked up already? */
   isItemFound: ((key: string) => boolean) | null = null;
+  /** Hidden items only show once the player has an Itemfinder. */
+  showItems = false;
   /** Is a legendary waiting at this summit shrine? */
   isLegendAt: ((key: string) => boolean) | null = null;
   private glintMaterial: THREE.SpriteMaterial | null = null;
@@ -283,7 +285,7 @@ export class WorldView {
 
   /** Remove a picked-up item's glint straight away. */
   hideGlint(key: string): void {
-    for (const chunk of this.chunks.values()) for (const g of chunk.glints) if (g.key === key) g.sprite.visible = false;
+    for (const chunk of this.chunks.values()) for (const g of chunk.glints) if (g.key === key) { g.hidden = true; g.sprite.visible = false; }
   }
   private readonly torch = new THREE.Group();
   /** The torch throws a warm cone of light onto the ground ahead, plus a faint glow around the hand. */
@@ -1146,6 +1148,7 @@ export class WorldView {
       this.characters.pose(boat.rig, phase, still ? 0 : 0.18);
     }
     for (const chunk of this.chunks.values()) for (const g of chunk.glints) {
+      g.sprite.visible = !g.hidden && (g.aura || this.showItems);
       if (!g.sprite.visible) continue;
       // Twinkle: a quick flash every couple of seconds, a soft glow otherwise.
       const t = (this.npcTime * 0.6 + g.x * 0.13) % 1;

@@ -45,6 +45,8 @@ export interface SaveData {
   heading: number;
   /** False until Professor Oak hands over the Pokédex and map (new games start without them). */
   pokedex?: boolean;
+  /** The Itemfinder: hidden items only sparkle (and can be picked up) once you have one. */
+  itemFinder?: boolean;
   /** Valuables to sell at a Poké Mart. */
   nuggets?: number;
   bigNuggets?: number;
@@ -143,6 +145,7 @@ export const RAFT_PRICE = 1000;
 export const SHINY_ODDS = 4096;
 export const ROD_PRICE = 300;
 export const TRACKER_PRICE = 750;
+export const ITEM_FINDER_PRICE = 1500;
 export const BERRY_HEAL_FRACTION = 0.1;
 export const BERRY_REGROW_HOURS = 24 * 7;
 /** Night-active lines beyond the Ghost and Dark types. */
@@ -1257,6 +1260,14 @@ export class Game {
     this.data.money -= ROD_PRICE;
     this.data.rod = true;
     return 'Fishing rod purchased! Stand beside water and press F or tap Fish.';
+  }
+
+  buyItemFinder(): string {
+    if (this.data.itemFinder) return 'You already own an Itemfinder.';
+    if (this.data.money < ITEM_FINDER_PRICE) return `An Itemfinder costs ₽${ITEM_FINDER_PRICE.toLocaleString()}.`;
+    this.data.money -= ITEM_FINDER_PRICE;
+    this.data.itemFinder = true;
+    return 'Itemfinder purchased! Hidden items will now sparkle — look on hilltops and along the roads.';
   }
 
   buyTracker(): string {

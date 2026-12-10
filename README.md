@@ -175,3 +175,8 @@ Battles now follow the main-series games:
 - **Effort values**: beating a Pokémon gives the winner that species' real EV yield (e.g. Pidgey gives 1 Speed), up to 252 per stat and 510 in all. Every 4 EVs adds a stat point at level 100. Over time your trained Pokémon outgrow wild ones of the same level, just like in the games.
 - **Experience** uses the Gen 5 formula: each species' base experience yield, scaled by the level gap, so beating stronger Pokémon gives more XP and outlevelled ones give less. Trainers' Pokémon give 1.5×. Every species uses its real experience group (Fast, Medium Fast, Medium Slow, Slow, Erratic or Fluctuating).
 - **Trainer AI**: wild Pokémon still pick moves at random, but trainers think. They go for knockouts, favour super-effective and same-type moves, skip moves that can't work (e.g. a status move on a Pokémon that already has one), and only heal or boost when it makes sense. Gym Leaders are the most consistent.
+
+
+## Itemfinder (preview)
+
+Hidden items only sparkle, and can only be picked up, once you own an **Itemfinder**. Poké Marts sell it for ₽1,500. It's a key item, so you buy it once and it shows in your Bag. Legendary summit auras still appear without it.

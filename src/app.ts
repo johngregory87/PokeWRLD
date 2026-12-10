@@ -1,5 +1,5 @@
 import './style.css';
-import { BALLS, BERRY_REGROW_HOURS, encounterMood, Game, isNocturnal, sellPrice, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData, NUGGET_PRICES, xpForLevel, NATURES, natureEffect, STAT_NAMES, stat, EV_TOTAL_MAX } from './game';
+import { BALLS, BERRY_REGROW_HOURS, encounterMood, Game, isNocturnal, sellPrice, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData, NUGGET_PRICES, xpForLevel, NATURES, natureEffect, STAT_NAMES, stat, EV_TOTAL_MAX, ITEM_FINDER_PRICE } from './game';
 import { dexNumber, displayName, encounterPool, habitat as speciesHabitat, isReleased, minimumWildLevel, rarityOf, RELEASED_COUNT, RELEASED_SPECIES, releasedId, ROSTER_VERSION, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { doorstep, REGION_SIZE, World, type Settlement, type Biome, type Building, type Tile, type TraderSite } from './world';
 import { MapView, MAP_CELL, cellsAround } from './map';
@@ -211,6 +211,7 @@ const dexButtonElement = document.querySelector<HTMLButtonElement>('#dex-button'
 const mapButtonElement = document.querySelector<HTMLButtonElement>('#map-button')!;
 /** The Pokédex and map only appear once Professor Oak has handed them over. */
 function syncUnlocks(): void {
+  view.showItems = !!game.data.itemFinder;
   const locked = !game.hasPokedex;
   if (dexButtonElement.hidden !== locked) { dexButtonElement.hidden = locked; mapButtonElement.hidden = locked; }
 }
@@ -484,7 +485,7 @@ function churchyardLegend(tile: Tile): void {
 
 // ───────── Hidden items ─────────
 function nearbyItem(): { key: string; kind: string; x: number; z: number } | null {
-  if (game.data.inside) return null;
+  if (game.data.inside || !game.data.itemFinder) return null;
   const cx = Math.floor(game.data.x / 32), cz = Math.floor(game.data.z / 32);
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     const site = world.itemSite(cx + dx, cz + dz);
@@ -923,7 +924,7 @@ function bagChips(): string {
     <span class="bag-chip">${icon('coin')}₽${game.data.money.toLocaleString()}</span>
     ${chip('poke', 'Poké', game.data.balls)}${chip('great', 'Great', game.data.greatBalls)}${chip('ultra', 'Ultra', game.data.ultraBalls)}
     ${chip('potion', 'Potion', game.data.potions)}${chip('berry', 'Berry', game.data.berries ?? 0)}${chip('stone', 'Evo item', game.data.stones)}${chip('cable', 'Link Cable', game.data.linkCables)}
-    ${chip('rod', 'Rod', game.data.rod)}${chip('tracker', 'Tracker', game.data.tracker)}${chip('raft', 'Raft', game.data.surf)}
+    ${chip('rod', 'Rod', game.data.rod)}${chip('tracker', 'Tracker', game.data.tracker)}${chip('finder', 'Itemfinder', !!game.data.itemFinder)}${chip('raft', 'Raft', game.data.surf)}
   </div>`;
 }
 
@@ -1294,7 +1295,7 @@ function devToolsMarkup(): string {
   return `<div class="dev-tools">
     <div class="dev-row"><strong>Money</strong>${btn('dev-money', '+₽1,000', '1000')}${btn('dev-money', '+₽10,000', '10000')}${btn('dev-money', '+₽100,000', '100000')}</div>
     <div class="dev-row"><strong>Items</strong>${btn('dev-item', '+10 Poké Balls', 'balls')}${btn('dev-item', '+10 Great Balls', 'greatBalls')}${btn('dev-item', '+10 Ultra Balls', 'ultraBalls')}${btn('dev-item', '+10 Potions', 'potions')}${btn('dev-item', '+10 Berries', 'berries')}${btn('dev-item', '+5 Evolution Items', 'stones')}${btn('dev-item', '+5 Link Cables', 'linkCables')}</div>
-    <div class="dev-row"><strong>Key items</strong>${btn('dev-keys', 'Give rod, tracker, raft & camping kit')}</div>
+    <div class="dev-row"><strong>Key items</strong>${btn('dev-keys', 'Give rod, tracker, Itemfinder, raft & camping kit')}</div>
     <div class="dev-row"><strong>Pokémon</strong><input id="dev-species" placeholder="Name or number" aria-label="Species" /><input id="dev-level" type="number" min="1" max="100" value="20" aria-label="Level" /><label class="dev-check"><input id="dev-shiny" type="checkbox" /> Shiny</label>${btn('dev-spawn', 'Add to party')}${btn('dev-battle', 'Wild battle')}</div>
     <div class="dev-row"><strong>Party</strong>${btn('dev-heal', 'Heal & revive all')}${btn('dev-hurt', 'Hurt all (testing healing)')}${btn('dev-levelup', 'Party +5 levels')}</div>
     <div class="dev-row"><strong>Time</strong>${btn('dev-time', 'Morning', '7')}${btn('dev-time', 'Noon', '12')}${btn('dev-time', 'Evening', '19')}${btn('dev-time', 'Night', '23')}</div>
@@ -1319,7 +1320,7 @@ function devAction(action: string, target: HTMLElement): void {
     const record = d as unknown as Record<string, number>;
     record[value] = (record[value] ?? 0) + amount;
     showMessage('Items added to your bag.');
-  } else if (action === 'dev-keys') { d.rod = true; d.tracker = true; d.surf = true; d.campKit = true; showMessage('Key items added.'); }
+  } else if (action === 'dev-keys') { d.rod = true; d.tracker = true; d.itemFinder = true; d.surf = true; d.campKit = true; showMessage('Key items added.'); }
   else if (action === 'dev-spawn' || action === 'dev-battle') {
     const id = findSpecies(dialogElement.querySelector<HTMLInputElement>('#dev-species')?.value ?? '');
     const level = Math.max(1, Math.min(100, Math.round(Number(dialogElement.querySelector<HTMLInputElement>('#dev-level')?.value) || 20)));
@@ -1447,6 +1448,7 @@ function renderPanel(): void {
         ${shopCard('cable', 'Link Cable', 500, 'Evolves trade-triggered Pokémon', 'buy-cable', game.data.linkCables)}
         ${shopCard('rod', 'Fishing Rod', ROD_PRICE, 'Fish from the shore (F) — tap the ripples when a fish bites', 'buy-rod', undefined, game.data.rod)}
         ${shopCard('tracker', 'Pokémon Tracker', TRACKER_PRICE, 'Locate any species from the Pokédex', 'buy-tracker', undefined, game.data.tracker)}
+        ${shopCard('finder', 'Itemfinder', ITEM_FINDER_PRICE, 'Makes hidden items sparkle so you can pick them up', 'buy-finder', undefined, !!game.data.itemFinder)}
         ${shopCard('raft', 'Raft', RAFT_PRICE, 'Sail rivers, lakes and oceans', 'buy-raft', undefined, game.data.surf)}
         ${shopCard('camp', 'Camping Kit', CAMP_KIT_PRICE, 'Tent, chair, table and campfire', 'buy-camp', undefined, game.data.campKit)}
         </div>`,
@@ -2248,6 +2250,7 @@ dialogElement.addEventListener('click', (event) => {
   if (action === 'camp-rest') { campResting = !campResting; campHealTimer = 0; audio.play(campResting ? 'heal' : 'menu'); showMessage(campResting ? 'Your Pokémon settle down to rest.' : 'You stop resting.'); renderPanel(); return; }
   if (action === 'buy-raft') { const result = game.buyRaft(); if (result.includes('purchased')) audio.play('buy'); showMessage(result); }
   if (action === 'buy-rod') { const result = game.buyRod(); if (result.includes('purchased')) audio.play('buy'); showMessage(result); }
+  if (action === 'buy-finder') { const result = game.buyItemFinder(); if (result.includes('purchased')) audio.play('buy'); showMessage(result); renderPanel(); save(); return; }
   if (action === 'buy-tracker') { const result = game.buyTracker(); if (result.includes('purchased')) audio.play('buy'); showMessage(result); }
   if (action === 'buy-ball') {
     const kind: BallKind = target.dataset.kind === 'great' || target.dataset.kind === 'ultra' ? target.dataset.kind : 'poke';
