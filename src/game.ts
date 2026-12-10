@@ -364,6 +364,25 @@ export class Game {
     return true;
   }
 
+  /** Move a party Pokémon to a new position (0 = first). Not during battle. */
+  movePartyMember(uid: string, to: number): boolean {
+    if (this.battle) return false;
+    const from = this.data.party.findIndex((mon) => mon.uid === uid);
+    if (from < 0 || to < 0 || to >= this.data.party.length || from === to) return false;
+    const [mon] = this.data.party.splice(from, 1);
+    this.data.party.splice(to, 0, mon);
+    return true;
+  }
+
+  /**
+   * The level wild Pokémon and trainers are matched to: your strongest Pokémon that can still battle
+   * (so a fainted high-level Pokémon doesn't make encounters too tough for the rest of your team).
+   */
+  get levelBasis(): number {
+    const able = this.data.party.filter((mon) => mon.hp > 0);
+    return Math.max(1, ...(able.length ? able : this.data.party).map((mon) => mon.level));
+  }
+
   get lead(): Pokemon { return this.data.party.find((mon) => mon.hp > 0) ?? this.data.party[0]; }
   movesFor(mon: Pokemon): Move[] {
     const moves = availableMoves(mon.speciesId, mon.level);
@@ -855,7 +874,7 @@ export class Game {
    */
   beginEncounter(rx: number, rz: number, habitat: 'grass' | 'water', biome: Biome = 'grassland', night = false, conditions: EncounterConditions = {}): boolean {
     if (this.battle || !this.data.party.length) return false;
-    const highestLevel = Math.max(...this.data.party.map((mon) => mon.level));
+    const highestLevel = this.levelBasis;
     const highestWildLevel = highestLevel + 2;
     const regionalIds = new Set(encounterPool(rx, rz, habitat).map((entry) => entry.id));
     const pool = availableEncounterPool(rx, rz, habitat, highestWildLevel);
@@ -938,7 +957,7 @@ export class Game {
 
   startLegendBattle(speciesId: number, key: string): boolean {
     if (this.battle || !this.data.party.some((mon) => mon.hp > 0)) return false;
-    const highest = Math.max(...this.data.party.map((mon) => mon.level));
+    const highest = this.levelBasis;
     const level = Math.min(100, Math.max(35, highest + 8));
     this.startWildBattle(species(speciesId), level);
     const battle = this.battle as Battle | null;
@@ -1055,7 +1074,7 @@ export class Game {
   }
 
   private startWildBattle(chosen: Species, fixedLevel?: number): void {
-    const highestLevel = Math.max(...this.data.party.map((mon) => mon.level));
+    const highestLevel = this.levelBasis;
     const lowestWildLevel = Math.max(1, highestLevel - 2, minimumWildLevel(chosen));
     const highestWildLevel = highestLevel + 2;
     const wild = makePokemon(chosen.id, fixedLevel ?? lowestWildLevel + Math.floor(Math.random() * (highestWildLevel - lowestWildLevel + 1)), Math.random() < 1 / SHINY_ODDS);

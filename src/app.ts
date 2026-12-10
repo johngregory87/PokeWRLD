@@ -529,8 +529,8 @@ function nearbyRouteTrainer(): RouteSite | null {
   return routeSitesNear(game.data.x, game.data.z).find((s) => Math.hypot(s.x + 0.5 - game.data.x, s.z + 0.5 - game.data.z) < 1.7) ?? null;
 }
 
-/** Your strongest Pokémon's level: trainers match it, just like wild Pokémon. */
-function partyLevel(): number { return Math.max(5, ...game.data.party.map((m) => m.level)); }
+/** Your strongest able Pokémon's level: trainers match it, just like wild Pokémon. */
+function partyLevel(): number { return Math.max(5, game.levelBasis); }
 
 /** Each route trainer can only be battled once. */
 function routeBeaten(site: RouteSite): boolean { return game.beat(`route:${site.x},${site.z}`) || game.beat(`route:${Math.floor(site.x / 48)},${Math.floor(site.z / 48)}`); }
@@ -904,6 +904,14 @@ function treasureToSell(): string {
   const rows = ([['nugget', 'Nugget', game.data.nuggets ?? 0], ['bignugget', 'Big Nugget', game.data.bigNuggets ?? 0]] as const).filter(([, , count]) => count > 0);
   if (!rows.length) return '';
   return `<div class="sell-row"><strong>Sell</strong>${rows.map(([kind, name, count]) => `<div class="bag-item">${itemArt(kind)}<div><strong>${name} × ${count}</strong><small>₽${NUGGET_PRICES[kind].toLocaleString()} each</small></div><button class="btn-small btn-blue" data-action="sell-nuggets" data-item="${kind}">Sell · ₽${(NUGGET_PRICES[kind] * count).toLocaleString()}</button></div>`).join('')}</div>`;
+}
+
+/** Reorder the party: first place, or one step up or down. */
+function orderButtons(mon: Pokemon): string {
+  const party = game.data.party;
+  if (party.length < 2) return '';
+  const index = party.indexOf(mon);
+  return `<span class="order-buttons">${index > 0 ? `<button class="btn-small" data-action="party-first" data-uid="${mon.uid}" title="Move to the front">Make lead</button>` : ''}<button class="icon-button small" data-action="party-up" data-uid="${mon.uid}" aria-label="Move up" ${index === 0 ? 'disabled' : ''}>${icon('arrowLeft')}</button><button class="icon-button small" data-action="party-down" data-uid="${mon.uid}" aria-label="Move down" ${index === party.length - 1 ? 'disabled' : ''}>${icon('arrowRight')}</button></span>`;
 }
 
 /** Choose what a Pokémon holds (from the bag). */
@@ -1401,8 +1409,8 @@ function renderPanel(): void {
   } else if (panel === 'party') {
     const lead = game.lead;
     dialogElement.innerHTML = sheet({ theme: 'party', icon: 'party', title: 'Your party', subtitle: `${game.data.party.length} of 6 · ${game.data.storage.length} in storage`,
-      body: `${bagChips()}<div class="mon-grid">${game.data.party.map((mon) => monCard(mon, `${evolutionButtons(mon, true)}${heldPicker(mon)}${game.data.berries && mon.hp > 0 && mon.hp < maxHp(mon) ? `<button class="btn-small" data-action="feed-berry" data-uid="${mon.uid}">${icon('berry')}Berry +${game.berryHeal(mon)}</button>` : ''}`, { moves: true, lead: mon === lead })).join('')}</div>
-        <p class="muted">Win battles to earn XP. Evolve here when ready, or visit a Pokémon Centre PC to change your team.</p>` });
+      body: `${bagChips()}<div class="mon-grid">${game.data.party.map((mon) => monCard(mon, `${orderButtons(mon)}${evolutionButtons(mon, true)}${heldPicker(mon)}${game.data.berries && mon.hp > 0 && mon.hp < maxHp(mon) ? `<button class="btn-small" data-action="feed-berry" data-uid="${mon.uid}">${icon('berry')}Berry +${game.berryHeal(mon)}</button>` : ''}`, { moves: true, lead: mon === lead })).join('')}</div>
+        <p class="muted">Win battles to earn XP. Use the arrows to reorder your party — the first Pokémon that can still battle leads. Evolve here when ready, or visit a Pokémon Centre PC to swap Pokémon in and out.</p>` });
   } else if (panel === 'map') {
     overlayElement.classList.add('map-mode');
     const here = world.settlementNear(game.data.x, game.data.z);
@@ -2237,6 +2245,13 @@ dialogElement.addEventListener('click', (event) => {
   }
   if (action === 'badges') { panel = 'badges'; renderPanel(); return; }
   if (action === 'sell-nuggets') { const text = game.sellNuggets(target.dataset.item === 'bignugget' ? 'bignugget' : 'nugget'); if (text) { audio.play('buy'); showMessage(text); } renderPanel(); save(); return; }
+  if (action === 'party-first' || action === 'party-up' || action === 'party-down') {
+    const uid = target.dataset.uid ?? '';
+    const index = game.data.party.findIndex((mon) => mon.uid === uid);
+    if (game.movePartyMember(uid, action === 'party-first' ? 0 : action === 'party-up' ? index - 1 : index + 1)) { audio.play('menu'); save(); }
+    renderPanel();
+    return;
+  }
   if (action === 'buy-held') { const text = game.buyHeld(target.dataset.item as HeldItemId); audio.play(text.includes('purchased') ? 'buy' : 'menu'); showMessage(text); renderPanel(); save(); return; }
   if (action === 'quests') { panel = 'quests'; renderPanel(); return; }
   if (action === 'open-map') { closePanel(); openMap(); return; }

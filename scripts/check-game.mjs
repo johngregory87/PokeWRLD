@@ -543,6 +543,24 @@ try {
     assert.equal(f.battle.habitat, 'water');
     Math.random = () => 0;
   }
+  // Party order, and encounter levels follow your strongest Pokémon that can still battle.
+  {
+    const g = Game.fresh('order', 4);
+    g.data.party.push(makePokemon(16, 5), makePokemon(19, 5));
+    g.data.party[0].level = 20;
+    const [a, b, c] = g.data.party;
+    assert.ok(g.movePartyMember(c.uid, 0));
+    assert.deepEqual(g.data.party.map((m) => m.uid), [c.uid, a.uid, b.uid]);
+    assert.equal(g.lead, c);
+    assert.ok(!g.movePartyMember(c.uid, 0), 'already first');
+    assert.ok(g.movePartyMember(a.uid, 2));
+    assert.equal(g.levelBasis, 20);
+    a.hp = 0;
+    assert.equal(g.levelBasis, 5, 'a fainted Pokémon no longer sets the level');
+    Math.random = originalRandom;
+    for (let i = 0; i < 40; i++) { if (g.beginEncounter(i, 2, 'grass')) { assert.ok(g.battle.wild.level <= 7); g.battle = null; } }
+    Math.random = () => 0;
+  }
   // The Itemfinder is bought once.
   {
     const g = Game.fresh('finder', 4);

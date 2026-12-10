@@ -188,3 +188,7 @@ Pokémon that only live in water (fish, jellyfish, shellfish, sea creatures: Mag
 ## Sending Pokémon to Professor Oak (preview)
 
 You don't sell Pokémon any more. From any Pokémon Centre PC you can **send a Pokémon to Professor Oak** for his research, and he pays you a research grant for it. Rarer, stronger and shiny Pokémon earn more. Tap twice to confirm, because sent Pokémon stay at his lab for good. Anything they were holding goes back in your Bag. Oak explains all this when he gives you your first Pokémon, and reminds you when you talk to him later.
+
+## Party order (preview)
+
+On the Party screen, each Pokémon has a **Make lead** button and arrows to move it one place left or right, so you can reorder your team at any time outside battle. Your lead is the first Pokémon that can still battle. Wild Pokémon and trainers now match the level of your strongest Pokémon that **can still battle**, so if your level-20 ace faints, encounters drop to suit the rest of your team until it's healed.

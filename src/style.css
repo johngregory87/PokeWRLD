@@ -796,3 +796,6 @@ body.reduced-motion #fish-alert .fish-alert-mark { animation: none; }
 .oak-note { display: flex; gap: 10px; align-items: center; background: #f4f0e4; padding: 8px 12px; border-radius: 14px; }
 .oak-note > :first-child { width: 44px; height: 44px; flex: none; }
 .btn-small.btn-red { background: #d9453a; color: #fff; border-color: #8a2a22; }
+.order-buttons { display: inline-flex; gap: 4px; align-items: center; }
+.icon-button.small { width: 32px; height: 32px; padding: 0; }
+.icon-button.small svg { width: 16px; height: 16px; }
