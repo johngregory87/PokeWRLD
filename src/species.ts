@@ -116,18 +116,21 @@ export function species(id: number): Species {
 
 // A wild evolution must have reached its own evolution level and any earlier
 // level-gated stage. Item and trade evolutions inherit their parent's minimum.
+// On top of that, powerful Pokémon (by base stat total) only turn up once you're
+// strong enough — like the games, where you don't meet Aerodactyl or Honchkrow on Route 1.
 const minimumWildLevels = new Map<number, number>();
 export function minimumWildLevel(entry: Species): number {
   const cached = minimumWildLevels.get(entry.id);
   if (cached !== undefined) return cached;
-  if (!entry.evolvesFrom) return 1;
+  const strength = Math.max(1, Math.floor((entry.stats.reduce((sum, value) => sum + value, 0) - 330) / 6));
+  if (!entry.evolvesFrom) { minimumWildLevels.set(entry.id, strength); return strength; }
   const parent = species(entry.evolvesFrom);
   const parentMinimum = minimumWildLevel(parent);
   const trigger = entry.evolution?.trigger;
   const level = trigger === 'use-item' || trigger === 'trade'
     ? parentMinimum
     : entry.evolution?.level ?? (parent.evolvesFrom ? 32 : 20);
-  const minimum = Math.max(parentMinimum, level);
+  const minimum = Math.max(parentMinimum, level, strength);
   minimumWildLevels.set(entry.id, minimum);
   return minimum;
 }

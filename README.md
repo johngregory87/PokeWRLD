@@ -160,3 +160,14 @@ Nuggets and Big Nuggets are now rare finds (only a few percent of hidden items, 
 ## Town and city names (preview)
 
 Settlement names now combine about 100 first halves with 50 endings, so there are thousands of combinations. A few styles add variety: "Little …", "… Bay", and cities called "… City". Towns within a few regions of each other never share a name. Firstfield is still home.
+
+## Battle mechanics (preview)
+
+Battles now follow the main-series games:
+- **Damage** uses the Gen 5+ formula, step by step with the games' rounding: level, power, Attack/Defense, a critical hit (×1.5), the 85–100% random roll, STAB (×1.5), type effectiveness (×0, ¼, ½, 2 or 4), burn (halves physical damage), then abilities and held items.
+- **Stats** use the real formulas, and every new Pokémon has its own IVs (0–31). Older Pokémon count as average (15s).
+- **Critical hits** use the Gen 7 odds: 1 in 24, 1 in 8 for high-crit moves, 1 in 2 with Focus Energy. Crits ignore your own stat drops and the target's defence boosts.
+- **Messages** say "It's super effective!", "It's not very effective…", "A critical hit!" and "It's a one-hit KO!".
+- **Two-turn moves** (Solar Beam, Sky Attack, Fly, Dig, Dive, Phantom Force…) charge for a turn first. Fly, Dig, Dive and the like can't be hit while the user is hidden. Hyper Beam, Giga Impact and the like need a turn to recharge. Self-Destruct and Explosion knock out the user.
+- **Other details**: speed ties are a coin flip, Protect gets less reliable when used in a row, one-hit KO moves have 30% + level-difference accuracy, burn does 1/16 per turn, and confusion self-hits use the real 40-power hit.
+- **Strong species don't appear early.** Powerful Pokémon (by base stat total), and stone or trade evolutions, now have a minimum level before they turn up in the wild or on trainers' teams. So there are no level-8 Honchkrow, Flareon or Aerodactyl.

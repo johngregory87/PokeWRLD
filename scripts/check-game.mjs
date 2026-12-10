@@ -137,7 +137,8 @@ try {
   assert.equal(minimumWildLevel(species(2)), 16);
   assert.equal(minimumWildLevel(species(3)), 32);
   assert.equal(minimumWildLevel(species(20)), 20);
-  assert.equal(minimumWildLevel(species(65)), 16, 'Trade evolution lost its parent level requirement');
+  assert.ok(minimumWildLevel(species(65)) >= 16, 'Trade evolution lost its parent level requirement');
+  assert.ok(minimumWildLevel(species(142)) >= 25 && minimumWildLevel(species(430)) >= 25, 'Strong Pokémon (Aerodactyl, Honchkrow) should not appear at low levels');
   assert.ok(SPECIES.every((entry) => minimumWildLevel(entry) >= 1));
   const [nidoranRegionX, nidoranRegionZ] = homeRegion(32);
   const lowLevelPool = availableEncounterPool(nidoranRegionX, nidoranRegionZ, 'grass', 7);
@@ -423,6 +424,61 @@ try {
     assert.ok(g.hasPokedex && g.data.caught.includes(4) && g.data.shinyCaught.includes(4));
     assert.equal(g.chooseStarter(7), false, 'only one starter');
     assert.equal(Game.fresh('old', 1).hasPokedex, true, 'older saves keep their Pokédex');
+  }
+  // Battle mechanics match the main games.
+  {
+    Math.random = originalRandom;
+    const setup = (mine, theirs, level = 50) => {
+      const g = Game.fresh('mechanics', 4);
+      g.data.party[0] = makePokemon(mine, level);
+      g.startWildBattle(species(theirs));
+      g.battle.wild = makePokemon(theirs, level);
+      for (const mon of [g.data.party[0], g.battle.wild]) { mon.ivs = [31, 31, 31, 31, 31, 31]; mon.hp = maxHp(mon); }
+      return g;
+    };
+    // Stats use the real formula: a level-50 Charizard with perfect IVs has 153 HP.
+    const zard = makePokemon(6, 50); zard.ivs = [31, 31, 31, 31, 31, 31];
+    assert.equal(maxHp(zard), 153);
+    assert.equal(makePokemon(25, 10).ivs.length, 6);
+    // Damage: Water Gun on Charmander (super effective) vs on Bulbasaur (resisted).
+    const average = (attacker, defender, moveId) => { let sum = 0; for (let i = 0; i < 400; i++) { const g = setup(attacker, defender); sum += g.attackDamage(g.data.party[0], g.battle.wild, move(moveId), true, move(moveId).power); } return sum / 400; };
+    const strong = average(7, 4, 55), weak = average(7, 1, 55);
+    assert.ok(strong > weak * 3, `Super effective should be ~4× a resisted hit: ${strong} vs ${weak}`);
+    // The messages say so.
+    {
+      const g = setup(7, 4);
+      assert.match(g.useMove(g.data.party[0], g.battle.wild, move(55), true), /super effective|missed/);
+      const h = setup(7, 1);
+      assert.match(h.useMove(h.data.party[0], h.battle.wild, move(55), true), /not very effective|missed/);
+      const ghost = setup(19, 92);
+      assert.match(ghost.useMove(ghost.data.party[0], ghost.battle.wild, move(33), true), /no effect/);
+    }
+    // Solar Beam charges for a turn first; Hyper Beam needs a recharge; Explosion knocks out the user.
+    {
+      const g = setup(3, 143, 60);
+      const solar = move(76);
+      assert.match(g.useMove(g.data.party[0], g.battle.wild, solar, true), /absorbed light/);
+      assert.equal(g.battle.wild.hp, maxHp(g.battle.wild), 'Solar Beam hit on the charging turn');
+      assert.equal(g.battle.playerCharge, 76);
+      g.useMove(g.data.party[0], g.battle.wild, solar, true);
+      assert.equal(g.battle.playerCharge, undefined);
+      const h = setup(143, 3, 60);
+      h.data.party[0].hp = 999;
+      let recharging = false;
+      for (let i = 0; i < 20 && !recharging; i++) { h.battle.wild.hp = maxHp(h.battle.wild); h.useMove(h.data.party[0], h.battle.wild, move(63), true); recharging = !!h.battle.playerRecharge; }
+      assert.ok(recharging, 'Hyper Beam should need a recharge');
+      assert.match(h.useMove(h.data.party[0], h.battle.wild, move(63), true), /must recharge/);
+      const boom = setup(76, 143, 60);
+      boom.useMove(boom.data.party[0], boom.battle.wild, move(153), true);
+      assert.equal(boom.data.party[0].hp, 0, 'Explosion should knock out the user');
+    }
+    // Same-level battles shouldn't be decided in one neutral hit: a level-20 Rattata's Tackle on a Pidgey.
+    {
+      let worst = 0;
+      for (let i = 0; i < 200; i++) { const g = setup(19, 16, 20); worst = Math.max(worst, g.attackDamage(g.data.party[0], g.battle.wild, move(33), true, 40) / maxHp(g.battle.wild)); }
+      assert.ok(worst < 0.7, `Tackle did ${Math.round(worst * 100)}% to a same-level Pidgey`);
+    }
+    Math.random = () => 0;
   }
   // Nuggets go in the bag and are sold at a Poké Mart.
   {
