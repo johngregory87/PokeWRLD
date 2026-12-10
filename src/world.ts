@@ -136,6 +136,7 @@ export class World {
   private readonly settlementCache = new Map<string, Settlement | null>();
   private readonly planCache = new Map<string, TownPlan>();
   private readonly windmillCache = new Map<string, [number, number] | null>();
+  private readonly trainerCache = new Map<string, { x: number; z: number; facing: number; key: string } | null>();
   private readonly biomeCache = new Map<string, BiomeSite>();
 
   constructor(seed: string) {
@@ -629,6 +630,52 @@ export class World {
       d = Math.min(d, Math.hypot(Math.abs(along) - river.reach - 1.5, across - centre) - 4.7);
     }
     return d;
+  }
+
+  /**
+   * Route trainers: roughly one in three 48-tile cells has a trainer, standing
+   * beside a road (looking across it) or, away from roads, on a hilltop.
+   */
+  trainerSite(cx: number, cz: number): { x: number; z: number; facing: number; key: string } | null {
+    const key = `${cx},${cz}`;
+    if (this.trainerCache.has(key)) return this.trainerCache.get(key)!;
+    let site: { x: number; z: number; facing: number; key: string } | null = null;
+    if (this.hash(cx, cz, 1201) < 0.36 && Math.hypot(cx * 48, cz * 48) > 60) {
+      const x0 = cx * 48, z0 = cz * 48;
+      const ok = (x: number, z: number) => {
+        const t = this.tile(x, z);
+        if (t.kind !== 'ground' || t.tree || t.feature || t.building || t.obstacle || t.settlement) return false;
+        const home = this.settlementAtGrid(Math.round(x / REGION_SIZE), Math.round(z / REGION_SIZE));
+        return !home || Math.hypot(x - home.x, z - home.z) > home.radius + 7;
+      };
+      // Beside a road first: stand three steps off it, facing across.
+      for (let i = 0; i < 10 && !site; i++) {
+        const along = Math.floor(this.hash(cx, cz, 1210 + i) * 40) + 4;
+        const side = this.hash(cx, cz, 1230 + i) < 0.5 ? -1 : 1;
+        const roadX = Math.round(this.roadLineX(x0 + 24, z0 + along));
+        if (roadX >= x0 && roadX < x0 + 48 && ok(roadX + side * 3, z0 + along)) site = { x: roadX + side * 3, z: z0 + along, facing: side > 0 ? -Math.PI / 2 : Math.PI / 2, key: `route:${cx},${cz}` };
+        const roadZ = Math.round(this.roadLineZ(x0 + along, z0 + 24));
+        if (!site && roadZ >= z0 && roadZ < z0 + 48 && ok(x0 + along, roadZ + side * 3)) site = { x: x0 + along, z: roadZ + side * 3, facing: side > 0 ? Math.PI : 0, key: `route:${cx},${cz}` };
+      }
+      // Otherwise the highest open ground in the cell.
+      if (!site) {
+        let best = -1;
+        for (let i = 0; i < 14; i++) {
+          const x = x0 + 3 + Math.floor(this.hash(cx, cz, 1250 + i) * 42), z = z0 + 3 + Math.floor(this.hash(cx, cz, 1270 + i) * 42);
+          const e = this.elevation(x + 0.5, z + 0.5);
+          if (e > best && ok(x, z)) { best = e; site = { x, z, facing: this.hash(x, z, 1290) * Math.PI * 2, key: `route:${cx},${cz}` }; }
+        }
+      }
+    }
+    this.trainerCache.set(key, site);
+    if (this.trainerCache.size > 512) this.trainerCache.delete(this.trainerCache.keys().next().value!);
+    return site;
+  }
+
+  /** The route trainer standing on this tile, if any. */
+  trainerAt(x: number, z: number): { x: number; z: number; facing: number; key: string } | null {
+    const site = this.trainerSite(Math.floor(x / 48), Math.floor(z / 48));
+    return site && site.x === Math.floor(x) && site.z === Math.floor(z) ? site : null;
   }
 
   /** Lakes, rivers, sea and ponds of the open countryside (not town streams). */

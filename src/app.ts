@@ -3,7 +3,7 @@ import { BALLS, BERRY_REGROW_HOURS, Game, isNocturnal, sellPrice, makePokemon, m
 import { dexNumber, displayName, encounterPool, habitat as speciesHabitat, isReleased, minimumWildLevel, rarityOf, RELEASED_COUNT, RELEASED_SPECIES, releasedId, ROSTER_VERSION, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { doorstep, World, type Biome, type Building, type TraderSite } from './world';
 import { MapView, cellsAround } from './map';
-import { gymFor, gymTrainers, GYM_TYPES, type TrainerSpec } from './trainers';
+import { BIOME_TYPE, gymFor, gymTrainers, GYM_TYPES, routeTrainer, trainerFacing, type TrainerSpec } from './trainers';
 import { WorldView, type GraphicsQuality } from './view';
 import { WEATHER_LABELS, weatherFor, type Weather } from './render/sky';
 import { bar, battleBackdrop, battleScene, biomeIcon, icon, sheet, statusChip, typeChip, typeColour } from './ui';
@@ -352,6 +352,77 @@ function startTrainerFight(spec: TrainerSpec): void {
   audio.play('encounter');
   renderBattle();
   save();
+}
+
+// ───────── Route trainers ─────────
+type RouteSite = { x: number; z: number; facing: number; key: string };
+const trainerAlert = document.querySelector<HTMLDivElement>('#trainer-alert')!;
+/** A trainer who has spotted you: "!" over their head, then the battle. */
+let spotted: { site: RouteSite; t: number } | null = null;
+let trainerCooldown = 0;
+
+function routeSitesNear(x: number, z: number): RouteSite[] {
+  const out: RouteSite[] = [];
+  const cx = Math.floor(x / 48), cz = Math.floor(z / 48);
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) { const site = world.trainerSite(cx + dx, cz + dz); if (site) out.push(site); }
+  return out;
+}
+
+function nearbyRouteTrainer(): RouteSite | null {
+  if (game.data.inside) return null;
+  return routeSitesNear(game.data.x, game.data.z).find((s) => Math.hypot(s.x + 0.5 - game.data.x, s.z + 0.5 - game.data.z) < 1.7) ?? null;
+}
+
+function routeSpec(site: RouteSite): TrainerSpec {
+  const level = Math.max(...game.data.party.map((m) => m.level));
+  return routeTrainer(game.data.seed, site.x, site.z, level, BIOME_TYPE[world.tile(site.x, site.z).biome] ?? null);
+}
+
+function challengeRouteTrainer(site: RouteSite, ambush: boolean): void {
+  const spec = routeSpec(site);
+  if (game.beat(spec.key)) { showMessage(`${spec.title} ${spec.name}: "${spec.defeat} Good luck out there!"`); return; }
+  if (!game.data.party.some((m) => m.hp > 0)) { showMessage(`${spec.title} ${spec.name}: "Your Pokémon look worn out. Heal up and come back!"`); return; }
+  showMessage(`${spec.title} ${spec.name}: "${spec.intro}"`);
+  if (ambush) audio.play('encounter');
+  startTrainerFight(spec);
+}
+
+function updateRouteTrainers(dt: number): void {
+  trainerCooldown = Math.max(0, trainerCooldown - dt);
+  if (spotted) {
+    spotted.t += dt;
+    const p = view.project(spotted.site.x + 0.5, view.groundHeight(spotted.site.x + 0.5, spotted.site.z + 0.5) + 1.75, spotted.site.z + 0.5);
+    trainerAlert.hidden = false;
+    trainerAlert.style.left = `${p.x}px`;
+    trainerAlert.style.top = `${p.y}px`;
+    if (spotted.t > 0.9) {
+      const site = spotted.site;
+      spotted = null;
+      trainerAlert.hidden = true;
+      view.trainerSpotted = null;
+      trainerCooldown = 4;
+      challengeRouteTrainer(site, true);
+    }
+    return;
+  }
+  trainerAlert.hidden = true;
+  if (game.battle || panel || game.data.inside || fishing || view.sitting || trainerCooldown > 0) return;
+  const here = world.tile(Math.floor(game.data.x), Math.floor(game.data.z));
+  if (here.kind === 'water' || !game.data.party.some((m) => m.hp > 0)) return;
+  for (const site of routeSitesNear(game.data.x, game.data.z)) {
+    const dx = game.data.x - (site.x + 0.5), dz = game.data.z - (site.z + 0.5), d = Math.hypot(dx, dz);
+    if (d > 5.5 || d < 0.6) continue;
+    const facing = trainerFacing(site, view.clock);
+    if ((Math.sin(facing) * dx + Math.cos(facing) * dz) / d < 0.8) continue;
+    if (game.beat(`route:${Math.floor(site.x / 48)},${Math.floor(site.z / 48)}`) || game.beat(routeSpec(site).key)) continue;
+    // Spotted! Stop, turn to face them, and get ready.
+    spotted = { site, t: 0 };
+    view.trainerSpotted = site.key;
+    unlockWalk();
+    keys.clear();
+    audio.play('menu');
+    return;
+  }
 }
 
 // ───────── World map ─────────
@@ -1439,6 +1510,8 @@ function interact(): void {
   const camp = game.data.camp;
   if (camp && nearChair(camp, game.data.x, game.data.z)) { sitDown(camp); return; }
   if (camp && nearPack(camp, game.data.x, game.data.z)) { panel = 'camp'; audio.play('menu'); renderPanel(); return; }
+  const routeSite = nearbyRouteTrainer();
+  if (routeSite) { challengeRouteTrainer(routeSite, false); return; }
   const trader = view.nearbyTrader(game.data.x, game.data.z);
   if (trader) {
     activeTrader = trader;
@@ -1668,7 +1741,7 @@ function canMoveTo(nx: number, nz: number): boolean {
       const tile = world.tile(tx, tz);
       // Never trap a trainer already overlapping an obstacle (e.g. from an older save).
       const alreadyHere = tx === Math.floor(game.data.x + dx) && tz === Math.floor(game.data.z + dz);
-      if ((tile.kind === 'water' && !game.data.surf) || tile.building || (tile.obstacle && !alreadyHere)) return false;
+      if ((tile.kind === 'water' && !game.data.surf) || tile.building || (tile.obstacle && !alreadyHere) || (!game.data.inside && world.trainerAt(tx, tz))) return false;
     }
   }
   return true;
@@ -2311,7 +2384,7 @@ function frame(now: number): void {
   lastTime = now;
   const turnInput = Math.max(-1, Math.min(1, joystickTurn + buttonTurn() + Number(keys.has('d') || keys.has('arrowright')) - Number(keys.has('a') || keys.has('arrowleft'))));
   if (walkLocked && (game.battle || panel || settings.controls !== 'buttons')) unlockWalk();
-  const forwardInput = Math.max(-1, Math.min(1, joystickForward + buttonForward + Number(keys.has('w') || keys.has('arrowup')) - Number(keys.has('s') || keys.has('arrowdown'))));
+  const forwardInput = spotted ? 0 : Math.max(-1, Math.min(1, joystickForward + buttonForward + Number(keys.has('w') || keys.has('arrowup')) - Number(keys.has('s') || keys.has('arrowdown'))));
   const motion = !game.battle && !panel ? steer(game.data.heading, turnInput, forwardInput, dt) : { heading: game.data.heading, x: 0, z: 0 };
   game.data.heading = motion.heading;
   const mx = motion.x, mz = motion.z;
@@ -2390,6 +2463,7 @@ function frame(now: number): void {
   updateCamp();
   updateFishing(dt);
   revealAround();
+  updateRouteTrainers(dt);
   audio.update();
   // Wild Pokémon jump out of tall grass, or take the bait trailing off your raft.
   if (baitWaiting && (game.data.inside || tile.kind !== 'water')) setBait(false);
@@ -2424,11 +2498,12 @@ function frame(now: number): void {
     if (tile.settlement) setPlace(tile.settlement.name, `${tile.settlement.kind === 'city' ? 'City' : 'Town'} · ${biomeName}`, tile.settlement.kind, '#d08a3a');
     else setPlace(biomeName, tile.kind === 'grass' ? 'Tall grass — wild Pokémon!' : tile.kind === 'water' ? baitWaiting ? 'Rafting — bait out, paddle to attract Pokémon' : 'Rafting — dangle bait to find Pokémon' : tile.kind === 'road' ? 'Route' : tile.kind === 'bridge' ? 'Bridge' : 'Wilds', tile.biome, BIOME_ACCENTS[tile.biome]);
     const trader = view.nearbyTrader(game.data.x, game.data.z);
-    const bush = trader ? null : nearbyBush();
+    const routeSite = trader ? null : nearbyRouteTrainer();
+    const bush = trader || routeSite ? null : nearbyBush();
     const campHere = game.data.camp;
     const chair = campHere && !view.sitting && nearChair(campHere, game.data.x, game.data.z);
     const pack = campHere && !chair && nearPack(campHere, game.data.x, game.data.z);
-    hintLabel = view.sitting ? 'Get up' : chair ? 'Sit in the camping chair' : pack ? 'Pack up camp' : trader ? 'Talk to the trader' : bush ? (bush.ripe ? 'Pick berries' : 'Check the bush') : '';
+    hintLabel = view.sitting ? 'Get up' : chair ? 'Sit in the camping chair' : pack ? 'Pack up camp' : trader ? 'Talk to the trader' : routeSite ? (game.beat(routeSite.key) ? 'Chat' : 'Challenge the trainer') : bush ? (bush.ripe ? 'Pick berries' : 'Check the bush') : '';
     const sailing = tile.kind === 'water';
     if (baitButton.hidden === sailing) baitButton.hidden = !sailing;
     const byWater = !sailing && !game.data.inside && (fishing !== null || castSpot() !== null);
@@ -2561,6 +2636,17 @@ if (import.meta.env.DEV) {
       for (let r = 3; r < 300; r++) for (let a = 0; a < 64; a++) {
         const x = Math.round(Math.cos(a / 10) * r), z = Math.round(Math.sin(a / 10) * r);
         if ([[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1]].every(([dx, dz]) => world.tile(x + dx, z + dz).kind === 'water')) { this.teleport(x + 0.5, z + 0.5); return `${x},${z}`; }
+      }
+      return 'none';
+    },
+    goToRouteTrainer(this: { teleport(x: number, z: number, heading?: number): void }, distance = 4) {
+      const cx = Math.floor(game.data.x / 48), cz = Math.floor(game.data.z / 48);
+      for (let r = 0; r < 20; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+        const site = world.trainerSite(cx + dx, cz + dz);
+        if (!site) continue;
+        const f = trainerFacing(site, view.clock);
+        this.teleport(site.x + 0.5 + Math.sin(f) * distance, site.z + 0.5 + Math.cos(f) * distance, f + Math.PI);
+        return site.key;
       }
       return 'none';
     },

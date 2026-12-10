@@ -121,6 +121,19 @@ for (let rz = -20; rz <= 20; rz++) {
   }
 }
 assert.ok(towns > 0 && cities > 0 && cities < towns / 4, `Unexpected settlement ratio: ${towns} towns, ${cities} cities`);
+// Route trainers stand on open ground outside towns, and their tile blocks walking.
+{
+  let sites = 0;
+  for (let cz = -12; cz <= 12; cz++) for (let cx = -12; cx <= 12; cx++) {
+    const site = world.trainerSite(cx, cz);
+    if (!site) continue;
+    sites++;
+    const t = world.tile(site.x, site.z);
+    assert.ok(t.kind === 'ground' && !t.tree && !t.building && !t.feature && !t.settlement, `Route trainer on bad ground at ${site.x},${site.z}`);
+    assert.deepEqual(world.trainerAt(site.x + 0.4, site.z + 0.6), site);
+  }
+  assert.ok(sites > 80, `Too few route trainers: ${sites}`);
+}
 // Town variety: several street plans, streams with bridges, churches with graves, windmills.
 {
   const styles = new Set();

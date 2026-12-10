@@ -149,3 +149,15 @@ export function routeTrainer(seed: string, x: number, z: number, partyLevel: num
   ][Math.floor(random() * 5)];
   return { key: `route:${x},${z}`, name, title, outfit: Math.floor(random() * 8), team, prize: 25 * level * count, kind: 'route', intro: lines[0], defeat: lines[1] };
 }
+
+/** Route trainers look around: their base facing, swinging left and right every few seconds. */
+export function trainerFacing(site: { x: number; facing: number }, seconds: number): number {
+  const phase = Math.floor(seconds / 3.5 + (site.x % 7));
+  return site.facing + [0, 0.9, 0, -0.9][((phase % 4) + 4) % 4];
+}
+
+/** A Pokémon type that suits a biome, for route trainers' teams. */
+export const BIOME_TYPE: Record<string, string> = {
+  grassland: 'normal', meadow: 'fairy', forest: 'bug', jungle: 'grass', mountain: 'rock', desert: 'ground',
+  swamp: 'poison', tundra: 'ice', savanna: 'ground', river: 'water', coast: 'water', ocean: 'water',
+};

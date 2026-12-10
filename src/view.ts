@@ -7,6 +7,7 @@ import { buildTerrain, heightIn, GROUND_COLOURS, TALL_GRASS_COLOURS, WATER_LEVEL
 import { BUILDING_SCALE } from './render/buildings';
 import { buildCamp, type CampModel } from './render/camp';
 import { buildFishing, type FishingModel } from './render/fishing';
+import { trainerFacing } from './trainers';
 import { campPad, type Camp } from './camp';
 /** People outdoors are drawn a little smaller than the houses' doors. */
 const PEOPLE_SCALE = 0.74;
@@ -32,6 +33,8 @@ interface ChunkView {
   boats: BoatActor[];
   /** Windmill sails, turned every frame. */
   spinners: THREE.Object3D[];
+  /** Route trainers standing in this chunk. */
+  trainers: Array<{ rig: CharacterRig; site: { x: number; z: number; facing: number; key: string } }>;
 }
 
 const FLOWER_COLOURS = [0xff6f91, 0xffd447, 0xffffff, 0xb48cff, 0xff9a52, 0x7fc8ff];
@@ -131,6 +134,8 @@ export class WorldView {
   private camp: { data: Camp; model: CampModel } | null = null;
   /** True while the trainer sits in the camping chair. */
   sitting = false;
+  /** The route trainer who has just spotted you turns to face you. */
+  trainerSpotted: string | null = null;
   /** Dev-only camera overrides for screenshots. */
   debugPitch: number | null = null;
   debugDistance: number | null = null;
@@ -594,6 +599,8 @@ export class WorldView {
   }
 
   /** Where to stand on entering the current interior, and how far forward its doorway is. */
+  /** Seconds on the NPC clock (route trainers look around on it). */
+  get clock(): number { return this.npcTime; }
   get hasInterior(): boolean { return this.interior !== null; }
   get interiorEntryZ(): number { return this.interior?.entryZ ?? 2.7; }
   get interiorExitZ(): number { return this.interior?.exitZ ?? 3.55; }
@@ -629,6 +636,16 @@ export class WorldView {
     const high = this.quality === 'high';
     const boats: BoatActor[] = [];
     const spinners: THREE.Object3D[] = [];
+    const trainers: ChunkView['trainers'] = [];
+    {
+      const site = this.world.trainerSite(Math.floor(cx * CHUNK_SIZE / 48), Math.floor(cz * CHUNK_SIZE / 48));
+      if (site && Math.floor(site.x / CHUNK_SIZE) === cx && Math.floor(site.z / CHUNK_SIZE) === cz) {
+        const rig = this.characters.create(Math.abs(site.x * 7 + site.z * 13) % 8);
+        rig.root.scale.setScalar(PEOPLE_SCALE);
+        group.add(rig.root);
+        trainers.push({ rig, site });
+      }
+    }
     const boatSite = this.world.boatInChunk(cx, cz);
     if (boatSite) {
       const boat = new THREE.Group();
@@ -831,7 +848,7 @@ export class WorldView {
       group.add(mesh);
     }
     this.scene.add(group);
-    this.chunks.set(`${cx},${cz}`, { group, terrain, owned, disposables, instances, npcs, boats, spinners });
+    this.chunks.set(`${cx},${cz}`, { group, terrain, owned, disposables, instances, npcs, boats, spinners, trainers });
   }
 
   private addWindmill(x: number, y: number, z: number, facing: number, group: THREE.Group, spinners: THREE.Object3D[]): void {
@@ -1039,6 +1056,12 @@ export class WorldView {
       boat.group.position.set(boat.x + (still ? 0 : Math.sin(phase) * 0.12), WATER_LEVEL - 0.08 + (still ? 0 : Math.sin(phase * 1.7) * 0.035), boat.z + (still ? 0 : Math.cos(phase) * 0.12));
       boat.group.rotation.set(still ? 0 : Math.sin(phase * 1.3) * 0.04, boat.phase + (still ? 0 : Math.sin(phase * 0.45) * 0.08), still ? 0 : Math.cos(phase * 1.1) * 0.05);
       this.characters.pose(boat.rig, phase, still ? 0 : 0.18);
+    }
+    for (const chunk of this.chunks.values()) for (const t of chunk.trainers) {
+      const tx = t.site.x + 0.5, tz = t.site.z + 0.5;
+      t.rig.root.position.set(tx, heightIn(chunk.terrain, tx, tz), tz);
+      t.rig.root.rotation.y = this.trainerSpotted === t.site.key ? Math.atan2(x - tx, z - tz) : trainerFacing(t.site, this.npcTime);
+      this.characters.pose(t.rig, this.npcTime * 7 + t.site.x, 0);
     }
     for (const chunk of this.chunks.values()) for (const npc of chunk.npcs) {
       const position = traderPosition(npc.trader, this.npcTime);
