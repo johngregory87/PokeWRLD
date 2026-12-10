@@ -35,7 +35,7 @@ kbd { display: inline-grid; place-items: center; min-width: 1.7em; height: 1.7em
 /* ───────── Buttons ───────── */
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
-.btn, #dialog button:not(.icon-button):not(.chip-button):not(.tile-button):not(.starter-option):not(.move):not(.tab):not(.party-switch):not(.dex-card):not(.gen-tab):not(.switch):not(.move-info):not(.move-pill),
+.btn, #dialog button:not(.icon-button):not(.chip-button):not(.tile-button):not(.starter-option):not(.move):not(.tab):not(.party-switch):not(.dex-card):not(.gen-tab):not(.switch):not(.move-info):not(.move-pill):not(.learn-option),
 #toolbar button {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   min-height: 42px; padding: 8px 16px; border-radius: 14px;
@@ -843,3 +843,11 @@ button.move-pill { border: 0; font: inherit; cursor: help; }
 .move-wrap > .move-info { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); width: 22px; height: 22px; min-width: 0; min-height: 0; padding: 0; margin: 0; border-radius: 50%; box-shadow: none; display: grid; place-items: center; font: italic 900 12px/1 Georgia, serif; }
 .move-wrap > .move-info.active { background: #2a2520; color: #fff; }
 .move-wrap > .move .pp { margin-right: 22px; }
+
+/* ───────── Learning a new move ───────── */
+.learn-head { display: flex; gap: 12px; align-items: center; }
+.learn-head img, .learn-head .portrait { width: 72px; height: 72px; flex: none; }
+.learn-moves { display: grid; gap: 8px; }
+#dialog button.learn-option { display: grid; gap: 4px; text-align: left; padding: 10px 12px; border-radius: 14px; border: 2px solid var(--ink, #2a2520); border-left: 8px solid var(--type); background: #fffdf6; cursor: pointer; min-height: 0; }
+#dialog button.learn-option:hover { background: #fff3e0; }
+.learn-forget { font-size: 12px; font-weight: 900; color: #c0392b; }

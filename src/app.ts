@@ -43,7 +43,7 @@ const overlayElement = document.querySelector<HTMLDivElement>('#overlay')!;
 const dialogElement = document.querySelector<HTMLDivElement>('#dialog')!;
 const keys = new Set<string>();
 
-type Panel = 'oakgift' | 'oakstop' | 'starter' | 'party' | 'bag' | 'dex' | 'map' | 'gym' | 'badges' | 'quests' | 'keeper' | 'centre' | 'pc' | 'shop' | 'house' | 'church' | 'inn' | 'casino' | 'travel' | 'trade' | 'trader' | 'settings' | 'campbed' | 'healtable' | 'camp' | null;
+type Panel = 'learnmove' | 'oakgift' | 'oakstop' | 'starter' | 'party' | 'bag' | 'dex' | 'map' | 'gym' | 'badges' | 'quests' | 'keeper' | 'centre' | 'pc' | 'shop' | 'house' | 'church' | 'inn' | 'casino' | 'travel' | 'trade' | 'trader' | 'settings' | 'campbed' | 'healtable' | 'camp' | null;
 let casinoTab: 'slots' | 'blackjack' = 'slots';
 let slotBet = SLOT_BETS[0];
 let blackjackBet = BLACKJACK_BETS[0];
@@ -822,8 +822,9 @@ async function endBattleSequence(result: string, foeFainted: boolean): Promise<v
   } else ally?.classList.add('faint');
   await delay(settings.reducedMotion ? 300 : 1900);
   closeBattleOverlay();
-  // Whited out with a tent up: wake inside it.
-  if (game.data.inside?.tent) { restoreInterior(); audio.play('door'); save(); }
+  // Whited out: wake inside your tent, or at the last Pokémon Centre you used.
+  const whitedOut = !foeFainted && result.includes('Your party fainted');
+  if (whitedOut && game.data.inside) { if (view.hasInterior) view.exitBuilding(); restoreInterior(); if (game.data.inside && !game.data.inside.tent) { view.setFacing(Math.PI, true); audio.play('heal'); } save(); }
   else if (!game.data.inside && view.hasInterior) view.exitBuilding();
   if (lastLegendKey && !game.legendHere(lastLegendKey)) { view.hideGlint(lastLegendKey); lastLegendKey = null; }
   // A new badge: show it off.
@@ -1430,7 +1431,7 @@ function devAction(action: string, target: HTMLElement): void {
     showMessage(`${monName(mon)} (Lv ${level}) joined your ${d.party.includes(mon) ? 'party' : 'PC storage'}.`);
   } else if (action === 'dev-heal') { for (const mon of d.party) { mon.hp = maxHp(mon); mon.status = null; } showMessage('Party fully healed.'); }
   else if (action === 'dev-hurt') { for (const mon of d.party) mon.hp = Math.max(1, Math.floor(maxHp(mon) * 0.3)); showMessage('Party hurt to 30% HP.'); }
-  else if (action === 'dev-levelup') { for (const mon of d.party) { const ratio = mon.hp / maxHp(mon); mon.level = Math.min(100, mon.level + 5); mon.xp = xpForLevel(mon.speciesId, mon.level); mon.hp = Math.max(mon.hp > 0 ? 1 : 0, Math.round(maxHp(mon) * ratio)); } showMessage('Party gained 5 levels.'); }
+  else if (action === 'dev-levelup') { for (const mon of d.party) { const ratio = mon.hp / maxHp(mon); const before = mon.level; game.knownMoves(mon); mon.level = Math.min(100, mon.level + 5); mon.xp = xpForLevel(mon.speciesId, mon.level); game.learnNewMoves(mon, before); mon.hp = Math.max(mon.hp > 0 ? 1 : 0, Math.round(maxHp(mon) * ratio)); } showMessage('Party gained 5 levels.'); }
   else if (action === 'dev-time') { d.time = Math.floor((d.time ?? 0) / 24) * 24 + Number(value); showMessage(`Time set to ${clockText(Number(value))}.`); }
   else if (action === 'dev-weather') { forcedWeather = (value || null) as Weather | null; if (forcedWeather) { weatherNow = forcedWeather; weatherStrength = 1; } showMessage(value ? `Weather set to ${WEATHER_LABELS[value as Weather]}.` : 'Weather back to normal.'); }
   else if (action === 'dev-dex') { for (const entry of RELEASED_SPECIES) if (!d.seen.includes(entry.id)) d.seen.push(entry.id); showMessage('Every Pokémon is now marked as seen.'); }
@@ -1445,6 +1446,25 @@ function renderPanel(): void {
   if (!panel) { overlayElement.hidden = true; return; }
   overlayElement.hidden = false;
   dialogElement.className = `sheet-${panel}`;
+  if (panel === 'learnmove') {
+    const pending = game.data.pendingMoves ?? [];
+    const next = pending.find((entry) => [...game.data.party, ...game.data.storage].some((mon) => mon.uid === entry.uid));
+    if (!next) { game.data.pendingMoves = []; panel = null; overlayElement.hidden = true; return; }
+    const mon = [...game.data.party, ...game.data.storage].find((entry) => entry.uid === next.uid)!;
+    const learning = move(next.moveId);
+    const name = displayName(species(mon.speciesId).name);
+    const known = game.knownMoves(mon).map((id) => move(id));
+    dialogElement.innerHTML = sheet({ theme: 'party', icon: 'sparkle', title: `${name} wants to learn ${displayName(learning.name)}`, subtitle: 'But it already knows four moves', closable: false,
+      body: `<div class="learn-head">${portrait(mon.speciesId, 'portrait', mon.shiny)}<p>Should ${name} forget a move to make room for <strong>${displayName(learning.name)}</strong>?</p></div>
+        <h3>New move</h3>${moveInfoCard(learning)}
+        <h3>Forget which move?</h3>
+        <div class="learn-moves">${known.map((entry) => `<button class="learn-option" style="--type:${typeColour(entry.type)}" data-action="forget-move" data-forget="${entry.id}">${moveInfoCard(entry)}<span class="learn-forget">Forget ${displayName(entry.name)}</span></button>`).join('')}</div>`,
+      footer: `<button data-action="forget-move" data-forget="none">Don't learn ${displayName(learning.name)}</button>` });
+    dialogElement.dataset.learnUid = next.uid;
+    dialogElement.dataset.learnMove = String(next.moveId);
+    overlayElement.hidden = false;
+    return;
+  }
   if (panel === 'oakgift') {
     dialogElement.innerHTML = sheet({ theme: 'starter', icon: 'oak', title: 'Professor Oak', subtitle: 'Your adventure begins', closable: false,
       body: `<div class="oak-intro">${trainerAvatar('oak')}<div class="speech">Take good care of ${oakGift}! Here — a <strong>Pokédex</strong> to record every Pokémon you meet, and a <strong>Town Map</strong> to find your way.<br><br>One more thing! Catch as many Pokémon as you can. If you end up with more than you need, send them to me from the PC in any Pokémon Centre. Every one helps my research, and I'll pay you a research grant for each. Rarer, stronger and shiny Pokémon are worth the most!<br><br>Now off you go, ${game.data.trainerName} — the world is waiting!</div></div>`,
@@ -2154,6 +2174,15 @@ dialogElement.addEventListener('click', (event) => {
   if (!target) return;
   const action = target.dataset.action;
   if (action === 'follow-oak') { followOak(); return; }
+  if (action === 'forget-move') {
+    const forget = target.dataset.forget === 'none' ? null : Number(target.dataset.forget);
+    const text = game.resolveMove(dialogElement.dataset.learnUid ?? '', Number(dialogElement.dataset.learnMove), forget);
+    panel = null;
+    overlayElement.hidden = true;
+    if (text) { showMessage(text); audio.play(forget === null ? 'menu' : 'heal'); }
+    save();
+    return;
+  }
   if (action === 'oak-gift-done') { panel = null; overlayElement.hidden = true; showMessage('You got a Pokédex and a Town Map!'); return; }
   if (panel === 'starter' && starterOffer) {
     if (action === 'starter-generation') {
@@ -2256,7 +2285,17 @@ dialogElement.addEventListener('click', (event) => {
     save();
     return;
   }
-  if (action === 'heal') { game.heal(); audio.play('heal'); showMessage('Your party is fully healed.'); }
+  if (action === 'heal') {
+    game.heal();
+    audio.play('heal');
+    // Remember this Centre: if your whole party faints, this is where you'll wake up.
+    if (activeBuilding?.kind === 'centre') {
+      const step = doorstep(activeBuilding);
+      const town = world.settlementNear(activeBuilding.x, activeBuilding.z);
+      game.data.lastCentre = { seed: game.data.seed, name: town?.name ?? 'town', x: activeBuilding.x, z: activeBuilding.z, doorX: step.x, doorZ: step.z, heading: step.heading };
+    }
+    showMessage('Your party is fully healed. We hope to see you again!');
+  }
   if (action === 'feed-berry') { const text = game.feedBerry(target.dataset.uid ?? ''); if (text.includes('recovered')) audio.play('heal'); showMessage(text); renderPanel(); save(); return; }
   if (action === 'sleep') { sleepAtInn(); return; }
   if (action === 'travel-go') { travelToTown(Number(target.dataset.gx), Number(target.dataset.gz)); return; }
@@ -2969,6 +3008,8 @@ function frame(now: number): void {
   updateFishing(dt);
   revealAround();
   syncUnlocks();
+  // A Pokémon that wants a new move but has four already: ask once the battle's over.
+  if (!panel && !game.battle && !battleBusy && overlayElement.hidden && game.data.pendingMoves?.length) { panel = 'learnmove'; audio.play('menu'); renderPanel(); }
   updateRouteTrainers(dt);
   if (!game.data.inside) churchyardLegend(tile);
   audio.update();

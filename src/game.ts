@@ -37,6 +37,8 @@ export interface Pokemon {
   nature?: number;
   /** Which of its species' abilities it has: 0 or 1 (regular) or 2 (hidden). */
   abilitySlot?: number;
+  /** The moves it knows (up to four move ids). Wild and older Pokémon have none stored: they know the last four they learned. */
+  moves?: number[];
 }
 
 export interface SaveData {
@@ -52,6 +54,10 @@ export interface SaveData {
   itemFinder?: boolean;
   /** The Ball Return: sometimes gives back a ball that a Pokémon broke free from. */
   ballReturn?: boolean;
+  /** Moves a Pokémon wants to learn but has no room for: you choose one to forget, or skip it. */
+  pendingMoves?: Array<{ uid: string; moveId: number }>;
+  /** The last Pokémon Centre you healed at (per world): where you wake up if your whole party faints. */
+  lastCentre?: { seed: string; name: string; x: number; z: number; doorX: number; doorZ: number; heading: number };
   /** Valuables to sell at a Poké Mart. */
   nuggets?: number;
   bigNuggets?: number;
@@ -164,6 +170,11 @@ export const BALL_RETURN_PRICE = 800;
 /** With a Ball Return, the chance of getting a ball back when a Pokémon breaks free. */
 export const BALL_RETURN_ODDS: Record<BallKind, number> = { poke: 1 / 5, great: 1 / 7, ultra: 1 / 12 };
 export const WILD_STARTER_TOWNS = 5;
+/** Wild Pokémon levels: 1–3 below your strongest able Pokémon, and at least level 2. */
+export function wildLevelRange(highest: number): [number, number] {
+  const top = Math.max(2, highest - 1);
+  return [Math.max(2, highest - 3), top];
+}
 export const BERRY_HEAL_FRACTION = 0.1;
 export const BERRY_REGROW_HOURS = 24 * 7;
 /** Night-active lines beyond the Ghost and Dark types. */
@@ -434,7 +445,8 @@ export class Game {
 
   get lead(): Pokemon { return this.data.party.find((mon) => mon.hp > 0) ?? this.data.party[0]; }
   movesFor(mon: Pokemon): Move[] {
-    const moves = availableMoves(mon.speciesId, mon.level);
+    const stored = mon.moves?.filter((id) => id > 0).map((id) => move(id));
+    const moves = stored?.length ? stored : availableMoves(mon.speciesId, mon.level);
     return moves.every((entry) => this.ppFor(mon, entry) <= 0) ? [move(0)] : moves;
   }
 
@@ -770,8 +782,10 @@ export class Game {
                   return chosen.name === 'metal-burst' || receivedClass === (chosen.name === 'counter' ? 'physical' : 'special') ? Math.floor(received * (chosen.name === 'metal-burst' ? 1.5 : 2)) : 0;
                 })() : 0;
       damage = Math.min(defender.hp, fixed);
+      defender.hp -= damage;
     }
-    defender.hp = Math.max(0, defender.hp - damage);
+    // (Regular hits already came off HP one at a time above; only one-hit KOs need taking off here.)
+    if (chosen.category === 'ohko') defender.hp = Math.max(0, defender.hp - damage);
     const holdOn: string[] = [];
     // Sturdy and the Focus Sash: hang on from full HP.
     if (defender.hp === 0 && startHp === maxHp(defender) && startHp > 1) {
@@ -966,11 +980,20 @@ export class Game {
       this.battle = null;
       return `${log} Your party fainted. You hurried back to your tent, and your Pokémon came round with half their HP.`;
     }
+    // Otherwise you're rushed to the last Pokémon Centre you used (Firstfield if you haven't used one yet).
+    this.heal();
+    this.battle = null;
+    const centre = this.data.lastCentre?.seed === this.data.seed ? this.data.lastCentre : null;
+    if (centre) {
+      this.data.x = centre.doorX;
+      this.data.z = centre.doorZ;
+      this.data.heading = Math.PI;
+      this.data.inside = { x: centre.x, z: centre.z, px: 0, pz: 0.6 };
+      return `${log} Your party fainted… You hurried to the Pokémon Centre in ${centre.name}, where your Pokémon were nursed back to health.`;
+    }
     this.data.inside = undefined;
     this.data.x = 1.5;
     this.data.z = 1.5;
-    this.heal();
-    this.battle = null;
     return `${log} Your party fainted. You recovered at Firstfield.`;
   }
 
@@ -984,12 +1007,14 @@ export class Game {
     const moneyGain = 30 + defender.level * 5;
     const oldLevel = attacker.level;
     gainEffort(attacker, defender);
+    this.knownMoves(attacker);
     applyExperience(attacker, xpGain);
+    const learned = this.learnNewMoves(attacker, oldLevel);
     this.data.money += moneyGain;
     this.battle = null;
     const readyToEvolve = attacker.level > oldLevel && this.evolutionOptions(attacker).some((entry) => entry.evolution?.trigger !== 'use-item' && entry.evolution?.trigger !== 'trade');
     const found = this.afterBattleAbilities();
-    return `${log} ${legend ? `${monName(defender)} fled! It might return tomorrow.` : `Wild ${monName(defender)} fainted.`} Gained ${xpGain} XP and ₽${moneyGain}${attacker.level > oldLevel ? `, and reached level ${attacker.level}` : ''}${readyToEvolve ? '. Ready to evolve in Party' : ''}.${found}`;
+    return `${log} ${legend ? `${monName(defender)} fled! It might return tomorrow.` : `Wild ${monName(defender)} fainted.`} Gained ${xpGain} XP and ₽${moneyGain}${attacker.level > oldLevel ? `, and reached level ${attacker.level}` : ''}${readyToEvolve ? '. Ready to evolve in Party' : ''}.${learned}${found}`;
   }
 
   /** After a wild battle: Natural Cure heals status, and Pickup sometimes finds an item. */
@@ -1011,15 +1036,69 @@ export class Game {
   }
 
   /** XP for beating one of a trainer's Pokémon (a bit more than wild ones). */
-  private award(attacker: Pokemon, defender: Pokemon): { xp: number; levelled: boolean } {
+  private award(attacker: Pokemon, defender: Pokemon): { xp: number; levelled: boolean; learned: string } {
     const xp = experienceFor(defender, attacker, true);
     gainEffort(attacker, defender);
-    return { xp, levelled: applyExperience(attacker, xp) };
+    const oldLevel = attacker.level;
+    this.knownMoves(attacker);
+    const levelled = applyExperience(attacker, xp);
+    return { xp, levelled, learned: this.learnNewMoves(attacker, oldLevel) };
+  }
+
+  /** The moves a party Pokémon knows, fixing them in place the first time (so new ones can be learned or refused). */
+  knownMoves(mon: Pokemon, level = mon.level): number[] {
+    if (!mon.moves?.length) mon.moves = availableMoves(mon.speciesId, level).filter((entry) => entry.id > 0).map((entry) => entry.id);
+    return mon.moves;
+  }
+
+  /**
+   * Moves learned on reaching new levels (or on evolving). With a free slot the move is learned straight away;
+   * otherwise it waits in pendingMoves for you to pick a move to forget, or to skip it.
+   */
+  learnNewMoves(mon: Pokemon, fromLevel: number, evolved = false): string {
+    const known = this.knownMoves(mon, fromLevel);
+    const pending = (this.data.pendingMoves ??= []);
+    const learnset = species(mon.speciesId).learnset;
+    const fresh = [...new Set(learnset.filter(([level]) => (evolved ? level === 0 || level === mon.level : level > fromLevel && level <= mon.level)).map(([, id]) => id))]
+      .filter((id) => !known.includes(id) && !pending.some((entry) => entry.uid === mon.uid && entry.moveId === id));
+    let log = '';
+    for (const id of fresh) {
+      if (known.length < 4) {
+        known.push(id);
+        mon.pp ??= {};
+        mon.pp[id] = move(id).pp;
+        log += ` ${monName(mon)} learned ${displayName(move(id).name)}!`;
+      } else {
+        pending.push({ uid: mon.uid, moveId: id });
+        log += ` ${monName(mon)} wants to learn ${displayName(move(id).name)}!`;
+      }
+    }
+    return log;
+  }
+
+  /** Answer a pending move: forget `forgetId` to learn it, or pass null to give it up. */
+  resolveMove(uid: string, moveId: number, forgetId: number | null): string {
+    const pending = this.data.pendingMoves ?? [];
+    const index = pending.findIndex((entry) => entry.uid === uid && entry.moveId === moveId);
+    if (index < 0) return '';
+    pending.splice(index, 1);
+    const mon = [...this.data.party, ...this.data.storage].find((entry) => entry.uid === uid);
+    if (!mon) return '';
+    const name = displayName(move(moveId).name);
+    if (forgetId === null) return `${monName(mon)} did not learn ${name}.`;
+    const known = this.knownMoves(mon);
+    const slot = known.indexOf(forgetId);
+    if (slot < 0) return '';
+    known[slot] = moveId;
+    mon.pp ??= {};
+    delete mon.pp[forgetId];
+    mon.pp[moveId] = move(moveId).pp;
+    return `1, 2 and… Poof! ${monName(mon)} forgot ${displayName(move(forgetId).name)} and learned ${name}!`;
   }
 
   private trainerMonFaint(attacker: Pokemon, defender: Pokemon, log: string, trainer: NonNullable<Battle['trainer']>): string {
-    const { xp, levelled } = this.award(attacker, defender);
-    log += ` ${trainer.name}'s ${monName(defender)} fainted. ${monName(attacker)} gained ${xp} XP${levelled ? ` and reached level ${attacker.level}` : ''}.`;
+    const { xp, levelled, learned } = this.award(attacker, defender);
+    log += ` ${trainer.name}'s ${monName(defender)} fainted. ${monName(attacker)} gained ${xp} XP${levelled ? ` and reached level ${attacker.level}` : ''}.${learned}`;
     const next = trainer.party[trainer.index + 1];
     if (next && this.battle) {
       trainer.index++;
@@ -1116,7 +1195,7 @@ export class Game {
   beginEncounter(rx: number, rz: number, habitat: 'grass' | 'water', biome: Biome = 'grassland', night = false, conditions: EncounterConditions = {}): boolean {
     if (this.battle || !this.data.party.length) return false;
     const highestLevel = this.levelBasis;
-    const highestWildLevel = highestLevel + 2;
+    const highestWildLevel = wildLevelRange(highestLevel)[1];
     const regionalIds = new Set(encounterPool(rx, rz, habitat).map((entry) => entry.id));
     const pool = availableEncounterPool(rx, rz, habitat, highestWildLevel);
     const tracked = this.data.tracker ? this.data.trackedSpeciesId : null;
@@ -1330,10 +1409,10 @@ export class Game {
   }
 
   private startWildBattle(chosen: Species, fixedLevel?: number): void {
-    const highestLevel = this.levelBasis;
-    const lowestWildLevel = Math.max(1, highestLevel - 2, minimumWildLevel(chosen));
-    const highestWildLevel = highestLevel + 2;
-    const wild = makePokemon(chosen.id, fixedLevel ?? lowestWildLevel + Math.floor(Math.random() * (highestWildLevel - lowestWildLevel + 1)), Math.random() < 1 / SHINY_ODDS);
+    // Wild Pokémon are 1–3 levels below your strongest Pokémon that can still battle (never below level 2).
+    const [lowestWildLevel, highestWildLevel] = wildLevelRange(this.levelBasis);
+    const lowest = Math.min(highestWildLevel, Math.max(lowestWildLevel, minimumWildLevel(chosen)));
+    const wild = makePokemon(chosen.id, fixedLevel ?? lowest + Math.floor(Math.random() * (highestWildLevel - lowest + 1)), Math.random() < 1 / SHINY_ODDS);
     if (!this.data.seen.includes(chosen.id)) this.data.seen.push(chosen.id);
     if (wild.shiny && !this.data.shinySeen.includes(chosen.id)) this.data.shinySeen.push(chosen.id);
     this.battle = { wild, log: `A wild ${monName(wild)} appeared!`, playerStages: {}, wildStages: {}, playerConfusion: 0, wildConfusion: 0, playerSeeded: false, wildSeeded: false, playerProtected: false, wildProtected: false, playerCritBoost: false, wildCritBoost: false, playerAquaRing: false, wildAquaRing: false, playerWish: 0, wildWish: 0, lastPlayerDamage: 0, lastWildDamage: 0, lastPlayerDamageClass: null, lastWildDamageClass: null };
@@ -1614,6 +1693,7 @@ export class Game {
     const trigger = species(targetId).evolution?.trigger;
     if (trigger === 'use-item') this.data.stones--;
     if (trigger === 'trade') this.data.linkCables--;
+    this.knownMoves(mon);
     mon.speciesId = targetId;
     mon.hp = oldHp === 0 ? 0 : Math.max(1, Math.round(oldHp / oldMax * maxHp(mon)));
     if (!this.data.caught.includes(targetId)) this.data.caught.push(targetId);
@@ -1622,7 +1702,7 @@ export class Game {
       if (!this.data.shinySeen.includes(targetId)) this.data.shinySeen.push(targetId);
       if (!this.data.shinyCaught.includes(targetId)) this.data.shinyCaught.push(targetId);
     }
-    return `${oldName} evolved into ${monName(mon)}!`;
+    return `${oldName} evolved into ${monName(mon)}!${this.learnNewMoves(mon, mon.level, true)}`;
   }
 
   locationCoordinates(id: number): { x: number; z: number; habitat: 'Water' | 'Tall grass' } {

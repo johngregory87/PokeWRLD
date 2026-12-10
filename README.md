@@ -228,3 +228,10 @@ Every move has its in-game description (from PokeAPI). In battle, tap the **ⓘ*
 ## Ball Return (preview)
 
 A **Ball Return** (₽800 at Poké Marts, a one-time key item) sometimes gives you back a ball when a wild Pokémon breaks free: 1 in 5 for a Poké Ball, 1 in 7 for a Great Ball and 1 in 12 for an Ultra Ball. The Pokémon Tracker now costs ₽5,000 and the Itemfinder ₽750.
+
+## Battle fixes, move learning and Pokémon Centres (preview)
+
+- **Damage was being applied twice.** The battle text showed the right number, but double that came off the Pokémon's HP, which is why battles ended so quickly and one-hit KOs were common. Each hit now comes off once.
+- **Wild levels**: wild Pokémon are now always 1–3 levels below your strongest Pokémon that can still battle (never below level 2). Trainers still match your level, within two either side.
+- **Learning moves**: your Pokémon now remember their own four moves. When one reaches a level where it learns a new move, it learns it straight away if it has a free slot. If it already knows four, a screen asks which move to forget (each shows its description), or you can choose not to learn it, just like the games. Evolving can teach moves too. Wild Pokémon still know the last four moves they learned.
+- **Whiting out**: if your whole party faints, you wake up at the last Pokémon Centre where the nurse healed you, fully healed. With a tent pitched you still wake in your tent, and before you've used any Centre you wake in Firstfield.

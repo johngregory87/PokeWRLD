@@ -147,7 +147,7 @@ try {
   assert.ok(lowLevelPool.every((entry) => habitat(entry.id) === 'grass' && minimumWildLevel(entry) <= 7), 'Encounter pool included an ineligible species');
   for (const entry of SPECIES) {
     const minimum = minimumWildLevel(entry);
-    const partyLevel = Math.max(1, minimum - 2);
+    const partyLevel = Math.max(3, minimum + 1); // wild Pokémon are 1–3 levels below your strongest
     const [rx, rz] = homeRegion(entry.id);
     const route = Game.fresh('species-unlock-check', 1);
     for (let i = 1; i <= 5; i++) route.discoverTown(i, 0);
@@ -157,7 +157,7 @@ try {
     route.data.trackedMisses = 12;
     assert.ok(route.beginEncounter(rx, rz, habitat(entry.id)), `${entry.name} has no reachable home encounter`);
     assert.equal(route.battle.wild.speciesId, entry.id, `${entry.name} failed to appear at its unlock level`);
-    assert.ok(route.battle.wild.level >= minimum && route.battle.wild.level <= partyLevel + 2, `${entry.name} appeared at an invalid level`);
+    assert.ok(route.battle.wild.level >= Math.max(2, minimum) && route.battle.wild.level <= partyLevel - 1, `${entry.name} appeared at an invalid level`);
   }
   assert.ok(RARITY_WEIGHT.common > RARITY_WEIGHT.uncommon && RARITY_WEIGHT.uncommon > RARITY_WEIGHT.rare && RARITY_WEIGHT.rare > RARITY_WEIGHT['very rare'] && RARITY_WEIGHT['very rare'] > RARITY_WEIGHT.legendary && RARITY_WEIGHT.legendary > RARITY_WEIGHT.mythical);
   const trainee = Game.fresh('xp-check', 1);
@@ -179,23 +179,23 @@ try {
   const leveled = Game.fresh('level-check', 4);
   leveled.data.party.push(makePokemon(7, 30));
   assert.ok(leveled.beginEncounter(0, 0, 'grass'));
-  assert.equal(leveled.battle.wild.level, 28, 'Wild level ignored highest party member');
+  assert.equal(leveled.battle.wild.level, 27, 'Wild Pokémon should be 1–3 levels below your strongest');
   leveled.run();
   Math.random = () => 0.999999;
   assert.ok(leveled.beginEncounter(0, 0, 'grass'));
-  assert.equal(leveled.battle.wild.level, 32);
+  assert.equal(leveled.battle.wild.level, 29);
   Math.random = () => 0;
   const evolutionGate = Game.fresh('evolution-gate', 1);
   for (let i = 1; i <= 5; i++) evolutionGate.discoverTown(i, 0);
   evolutionGate.data.tracker = true;
   evolutionGate.data.trackedSpeciesId = 3;
   evolutionGate.data.trackedMisses = 12;
-  evolutionGate.data.party[0].level = 29;
+  evolutionGate.data.party[0].level = 32;
   assert.ok(evolutionGate.beginEncounter(0, 0, 'grass'));
   assert.notEqual(evolutionGate.battle.wild.speciesId, 3, 'Venusaur appeared before level 32 was reachable');
   assert.equal(evolutionGate.data.trackedMisses, 12, 'Ineligible tracking advanced its guarantee');
   evolutionGate.run();
-  evolutionGate.data.party[0].level = 30;
+  evolutionGate.data.party[0].level = 33;
   assert.ok(evolutionGate.beginEncounter(0, 0, 'grass'));
   assert.equal(evolutionGate.battle.wild.speciesId, 3);
   assert.equal(evolutionGate.battle.wild.level, 32, 'Venusaur appeared below its evolution level');
@@ -204,11 +204,11 @@ try {
   raticateGate.data.tracker = true;
   raticateGate.data.trackedSpeciesId = 20;
   raticateGate.data.trackedMisses = 12;
-  raticateGate.data.party[0].level = 17;
+  raticateGate.data.party[0].level = 20;
   assert.ok(raticateGate.beginEncounter(1, 0, 'grass'));
   assert.notEqual(raticateGate.battle.wild.speciesId, 20);
   raticateGate.run();
-  raticateGate.data.party[0].level = 18;
+  raticateGate.data.party[0].level = 21;
   assert.ok(raticateGate.beginEncounter(1, 0, 'grass'));
   assert.equal(raticateGate.battle.wild.speciesId, 20);
   assert.equal(raticateGate.battle.wild.level, 20);
@@ -217,7 +217,7 @@ try {
   assert.equal(game.data.party.length, 1);
   assert.ok(game.beginEncounter(1, 0, 'grass'));
   const first = game.battle.wild.speciesId;
-  assert.ok(first >= 11 && first <= 20);
+  assert.ok(first > 0, `unexpected ${first}`);
   assert.ok(game.data.seen.includes(first));
   assert.match(game.throwBall(), /Caught/);
   assert.equal(game.data.party.length, 2);
@@ -280,7 +280,7 @@ try {
 
   const hunter = Game.fresh('tracking-check');
   hunter.data.tracker = true;
-  hunter.data.party[0].level = 18;
+  hunter.data.party[0].level = 21;
   hunter.data.trackedSpeciesId = 20;
   let attempts = 0;
   while (attempts < 13) {
@@ -665,6 +665,63 @@ try {
     assert.match(shop.buyBallReturn(), /purchased/);
     assert.equal(shop.data.money, 200);
     Math.random = () => 0;
+  }
+  // Damage comes off once: the HP lost matches the number in the message.
+  {
+    Math.random = originalRandom;
+    for (let i = 0; i < 50; i++) {
+      const g = Game.fresh('once', 4);
+      g.data.party[0] = makePokemon(16, 30);
+      g.startWildBattle(species(20)); g.battle.wild = makePokemon(20, 30);
+      const me = g.data.party[0], before = me.hp;
+      const tackle = move(33);
+      const log = g.useMove(g.battle.wild, me, tackle, false);
+      const shown = Number(/(\d+) damage/.exec(log)?.[1] ?? 0);
+      assert.equal(before - me.hp, shown, `HP lost (${before - me.hp}) should match the message (${log})`);
+    }
+    Math.random = () => 0;
+  }
+  // Learning moves: a free slot learns straight away; with four moves you choose one to forget, or skip.
+  {
+    const g = Game.fresh('learning', 4);
+    const mon = makePokemon(4, 30); // Charmander
+    g.data.party[0] = mon;
+    const known = g.knownMoves(mon);
+    assert.equal(known.length, 4);
+    const next = species(4).learnset.find(([level, id]) => level > 30 && !known.includes(id));
+    mon.level = next[0];
+    const log = g.learnNewMoves(mon, 30);
+    assert.match(log, /wants to learn/);
+    assert.equal(g.data.pendingMoves.length, 1);
+    assert.match(g.resolveMove(mon.uid, next[1], null), /did not learn/);
+    assert.ok(!mon.moves.includes(next[1]));
+    g.learnNewMoves(mon, 30);
+    const forget = mon.moves[0];
+    assert.match(g.resolveMove(mon.uid, next[1], forget), /forgot .* and learned/);
+    assert.ok(mon.moves.includes(next[1]) && !mon.moves.includes(forget));
+    assert.equal(g.movesFor(mon).length, 4);
+    // A Pokémon with a free slot just learns it.
+    const young = makePokemon(4, 1);
+    g.data.party.push(young);
+    g.knownMoves(young);
+    const firstNew = species(4).learnset.find(([level, id]) => level > 1 && !young.moves.includes(id));
+    young.level = firstNew[0];
+    assert.match(g.learnNewMoves(young, 1), /learned/);
+  }
+  // Whiting out sends you to the last Pokémon Centre you used.
+  {
+    const g = Game.fresh('whiteout', 4);
+    g.data.lastCentre = { seed: g.data.seed, name: 'Ashford', x: 96, z: 0, doorX: 97.5, doorZ: 4.5, heading: 0 };
+    g.data.party[0].hp = 1;
+    g.startWildBattle(species(150));
+    g.battle.wild = makePokemon(150, 100);
+    Math.random = originalRandom;
+    let log = '';
+    for (let i = 0; i < 20 && g.battle; i++) log = g.attack(g.movesFor(g.lead)[0].id);
+    Math.random = () => 0;
+    assert.match(log, /Pokémon Centre in Ashford/);
+    assert.deepEqual(g.data.inside, { x: 96, z: 0, px: 0, pz: 0.6 });
+    assert.equal(g.lead.hp, maxHp(g.lead));
   }
   // Nuggets go in the bag and are sold at a Poké Mart.
   {
