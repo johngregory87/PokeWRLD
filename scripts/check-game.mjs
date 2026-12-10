@@ -632,6 +632,15 @@ try {
     let a = 0, b = 0;
     for (let i = 0; i < 200; i++) { a += tech.attackDamage(tech.data.party[0], tech.battle.wild, named('quick-attack'), true, 40); b += plain.attackDamage(plain.data.party[0], plain.battle.wild, named('quick-attack'), true, 40); }
     assert.ok(a > b * 1.4, `Technician should be ~1.5×: ${a} vs ${b}`);
+    // Flinching: Fake Out always flinches a target that hasn't moved yet; Inner Focus stops it.
+    const flinch = duel(52, 0, 16, 0);
+    flinch.useMove(flinch.data.party[0], flinch.battle.wild, named('fake-out'), true);
+    assert.equal(flinch.battle.wildFlinch, true);
+    assert.match(flinch.canAct(flinch.battle.wild, false), /flinched/);
+    const focused = duel(52, 0, 63, 1);
+    focused.useMove(focused.data.party[0], focused.battle.wild, named('fake-out'), true);
+    assert.ok(!focused.battle.wildFlinch, 'Inner Focus (Abra) prevents flinching');
+    assert.match(named('thunderbolt').text, /paralyzed/);
     // Prankster status moves go first.
     const prank = duel(302, 2, 16, 0);
     assert.equal(prank.movePriority(prank.data.party[0], named('confuse-ray')), 1);

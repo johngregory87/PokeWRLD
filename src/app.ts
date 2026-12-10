@@ -1,6 +1,6 @@
 import './style.css';
 import { BALLS, BERRY_REGROW_HOURS, encounterMood, Game, isNocturnal, researchGrant, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData, NUGGET_PRICES, xpForLevel, NATURES, natureEffect, STAT_NAMES, stat, EV_TOTAL_MAX, ITEM_FINDER_PRICE } from './game';
-import { type Species, dexNumber, displayName, encounterPool, isReleased, minimumWildLevel, rarityOf, RELEASED_COUNT, RELEASED_SPECIES, releasedId, ROSTER_VERSION, SPECIES_COUNT, species, STARTER_IDS } from './species';
+import { type Move, type Species, move, dexNumber, displayName, encounterPool, isReleased, minimumWildLevel, rarityOf, RELEASED_COUNT, RELEASED_SPECIES, releasedId, ROSTER_VERSION, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { doorstep, REGION_SIZE, World, type Settlement, type Biome, type Building, type Tile, type TraderSite } from './world';
 import { MapView, MAP_CELL, cellsAround } from './map';
 import { ABILITIES, ACTIVE_ABILITIES, abilityName, abilityOf, speciesAbilities, HELD_ITEMS, type HeldItemId } from './abilities';
@@ -685,9 +685,32 @@ function battleTabBody(lead: Pokemon): string {
   return `<div class="move-grid">${game.movesFor(lead).map((entry, index) => {
     const pp = game.ppFor(lead, entry);
     const power = entry.damageClass === 'status' ? 'Status' : entry.power ? `Pow ${entry.power}` : 'Varies';
-    return `<button class="move" style="--type:${typeColour(entry.type)}" data-action="attack" data-move="${entry.id}" data-move-slot="${index + 1}" aria-keyshortcuts="${index + 1}" ${pp <= 0 ? 'disabled' : ''}>
-      <span class="key">${index + 1}</span><span><span class="move-name">${displayName(entry.name)}</span><span class="move-meta">${displayName(entry.type)} · ${power}</span></span><span class="pp">${pp}/${entry.pp}</span></button>`;
+    const type = game.moveType(lead, entry);
+    return `<div class="move-wrap"><button class="move" style="--type:${typeColour(type)}" data-action="attack" data-move="${entry.id}" data-move-slot="${index + 1}" aria-keyshortcuts="${index + 1}" title="${htmlText(moveSummary(entry))}" ${pp <= 0 ? 'disabled' : ''}>
+      <span class="key">${index + 1}</span><span><span class="move-name">${displayName(entry.name)}</span><span class="move-meta">${displayName(type)} · ${power}</span></span><span class="pp">${pp}/${entry.pp}</span></button><button class="move-info${battleMoveInfo === entry.id ? ' active' : ''}" data-action="move-info" data-move="${entry.id}" aria-label="About ${displayName(entry.name)}">i</button></div>`;
   }).join('')}</div>`;
+}
+
+/** Which move's description is showing in the battle text box (tap ⓘ on a move). */
+let battleMoveInfo: number | null = null;
+/** A move's facts: category, power, accuracy, PP and its added effects (flinching, draining, priority…). */
+function moveFacts(m: Move): string[] {
+  const facts = [m.damageClass === 'status' ? 'Status' : `${m.damageClass === 'physical' ? 'Physical' : 'Special'}${m.power ? ` · Power ${m.power}` : ''}`];
+  facts.push(m.accuracy === null ? 'Never misses' : `Accuracy ${m.accuracy}%`, `${m.pp} PP`);
+  if (m.priority) facts.push(`Priority ${m.priority > 0 ? '+' : ''}${m.priority}`);
+  if (m.minHits > 1 || m.maxHits > 1) facts.push(m.minHits === m.maxHits ? `Hits ${m.minHits} times` : `Hits ${m.minHits}–${m.maxHits} times`);
+  if (m.critRate > 0) facts.push('High critical-hit ratio');
+  if (m.flinchChance > 0) facts.push(`${m.flinchChance}% chance to flinch`);
+  if (m.drain > 0) facts.push(`Drains ${m.drain}% of damage dealt`);
+  if (m.drain < 0) facts.push(`${-m.drain}% recoil`);
+  if (m.healing > 0) facts.push(`Heals ${m.healing}% of max HP`);
+  const ailment = m.ailment !== 'none' ? m.ailment.replace(/-/g, ' ') : '';
+  if (ailment && m.damageClass !== 'status' && (m.ailmentChance || m.effectChance)) facts.push(`${m.ailmentChance || m.effectChance}% chance to ${ailment === 'paralysis' ? 'paralyse' : ailment === 'sleep' ? 'cause sleep' : ailment === 'confusion' ? 'confuse' : ailment === 'freeze' ? 'freeze' : ailment === 'burn' ? 'burn' : ailment === 'poison' ? 'poison' : ailment}`);
+  return facts;
+}
+function moveSummary(m: Move): string { return `${displayName(m.name)} (${displayName(m.type)}): ${m.text ? `${m.text} ` : ''}${moveFacts(m).join(' · ')}`; }
+function moveInfoCard(m: Move): string {
+  return `<div class="move-info-card"><strong>${displayName(m.name)}</strong> <span class="type-chip" style="--type:${typeColour(m.type)}">${displayName(m.type)}</span><p>${htmlText(m.text || 'No description.')}</p><small>${moveFacts(m).join(' · ')}</small></div>`;
 }
 
 function renderBattle(): void {
@@ -758,7 +781,7 @@ function renderBattle(): void {
       ${allyCard(lead, fromLead)}
     </div>
     <div class="battle-panel">
-      <div class="battle-log" aria-live="polite">${battle.log || `What will ${displayName(species(lead.speciesId).name)} do?`}</div>
+      <div class="battle-log" aria-live="polite">${battleMoveInfo !== null && game.movesFor(lead).some((entry) => entry.id === battleMoveInfo) ? moveInfoCard(move(battleMoveInfo)) : battle.log || `What will ${displayName(species(lead.speciesId).name)} do?`}</div>
       <div class="battle-actions">
         <div class="battle-tabs" role="tablist">
           <button class="tab" data-action="battle-tab" data-tab="fight" aria-pressed="${battleTab === 'fight'}">${icon('sword')}Fight</button>
@@ -886,7 +909,7 @@ function monCard(mon: Pokemon, actions: string, options: { moves?: boolean; lead
       <div class="mon-statline">${statLine(mon)}</div>
       <div class="mon-stat"><span>HP</span><span>${mon.hp} / ${maxHp(mon)}</span></div>${health(mon)}
       <div class="mon-stat"><span>XP</span><span>${xpProgress(mon).earned} / ${xpProgress(mon).needed} to Lv ${mon.level + 1}</span></div>${experience(mon)}
-      ${options.moves ? `<div class="move-list">${game.movesFor(mon).map((m) => `<span class="move-pill" style="--type:${typeColour(m.type)}">${displayName(m.name)} <small>${game.ppFor(mon, m)}/${m.pp}</small></span>`).join('')}</div>` : ''}
+      ${options.moves ? `<div class="move-list">${game.movesFor(mon).map((m) => `<button class="move-pill" style="--type:${typeColour(game.moveType(mon, m))}" data-action="move-about" data-move="${m.id}" title="${htmlText(moveSummary(m))}">${displayName(m.name)} <small>${game.ppFor(mon, m)}/${m.pp}</small></button>`).join('')}</div>` : ''}
     </div>
     ${actions ? `<div class="mon-actions">${actions}</div>` : ''}
   </article>`;
@@ -2205,6 +2228,8 @@ dialogElement.addEventListener('click', (event) => {
       if (tab === 'fight' || tab === 'bag' || tab === 'party') { battleTab = tab; audio.play('menu'); renderBattle(); }
       return;
     }
+    if (action === 'move-info') { const id = Number(target.dataset.move); battleMoveInfo = battleMoveInfo === id ? null : id; audio.play('menu'); renderBattle(); return; }
+    battleMoveInfo = null;
     if (action === 'run') { runFromBattle(); return; }
     const wildBefore = game.battle.wild;
     const ballKind: BallKind = target.dataset.kind === 'great' || target.dataset.kind === 'ultra' ? target.dataset.kind : 'poke';
@@ -2321,6 +2346,8 @@ dialogElement.addEventListener('click', (event) => {
     if (text) { audio.play('evolve'); showMessage(text); syncPets(); renderPanel(); save(); }
     return;
   }
+  if (action === 'move-info') { const id = Number(target.dataset.move); battleMoveInfo = battleMoveInfo === id ? null : id; renderBattle(); return; }
+  if (action === 'move-about') { const m = move(Number(target.dataset.move)); showMessage(`${displayName(m.name)}: ${m.text || ''} (${moveFacts(m).join(' · ')})`); return; }
   if (action === 'cry') { void audio.unlock().then(() => audio.cry(Number(target.dataset.species))); return; }
   if (action === 'cry-style') { settings.cries = (target.dataset.value as UiSettings['cries']) ?? 'modern'; applySettings(); renderPanel(); void audio.unlock().then(() => audio.cry(game.lead?.speciesId ?? 25)); return; }
   if (action === 'fishing-mode') { settings.simpleFishing = target.dataset.value === 'simple'; applySettings(); renderPanel(); return; }

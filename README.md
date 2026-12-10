@@ -219,3 +219,7 @@ The rest, mostly abilities that need weather, double battles or held items the g
 ## Pokédex entries (preview)
 
 Selecting a Pokémon in the Pokédex plays its cry and shows its **category** (e.g. "Lizard"), **height**, **weight** and **colour**. For Pokémon you've caught, it also shows their **abilities** (hidden one marked) and their **Pokédex entry** from the games. "Another entry" cycles through up to four entries from different games. Unseen Pokémon stay silhouettes, and seen-but-not-caught ones show the basics only. The data comes from PokeAPI via `scripts/import-extras.mjs` into `public/data/dex.json`, which loads the first time you open the Pokédex.
+
+## Move descriptions (preview)
+
+Every move has its in-game description (from PokeAPI). In battle, tap the **ⓘ** on a move to show it in the text box. The box also shows the move's category, power, accuracy, PP and added effects: flinch chance, draining, recoil, priority, multi-hits, high critical-hit ratio and status chances. On the Party screen, tap a move to see the same (or hover on a computer). **Flinching** now works too: moves like Fake Out, Bite and Headbutt can make the target flinch if the user moves first. Inner Focus prevents it, and Stench and Serene Grace add to it. Moves changed by an ability (e.g. Pixilate) show their new type.

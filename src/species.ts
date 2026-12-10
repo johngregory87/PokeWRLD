@@ -57,6 +57,8 @@ export interface Move {
   healing: number;
   critRate: number;
   statChanges: Array<[number, number]>;
+  /** In-game description (PokeAPI). */
+  text?: string;
 }
 
 export const ROSTER_VERSION = manifest.version;

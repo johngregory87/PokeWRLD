@@ -35,7 +35,7 @@ kbd { display: inline-grid; place-items: center; min-width: 1.7em; height: 1.7em
 /* ───────── Buttons ───────── */
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
-.btn, #dialog button:not(.icon-button):not(.chip-button):not(.tile-button):not(.starter-option):not(.move):not(.tab):not(.party-switch):not(.dex-card):not(.gen-tab):not(.switch),
+.btn, #dialog button:not(.icon-button):not(.chip-button):not(.tile-button):not(.starter-option):not(.move):not(.tab):not(.party-switch):not(.dex-card):not(.gen-tab):not(.switch):not(.move-info):not(.move-pill),
 #toolbar button {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   min-height: 42px; padding: 8px 16px; border-radius: 14px;
@@ -829,3 +829,17 @@ body.reduced-motion #fish-alert .fish-alert-mark { animation: none; }
 .dex-entry-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11px; font-weight: 800; color: var(--muted, #6b6258); }
 .dex-entry.muted { font-size: 13px; color: var(--muted, #6b6258); }
 .dex-cry { margin-bottom: 8px; }
+
+/* ───────── Move info ───────── */
+.move-wrap { position: relative; display: grid; }
+.move-info { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%; border: 2px solid rgba(0,0,0,.35); background: rgba(255,255,255,.85); font: 900 12px/1 Georgia, serif; font-style: italic; color: #2a2520; padding: 0; cursor: pointer; z-index: 2; }
+.move-info.active { background: #2a2520; color: #fff; }
+.move-wrap .move .pp { margin-right: 18px; }
+.move-info-card strong { font-size: 16px; }
+.move-info-card p { margin: 4px 0; font-weight: 600; line-height: 1.35; }
+.move-info-card small { font-size: 11.5px; font-weight: 800; color: var(--muted, #6b6258); }
+.move-info-card .type-chip { display: inline-block; font-size: 10px; font-weight: 900; text-transform: uppercase; padding: 1px 7px; border-radius: 999px; background: var(--type); color: #fff; vertical-align: 2px; }
+button.move-pill { border: 0; font: inherit; cursor: help; }
+.move-wrap > .move-info { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); width: 22px; height: 22px; min-width: 0; min-height: 0; padding: 0; margin: 0; border-radius: 50%; box-shadow: none; display: grid; place-items: center; font: italic 900 12px/1 Georgia, serif; }
+.move-wrap > .move-info.active { background: #2a2520; color: #fff; }
+.move-wrap > .move .pp { margin-right: 22px; }
