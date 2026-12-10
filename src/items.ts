@@ -6,7 +6,9 @@ const names: Record<ItemKind, string> = {
 };
 
 function ballArt(top: string, accent: string, detail: string): string {
-  const clip = `ball-shape-${top.slice(1)}`;
+  // CLIP is swapped for a unique id each time the picture is drawn (see itemArt): a shared id breaks
+  // whenever the first copy on the page is hidden, leaving a grey outline instead of a Poké Ball.
+  const clip = `CLIP-${top.slice(1)}`;
   return `<defs><clipPath id="${clip}"><circle cx="32" cy="33" r="23"/></clipPath></defs>
     <circle cx="32" cy="35" r="24" fill="#071621" opacity=".28"/>
     <g clip-path="url(#${clip})"><rect x="7" y="9" width="50" height="25" fill="${top}"/><rect x="7" y="34" width="50" height="24" fill="#f4f0e7"/>
@@ -58,6 +60,8 @@ const pictures: Record<ItemKind, string> = {
     <path d="M14 27h36" stroke="#eac992" stroke-width="4" stroke-linecap="round"/><path d="M32 27V6M33 7l14 15H33z" fill="#f4e6b6" stroke="#725e45" stroke-width="2"/>`,
 };
 
+let artId = 0;
 export function itemArt(kind: ItemKind): string {
-  return `<svg class="item-art" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${names[kind]}">${pictures[kind]}</svg>`;
+  const id = `art${++artId}`;
+  return `<svg class="item-art" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${names[kind]}">${pictures[kind].replaceAll('CLIP-', `${id}-`)}</svg>`;
 }
