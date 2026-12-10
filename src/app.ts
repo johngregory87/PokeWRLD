@@ -3,6 +3,7 @@ import { BALLS, BERRY_REGROW_HOURS, encounterMood, Game, isNocturnal, sellPrice,
 import { dexNumber, displayName, encounterPool, habitat as speciesHabitat, isReleased, minimumWildLevel, rarityOf, RELEASED_COUNT, RELEASED_SPECIES, releasedId, ROSTER_VERSION, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { doorstep, World, type Biome, type Building, type Tile, type TraderSite } from './world';
 import { MapView, cellsAround } from './map';
+import { ABILITIES, abilityOf, HELD_ITEMS, type HeldItemId } from './abilities';
 import { questFor, questSummary, residentName, REWARD_NAMES, type Quest } from './quests';
 import { legendFor, SHRINE_HINTS, type ShrineKind } from './legends';
 import { BIOME_TYPE, gymFor, gymTrainers, GYM_TYPES, routeTrainer, trainerFacing, type TrainerSpec } from './trainers';
@@ -849,12 +850,27 @@ function monCard(mon: Pokemon, actions: string, options: { moves?: boolean; lead
     <div class="mon-info">
       <div class="mon-name">${shinyMark(mon.shiny)}${displayName(entry.name)}${options.lead ? '<span class="lead-badge">Lead</span>' : ''}${statusChip(mon.status)}<span class="mon-level">Lv ${mon.level}</span></div>
       <div class="types">${entry.types.map(typeChip).join('')}</div>
+      <div class="mon-extra"><span title="${ABILITIES[abilityOf(mon.speciesId)].text}">✦ ${ABILITIES[abilityOf(mon.speciesId)].name}</span>${mon.held ? `<span title="${HELD_ITEMS[mon.held].text}">🎒 ${HELD_ITEMS[mon.held].name}</span>` : ''}</div>
       <div class="mon-stat"><span>HP</span><span>${mon.hp} / ${maxHp(mon)}</span></div>${health(mon)}
       <div class="mon-stat"><span>XP</span><span>${xpProgress(mon).earned} / ${xpProgress(mon).needed} to Lv ${mon.level + 1}</span></div>${experience(mon)}
       ${options.moves ? `<div class="move-list">${game.movesFor(mon).map((m) => `<span class="move-pill" style="--type:${typeColour(m.type)}">${displayName(m.name)} <small>${game.ppFor(mon, m)}/${m.pp}</small></span>`).join('')}</div>` : ''}
     </div>
     ${actions ? `<div class="mon-actions">${actions}</div>` : ''}
   </article>`;
+}
+
+/** Choose what a Pokémon holds (from the bag). */
+function heldPicker(mon: Pokemon): string {
+  const bag = game.data.heldItems ?? {};
+  const owned = (Object.keys(HELD_ITEMS) as HeldItemId[]).filter((id) => (bag[id] ?? 0) > 0 || mon.held === id);
+  if (!owned.length) return '';
+  return `<select class="held-select" data-action="give-held" data-uid="${mon.uid}" aria-label="Held item"><option value="">${mon.held ? 'Take item' : 'Give an item…'}</option>${owned.map((id) => `<option value="${id}" ${mon.held === id ? 'selected' : ''}>${HELD_ITEMS[id].name}${mon.held === id ? '' : ` (×${bag[id] ?? 0})`}</option>`).join('')}</select>`;
+}
+/** Each Mart stocks the basics plus a couple of type boosters. */
+function shopHeldItems(): HeldItemId[] {
+  const boosters = (Object.keys(HELD_ITEMS) as HeldItemId[]).filter((id) => HELD_ITEMS[id].boosts);
+  const seed = Math.abs((activeBuilding?.x ?? 0) * 7 + (activeBuilding?.z ?? 0) * 13);
+  return ['oran-berry', 'quick-claw', 'leftovers', 'focus-sash', 'lucky-egg', boosters[seed % boosters.length], boosters[(seed + 5) % boosters.length]];
 }
 
 function bagChips(): string {
@@ -1326,7 +1342,7 @@ function renderPanel(): void {
   } else if (panel === 'party') {
     const lead = game.lead;
     dialogElement.innerHTML = sheet({ theme: 'party', icon: 'party', title: 'Your party', subtitle: `${game.data.party.length} of 6 · ${game.data.storage.length} in storage`,
-      body: `${bagChips()}<div class="mon-grid">${game.data.party.map((mon) => monCard(mon, `${evolutionButtons(mon, true)}${game.data.berries && mon.hp > 0 && mon.hp < maxHp(mon) ? `<button class="btn-small" data-action="feed-berry" data-uid="${mon.uid}">${icon('berry')}Berry +${game.berryHeal(mon)}</button>` : ''}`, { moves: true, lead: mon === lead })).join('')}</div>
+      body: `${bagChips()}<div class="mon-grid">${game.data.party.map((mon) => monCard(mon, `${evolutionButtons(mon, true)}${heldPicker(mon)}${game.data.berries && mon.hp > 0 && mon.hp < maxHp(mon) ? `<button class="btn-small" data-action="feed-berry" data-uid="${mon.uid}">${icon('berry')}Berry +${game.berryHeal(mon)}</button>` : ''}`, { moves: true, lead: mon === lead })).join('')}</div>
         <p class="muted">Win battles to earn XP. Evolve here when ready, or visit a Pokémon Centre PC to change your team.</p>` });
   } else if (panel === 'map') {
     overlayElement.classList.add('map-mode');
@@ -1375,6 +1391,7 @@ function renderPanel(): void {
         ${shopCard('poke', BALLS.poke.name, BALLS.poke.price, 'Standard catch rate', 'buy-ball', game.data.balls)}
         ${shopCard('great', BALLS.great.name, BALLS.great.price, '1.5× catch rate', 'buy-ball', game.data.greatBalls)}
         ${shopCard('ultra', BALLS.ultra.name, BALLS.ultra.price, '2× catch rate', 'buy-ball', game.data.ultraBalls)}
+        ${shopHeldItems().map((id) => `<div class="shop-card held-card"><span class="held-icon">🎒</span><div><strong>${HELD_ITEMS[id].name}</strong><small>${HELD_ITEMS[id].text}</small></div><div class="price-row"><span class="price">${icon('coin')}${HELD_ITEMS[id].price.toLocaleString()}</span><button class="btn-small ${game.data.money >= HELD_ITEMS[id].price ? 'btn-blue' : ''}" data-action="buy-held" data-item="${id}">Buy</button></div></div>`).join('')}
         ${shopCard('potion', 'Potion', 300, 'Restores 20 HP in battle', 'buy-potion', game.data.potions)}
         ${shopCard('stone', 'Evolution Item', 500, 'Evolves item-triggered Pokémon', 'buy-stone', game.data.stones)}
         ${shopCard('cable', 'Link Cable', 500, 'Evolves trade-triggered Pokémon', 'buy-cable', game.data.linkCables)}
@@ -2092,6 +2109,7 @@ dialogElement.addEventListener('click', (event) => {
     return;
   }
   if (action === 'badges') { panel = 'badges'; renderPanel(); return; }
+  if (action === 'buy-held') { const text = game.buyHeld(target.dataset.item as HeldItemId); audio.play(text.includes('purchased') ? 'buy' : 'menu'); showMessage(text); renderPanel(); save(); return; }
   if (action === 'quests') { panel = 'quests'; renderPanel(); return; }
   if (action === 'open-map') { closePanel(); openMap(); return; }
   if (action === 'quest-accept' && activeBuilding) {
@@ -2231,6 +2249,15 @@ function exportSave(): void {
   showMessage('Save exported.');
 }
 const importFile = document.querySelector<HTMLInputElement>('#import-file')!;
+// Held-item dropdowns on the Party screen.
+dialogElement.addEventListener('change', (event) => {
+  const select = event.target as HTMLSelectElement;
+  if (select.dataset.action !== 'give-held') return;
+  const text = game.giveItem(select.dataset.uid ?? '', (select.value || null) as HeldItemId | null);
+  if (text) { showMessage(text); audio.play('menu'); }
+  renderPanel();
+  save();
+});
 importFile.addEventListener('change', async () => {
   const file = importFile.files?.[0];
   importFile.value = '';

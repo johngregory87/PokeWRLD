@@ -401,6 +401,34 @@ try {
     hero.data.legends['legend-test|summit:1,1'] = 'caught';
     assert.ok(!hero.legendHere('summit:1,1'));
   }
+  // Abilities and held items.
+  {
+    const abilitiesBuild = await build({ entryPoints: ['src/abilities.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
+    const { abilityOf } = await import(`data:text/javascript;base64,${Buffer.from(abilitiesBuild.outputFiles[0].contents).toString('base64')}`);
+    assert.equal(abilityOf(4), 'blaze');
+    assert.equal(abilityOf(74), 'sturdy', 'Geodude (Rock/Ground) should be Sturdy');
+    const t = Game.fresh('held-test', 4);
+    t.addHeld('leftovers');
+    const mon = t.data.party[0];
+    assert.match(t.giveItem(mon.uid, 'leftovers'), /holding/);
+    assert.equal(mon.held, 'leftovers');
+    assert.equal(t.data.heldItems.leftovers, 0);
+    assert.match(t.giveItem(mon.uid, null), /took/);
+    assert.equal(t.data.heldItems.leftovers, 1);
+    // Sturdy: a full-HP Geodude survives a huge hit.
+    const stubbed = Math.random;
+    Math.random = originalRandom;
+    let survived = 0;
+    for (let i = 0; i < 20; i++) {
+      const g = Game.fresh('sturdy-test', 4);
+      g.data.party[0] = makePokemon(150, 100);
+      assert.ok(g.startTrainerBattle({ key: 'x', name: 'T', title: 'Hiker', outfit: 0, team: [[74, 5]], prize: 1, kind: 'route', intro: '', defeat: '' }));
+      g.attack(g.movesFor(g.lead).find((entry) => entry.power > 0 && entry.type !== 'ground').id);
+      if (g.battle && g.battle.wild.hp >= 1) survived++;
+    }
+    Math.random = stubbed;
+    assert.ok(survived > 10, `Sturdy should usually hold on: ${survived}/20`);
+  }
   // Hidden items: picked up once per world.
   {
     const finder = Game.fresh('item-test', 4);

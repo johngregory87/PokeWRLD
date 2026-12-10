@@ -152,7 +152,7 @@ assert.ok(towns > 0 && cities > 0 && cities < towns / 4, `Unexpected settlement 
     items++;
     const t = world.tile(item.x, item.z);
     assert.ok((t.kind === 'ground' || t.kind === 'grass') && !t.tree && !t.building && !t.settlement && !t.obstacle, `Hidden item on bad ground at ${item.x},${item.z}`);
-    if (item.height > 9) { high++; if (['ultra', 'stone', 'bignugget', 'great'].includes(item.kind)) good++; }
+    if (item.height > 9) { high++; if (['ultra', 'stone', 'bignugget', 'great', 'rareheld'].includes(item.kind)) good++; }
   }
   assert.ok(items > 250, `Too few hidden items: ${items}`);
   assert.equal(good, high, 'Mountain-top items should be the good ones');

@@ -136,3 +136,9 @@ Legendary and mythical Pokémon each live at one special spot, and only show up 
 - **The open sea at night** — far from Firstfield, a bait dangled off your raft on the ocean at night can draw a Water legendary.
 
 Legendaries are tough — around 8 levels above your strongest Pokémon (at least level 35) and hard to catch. Catch one and it's yours for good; knock it out and it flees, returning the next day. Run away and it stays put.
+
+## Abilities and held items (preview)
+
+Every Pokémon now has an **ability** (shown on its Party card — hover or long-press for what it does), a classic one suited to its type: Blaze, Torrent, Overgrow and Swarm power up moves of that type at low HP; Static, Poison Point, Rough Skin and Cute Charm punish physical attackers; Sturdy survives a knockout blow from full HP; Levitate dodges Ground moves; Intimidate lowers the foe's Attack on entry; Thick Fat halves Fire and Ice damage; Solid Rock softens super-effective hits; Clear Body blocks stat drops; Magic Guard ignores poison, burn, seeding and recoil; Guts powers up when statused; Keen Eye can't have accuracy lowered; Adaptability makes same-type moves 2× instead of 1.5×. Wild and trainer Pokémon have abilities too.
+
+Pokémon can also **hold an item** (pick it from the dropdown on the Party screen; anything it was holding goes back in the bag): Oran Berry (heals a quarter at half HP, used up), Leftovers (a little HP every turn), Quick Claw (sometimes moves first), Focus Sash (survives a knockout from full HP, used up), Lucky Egg (1.5× XP), and a type booster for each type (+20%, e.g. Charcoal for Fire). Poké Marts sell the basics plus two type boosters each; hills and mountain tops hide held items; and each Gym Leader gives you their type's booster with the badge. Gym Leaders' aces hold boosters too, and some route trainers carry an Oran Berry.

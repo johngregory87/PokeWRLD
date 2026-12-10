@@ -46,7 +46,7 @@ export interface TownPlan {
   routes: Array<[number, number, number, number]>;
 }
 
-export type HiddenItem = 'poke' | 'great' | 'ultra' | 'potion' | 'berries' | 'stone' | 'nugget' | 'bignugget';
+export type HiddenItem = 'poke' | 'great' | 'ultra' | 'potion' | 'berries' | 'stone' | 'nugget' | 'bignugget' | 'booster' | 'rareheld';
 export interface ItemSite { x: number; z: number; key: string; kind: HiddenItem; height: number }
 
 export interface Building {
@@ -715,9 +715,9 @@ export class World {
       if (site) {
         const r = this.hash(cx, cz, 1460), high = site.height > 9, hill = site.height > 4;
         site.kind = high
-          ? (r < 0.3 ? 'ultra' : r < 0.55 ? 'stone' : r < 0.8 ? 'bignugget' : 'great')
+          ? (r < 0.25 ? 'ultra' : r < 0.45 ? 'stone' : r < 0.65 ? 'bignugget' : r < 0.85 ? 'rareheld' : 'great')
           : hill
-            ? (r < 0.25 ? 'great' : r < 0.45 ? 'nugget' : r < 0.6 ? 'stone' : r < 0.8 ? 'potion' : 'berries')
+            ? (r < 0.2 ? 'great' : r < 0.35 ? 'nugget' : r < 0.5 ? 'stone' : r < 0.65 ? 'booster' : r < 0.82 ? 'potion' : 'berries')
             : (r < 0.3 ? 'potion' : r < 0.55 ? 'poke' : r < 0.75 ? 'berries' : r < 0.9 ? 'great' : 'nugget');
       }
     }

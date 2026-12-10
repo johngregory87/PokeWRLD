@@ -3,6 +3,7 @@ import type { Biome } from './world';
 import { CAMP_KIT_PRICE } from './camp';
 import type { TrainerSpec } from './trainers';
 import type { Quest } from './quests';
+import { abilityOf, boosterFor, HELD_ITEMS, PINCH_TYPE, type HeldItemId } from './abilities';
 import type { Rarity } from './species';
 
 const SELL_BASE: Record<Rarity, number> = { common: 60, uncommon: 120, rare: 250, 'very rare': 500, legendary: 2500, mythical: 4000 };
@@ -25,6 +26,8 @@ export interface Pokemon {
   pp?: Record<string, number>;
   status?: 'burn' | 'poison' | 'paralysis' | 'sleep' | 'freeze' | null;
   statusTurns?: number;
+  /** Held item, if any. */
+  held?: HeldItemId | null;
 }
 
 export interface SaveData {
@@ -83,6 +86,8 @@ export interface SaveData {
   quests?: Quest[];
   /** Hidden items picked up, per world: "seed|item:x,z". */
   found?: string[];
+  /** Held items in the bag, by id. */
+  heldItems?: Partial<Record<HeldItemId, number>>;
   /** Legendary shrines: "seed|key" → 'caught', or the game day it fled until. */
   legends?: Record<string, 'caught' | number>;
   questsDone?: string[];
@@ -259,10 +264,18 @@ export class Game {
     const physical = chosen.damageClass === 'physical';
     const attack = this.battleStat(attacker, physical ? 1 : 3, player);
     const defense = this.battleStat(defender, physical ? 2 : 4, !player);
-    const stab = chosen.id !== 0 && species(attacker.speciesId).types.includes(chosen.type) ? 1.5 : 1;
+    const own = abilityOf(attacker.speciesId), theirs = abilityOf(defender.speciesId);
+    const stab = chosen.id !== 0 && species(attacker.speciesId).types.includes(chosen.type) ? (own === 'adaptability' ? 2 : 1.5) : 1;
     const critical = Math.random() < ((player ? this.battle!.playerCritBoost : this.battle!.wildCritBoost) || chosen.critRate > 0 ? 1 / 8 : 1 / 24) ? 1.5 : 1;
-    const burn = physical && attacker.status === 'burn' ? 0.5 : 1;
-    return Math.max(1, Math.floor((Math.floor((2 * attacker.level / 5 + 2) * power * attack / defense / 50) + 2) * stab * effectiveness * critical * burn * (0.85 + Math.random() * 0.15)));
+    const burn = physical && attacker.status === 'burn' && own !== 'guts' ? 0.5 : 1;
+    // Abilities and held items.
+    let modifier = 1;
+    if (PINCH_TYPE[own] === chosen.type && attacker.hp <= maxHp(attacker) / 3) modifier *= 1.5;
+    if (own === 'guts' && attacker.status && physical) modifier *= 1.5;
+    if (attacker.held && HELD_ITEMS[attacker.held].boosts === chosen.type) modifier *= 1.2;
+    if (theirs === 'thick-fat' && (chosen.type === 'fire' || chosen.type === 'ice')) modifier *= 0.5;
+    if (theirs === 'solid-rock' && effectiveness > 1) modifier *= 0.75;
+    return Math.max(1, Math.floor((Math.floor((2 * attacker.level / 5 + 2) * power * attack / defense / 50) + 2) * stab * effectiveness * critical * burn * modifier * (0.85 + Math.random() * 0.15)));
   }
 
   private canAct(mon: Pokemon, player: boolean): string | null {
@@ -310,7 +323,11 @@ export class Game {
     if (blocked) return blocked;
     if (chosen.id !== 0) attacker.pp![chosen.id]--;
     const name = `${monName(attacker)} used ${displayName(chosen.name)}`;
-    const accuracyStage = (this.stages(player)[7] ?? 0) - (this.stages(!player)[8] ?? 0);
+    const rawAccuracy = (this.stages(player)[7] ?? 0) - (this.stages(!player)[8] ?? 0);
+    const accuracyStage = abilityOf(attacker.speciesId) === 'keen-eye' ? Math.max(0, rawAccuracy) : rawAccuracy;
+    if (chosen.type === 'ground' && chosen.damageClass !== 'status' && abilityOf(defender.speciesId) === 'levitate') {
+      return `${name}, but ${monName(defender)} floated over it with Levitate.`;
+    }
     const accuracyFactor = accuracyStage >= 0 ? (3 + accuracyStage) / 3 : 3 / (3 - accuracyStage);
     if (chosen.accuracy !== null && Math.random() * 100 >= chosen.accuracy * accuracyFactor) return `${name}, but missed.`;
     if ((player ? this.battle!.wildProtected : this.battle!.playerProtected) && chosen.target !== 7 && chosen.target !== 8) return `${name}, but ${monName(defender)} protected itself.`;
@@ -342,8 +359,9 @@ export class Game {
       return `${name}. Both Pokémon shared their pain.`;
     }
     let damage = 0;
+    const startHp = defender.hp;
     const power = this.variablePower(attacker, defender, chosen, player);
-    if (chosen.category === 'ohko') damage = defender.level > attacker.level ? 0 : defender.hp;
+    if (chosen.category === 'ohko') damage = defender.level > attacker.level || abilityOf(defender.speciesId) === 'sturdy' ? 0 : defender.hp;
     else if (power > 0 && chosen.damageClass !== 'status') {
       const hits = chosen.minHits + Math.floor(Math.random() * (chosen.maxHits - chosen.minHits + 1));
       for (let i = 0; i < hits && defender.hp > 0; i++) {
@@ -366,7 +384,28 @@ export class Game {
       damage = Math.min(defender.hp, fixed);
     }
     defender.hp = Math.max(0, defender.hp - damage);
+    const holdOn: string[] = [];
+    // Sturdy and the Focus Sash: hang on from full HP.
+    if (defender.hp === 0 && startHp === maxHp(defender) && startHp > 1) {
+      if (abilityOf(defender.speciesId) === 'sturdy') { defender.hp = 1; damage = Math.max(0, damage - 1); holdOn.push(`${monName(defender)} endured the hit with Sturdy!`); }
+      else if (defender.held === 'focus-sash') { defender.hp = 1; damage = Math.max(0, damage - 1); defender.held = null; holdOn.push(`${monName(defender)} hung on using its Focus Sash!`); }
+    }
     if (chosen.name === 'final-gambit' && damage > 0) attacker.hp = 0;
+    // Contact abilities hit back at physical attackers.
+    if (damage > 0 && chosen.damageClass === 'physical' && attacker.hp > 0) {
+      const theirs = abilityOf(defender.speciesId);
+      if (theirs === 'static' && !attacker.status && Math.random() < 0.3 && !species(attacker.speciesId).types.includes('electric')) { attacker.status = 'paralysis'; holdOn.push(`${monName(attacker)} was paralysed by Static!`); }
+      if (theirs === 'poison-point' && !attacker.status && Math.random() < 0.3 && !species(attacker.speciesId).types.some((t) => t === 'poison' || t === 'steel')) { attacker.status = 'poison'; holdOn.push(`${monName(attacker)} was poisoned by Poison Point!`); }
+      if (theirs === 'rough-skin' && abilityOf(attacker.speciesId) !== 'magic-guard') { const hurt = Math.min(attacker.hp, Math.max(1, Math.floor(maxHp(attacker) / 8))); attacker.hp -= hurt; holdOn.push(`${monName(attacker)} was hurt by Rough Skin.`); }
+      if (theirs === 'cute-charm' && Math.random() < 0.3) { this.battle![player ? 'playerConfusion' : 'wildConfusion'] = 2 + Math.floor(Math.random() * 2); holdOn.push(`${monName(attacker)} became confused by Cute Charm!`); }
+    }
+    // Oran Berry: a quick snack at half HP.
+    if (defender.hp > 0 && defender.held === 'oran-berry' && defender.hp <= maxHp(defender) / 2) {
+      const healed = Math.min(maxHp(defender) - defender.hp, Math.max(1, Math.floor(maxHp(defender) / 4)));
+      defender.hp += healed;
+      defender.held = null;
+      holdOn.push(`${monName(defender)} ate its Oran Berry and recovered ${healed} HP.`);
+    }
     if (damage > 0) {
       if (player) { this.battle!.lastWildDamage = damage; this.battle!.lastWildDamageClass = chosen.damageClass; }
       else { this.battle!.lastPlayerDamage = damage; this.battle!.lastPlayerDamageClass = chosen.damageClass; }
@@ -382,7 +421,7 @@ export class Game {
       attacker.hp += healed;
       if (healed) messages.push(`Recovered ${healed} HP.`);
     }
-    if (chosen.drain < 0 && damage > 0) {
+    if (chosen.drain < 0 && damage > 0 && abilityOf(attacker.speciesId) !== 'magic-guard') {
       const recoil = chosen.id === 0 ? Math.max(1, Math.floor(maxHp(attacker) / 4)) : Math.max(1, Math.floor(damage * -chosen.drain / 100));
       attacker.hp = Math.max(0, attacker.hp - recoil);
       messages.push(`Took ${recoil} recoil damage.`);
@@ -392,6 +431,7 @@ export class Game {
     const effectChance = chosen.damageClass === 'status' || chosen.category === 'damage-raise' ? 100 : chosen.statChance || chosen.effectChance;
     if (chosen.statChanges.length && (chosen.damageClass === 'status' || Math.random() * 100 < effectChance)) {
       for (const [id, amount] of chosen.statChanges) {
+        if (amount < 0 && effectTarget !== attacker && abilityOf(effectTarget.speciesId) === 'clear-body') { messages.push(`${monName(effectTarget)}'s Clear Body stops its stats being lowered.`); break; }
         const stages = this.stages(effectTargetIsPlayer);
         const old = stages[id] ?? 0;
         stages[id] = Math.max(-6, Math.min(6, old + amount));
@@ -410,6 +450,7 @@ export class Game {
       } else message = this.inflictAilment(effectTarget, chosen.ailment, effectTargetIsPlayer);
       if (message) messages.push(message);
     }
+    messages.push(...holdOn);
     if (!messages.length) messages.push(chosen.category === 'force-switch' ? 'The wild Pokémon stayed to fight.' : 'It had no effect.');
     return `${name}. ${messages.join(' ')}`;
   }
@@ -431,7 +472,7 @@ export class Game {
     this.battle.playerStages = {};
     this.battle.playerConfusion = 0;
     this.battle.playerSeeded = false;
-    if (this.data.party.some((mon) => mon.hp > 0)) return `${log} ${monName(defender)} fainted! ${monName(this.lead)} stepped in.`;
+    if (this.data.party.some((mon) => mon.hp > 0)) return `${log} ${monName(defender)} fainted! ${monName(this.lead)} stepped in.${this.entered(this.lead, true)}`;
     // With a tent pitched, you come round inside it instead of back at the start.
     const camp = this.data.camp;
     if (camp) {
@@ -457,7 +498,7 @@ export class Game {
     // A beaten legendary flees, and returns the next day.
     const legend = this.battle?.legend;
     if (legend) (this.data.legends ??= {})[`${this.data.seed}|${legend}`] = Math.floor((this.data.time ?? 0) / 24) + 1;
-    const xpGain = defender.level * 12;
+    const xpGain = Math.round(defender.level * 12 * (attacker.held === 'lucky-egg' ? 1.5 : 1));
     const moneyGain = 30 + defender.level * 5;
     attacker.xp += xpGain;
     this.data.money += moneyGain;
@@ -471,7 +512,7 @@ export class Game {
 
   /** XP for beating one of a trainer's Pokémon (a bit more than wild ones). */
   private award(attacker: Pokemon, defender: Pokemon): { xp: number; levelled: boolean } {
-    const xp = Math.round(defender.level * 12 * 1.5);
+    const xp = Math.round(defender.level * 12 * 1.5 * (attacker.held === 'lucky-egg' ? 1.5 : 1));
     const oldLevel = attacker.level;
     attacker.xp += xp;
     while (attacker.xp >= (attacker.level + 1) ** 3) attacker.level++;
@@ -489,7 +530,7 @@ export class Game {
       b.wild = next;
       b.wildStages = {}; b.wildConfusion = 0; b.wildSeeded = false; b.wildProtected = false; b.wildCritBoost = false; b.wildAquaRing = false; b.wildWish = 0;
       if (!this.data.seen.includes(next.speciesId)) this.data.seen.push(next.speciesId);
-      log += ` ${trainer.name} sent out ${monName(next)}!`;
+      log += ` ${trainer.name} sent out ${monName(next)}!${this.entered(next, false)}`;
       b.log = log;
       return log;
     }
@@ -500,7 +541,9 @@ export class Game {
     let badge = '';
     if (trainer.badge && !(this.data.badges ?? []).some((b) => b.id === trainer.badge!.id && b.seed === this.data.seed)) {
       (this.data.badges ??= []).push({ ...trainer.badge, seed: this.data.seed });
-      badge = ` You received the ${trainer.badge.name}!`;
+      const gift = boosterFor(trainer.badge.type);
+      this.addHeld(gift);
+      badge = ` You received the ${trainer.badge.name}! ${trainer.name} also gave you a ${HELD_ITEMS[gift].name}.`;
     }
     this.battle = null;
     const ready = this.evolutionOptions(attacker).some((entry) => entry.evolution?.trigger !== 'use-item' && entry.evolution?.trigger !== 'trade') && levelled;
@@ -512,7 +555,7 @@ export class Game {
     const wild = this.battle.wild;
     const lead = this.lead;
     for (const mon of [lead, wild]) {
-      if (mon.hp <= 0 || (mon.status !== 'burn' && mon.status !== 'poison')) continue;
+      if (mon.hp <= 0 || (mon.status !== 'burn' && mon.status !== 'poison') || abilityOf(mon.speciesId) === 'magic-guard') continue;
       const damage = Math.min(mon.hp, Math.max(1, Math.floor(maxHp(mon) / 8)));
       mon.hp -= damage;
       log += ` ${monName(mon)} took ${damage} ${mon.status} damage.`;
@@ -520,7 +563,7 @@ export class Game {
       if (lead.hp === 0) return this.playerFaint(lead, log);
     }
     for (const [mon, receiver, seeded] of [[lead, wild, this.battle.playerSeeded], [wild, lead, this.battle.wildSeeded]] as const) {
-      if (!seeded || mon.hp <= 0) continue;
+      if (!seeded || mon.hp <= 0 || abilityOf(mon.speciesId) === 'magic-guard') continue;
       const damage = Math.min(mon.hp, Math.max(1, Math.floor(maxHp(mon) / 8)));
       mon.hp -= damage;
       receiver.hp = Math.min(maxHp(receiver), receiver.hp + damage);
@@ -530,6 +573,11 @@ export class Game {
     }
     for (const [mon, side] of [[lead, 'player'], [wild, 'wild']] as const) {
       if (mon.hp <= 0) continue;
+      if (mon.held === 'leftovers' && mon.hp < maxHp(mon)) {
+        const healed = Math.min(maxHp(mon) - mon.hp, Math.max(1, Math.floor(maxHp(mon) / 16)));
+        mon.hp += healed;
+        log += ` ${monName(mon)} restored a little HP with its Leftovers.`;
+      }
       if (this.battle[`${side}AquaRing`]) {
         const healed = Math.min(maxHp(mon) - mon.hp, Math.max(1, Math.floor(maxHp(mon) / 16)));
         mon.hp += healed;
@@ -658,6 +706,14 @@ export class Game {
       case 'berries': this.data.berries = (this.data.berries ?? 0) + 4; return 'You found 4 Berries!';
       case 'stone': this.data.stones += 1; return 'You found an Evolution Item!';
       case 'nugget': this.data.money += 500; return 'You found a Nugget! It sold for ₽500.';
+      case 'booster': case 'rareheld': {
+        const pool: HeldItemId[] = site.kind === 'rareheld' ? ['leftovers', 'focus-sash', 'quick-claw', 'lucky-egg'] : (Object.keys(HELD_ITEMS) as HeldItemId[]).filter((id) => HELD_ITEMS[id].boosts || id === 'oran-berry');
+        let h = 0;
+        for (const ch of site.key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+        const item = pool[h % pool.length];
+        this.addHeld(item);
+        return `You found a ${HELD_ITEMS[item].name}! Give it to a Pokémon to hold from the Party screen.`;
+      }
       default: this.data.money += 2000; return 'You found a Big Nugget! It sold for ₽2,000.';
     }
   }
@@ -687,6 +743,43 @@ export class Game {
     return `Quest complete! You received ₽${quest.reward.money.toLocaleString()} and ${quest.reward.count} ${({ balls: 'Poké Balls', greatBalls: 'Great Balls', ultraBalls: 'Ultra Balls', potions: 'Potions', berries: 'Berries' })[quest.reward.item]}.`;
   }
 
+  /** Intimidate: a Pokémon entering battle lowers the opponent's Attack. */
+  private entered(mon: Pokemon, player: boolean): string {
+    if (!this.battle || abilityOf(mon.speciesId) !== 'intimidate') return '';
+    const foe = player ? this.battle.wild : this.lead;
+    if (abilityOf(foe.speciesId) === 'clear-body') return ` ${monName(foe)}'s Clear Body blocks Intimidate.`;
+    const stages = this.stages(!player);
+    stages[2] = Math.max(-6, (stages[2] ?? 0) - 1);
+    return ` ${monName(mon)}'s Intimidate lowered ${monName(foe)}'s Attack!`;
+  }
+
+  /** Give a held item from the bag (any item it was already holding goes back in the bag). */
+  giveItem(uid: string, item: HeldItemId | null): string {
+    const mon = [...this.data.party, ...this.data.storage].find((entry) => entry.uid === uid);
+    if (!mon) return '';
+    const bag = this.data.heldItems ??= {};
+    if (item && !(bag[item] ?? 0)) return 'You don\'t have that item.';
+    if (mon.held) bag[mon.held] = (bag[mon.held] ?? 0) + 1;
+    const took = mon.held;
+    mon.held = item;
+    if (item) bag[item] = (bag[item] ?? 0) - 1;
+    return item ? `${monName(mon)} is now holding the ${HELD_ITEMS[item].name}.` : took ? `You took the ${HELD_ITEMS[took].name} from ${monName(mon)}.` : '';
+  }
+
+  buyHeld(item: HeldItemId): string {
+    const price = HELD_ITEMS[item].price;
+    if (this.data.money < price) return `The ${HELD_ITEMS[item].name} costs ₽${price.toLocaleString()}.`;
+    this.data.money -= price;
+    const bag = this.data.heldItems ??= {};
+    bag[item] = (bag[item] ?? 0) + 1;
+    return `${HELD_ITEMS[item].name} purchased! Give it to a Pokémon from the Party screen.`;
+  }
+
+  addHeld(item: HeldItemId, count = 1): void {
+    const bag = this.data.heldItems ??= {};
+    bag[item] = (bag[item] ?? 0) + count;
+  }
+
   /** Has this trainer (in this world) already been beaten? */
   beat(key: string): boolean { return (this.data.beaten ?? []).includes(`${this.data.seed}|${key}`); }
 
@@ -695,9 +788,13 @@ export class Game {
   startTrainerBattle(spec: TrainerSpec): boolean {
     if (this.battle || !this.data.party.some((mon) => mon.hp > 0)) return false;
     const party = spec.team.map(([id, level]) => makePokemon(id, Math.max(1, Math.min(100, level))));
+    // Gym leaders' aces hold a type booster; route trainers sometimes pack an Oran Berry.
+    if (spec.kind === 'gym-leader' && spec.badge) party[party.length - 1].held = boosterFor(spec.badge.type);
+    else if (spec.prize % 3 === 0) party[0].held = 'oran-berry';
     const first = party[0];
     if (!this.data.seen.includes(first.speciesId)) this.data.seen.push(first.speciesId);
     this.battle = { wild: first, log: `${spec.title} ${spec.name} sent out ${monName(first)}!`, playerStages: {}, wildStages: {}, playerConfusion: 0, wildConfusion: 0, playerSeeded: false, wildSeeded: false, playerProtected: false, wildProtected: false, playerCritBoost: false, wildCritBoost: false, playerAquaRing: false, wildAquaRing: false, playerWish: 0, wildWish: 0, lastPlayerDamage: 0, lastWildDamage: 0, lastPlayerDamageClass: null, lastWildDamageClass: null, trainer: { ...spec, party, index: 0 } };
+    this.battle.log += this.entered(this.lead, true) + this.entered(first, false);
     return true;
   }
 
@@ -709,6 +806,7 @@ export class Game {
     if (!this.data.seen.includes(chosen.id)) this.data.seen.push(chosen.id);
     if (wild.shiny && !this.data.shinySeen.includes(chosen.id)) this.data.shinySeen.push(chosen.id);
     this.battle = { wild, log: `A wild ${monName(wild)} appeared!`, playerStages: {}, wildStages: {}, playerConfusion: 0, wildConfusion: 0, playerSeeded: false, wildSeeded: false, playerProtected: false, wildProtected: false, playerCritBoost: false, wildCritBoost: false, playerAquaRing: false, wildAquaRing: false, playerWish: 0, wildWish: 0, lastPlayerDamage: 0, lastWildDamage: 0, lastPlayerDamageClass: null, lastWildDamageClass: null };
+    this.battle.log += this.entered(this.lead, true) + this.entered(wild, false);
     if (this.data.tracker && this.data.trackedSpeciesId === chosen.id) {
       const previous = this.data.trackedLocationIndex;
       const next = Math.floor(Math.random() * (TRACKER_REGION_OFFSETS.length - 1));
@@ -743,7 +841,9 @@ export class Game {
     if (this.ppFor(attacker, chosenMove) <= 0) return `${displayName(chosenMove.name)} has no PP left.`;
     const enemyMoves = this.movesFor(defender).filter((entry) => this.ppFor(defender, entry) > 0);
     const enemyMove = enemyMoves.length ? enemyMoves[Math.floor(Math.random() * enemyMoves.length)] : move(0);
-    const enemyFirst = enemyMove.priority > chosenMove.priority || (enemyMove.priority === chosenMove.priority && this.battleStat(defender, 5, false) > this.battleStat(attacker, 5, true));
+    const claw = (mon: Pokemon) => mon.held === 'quick-claw' && Math.random() < 0.2;
+    const playerClaw = claw(attacker), enemyClaw = !playerClaw && claw(defender);
+    const enemyFirst = enemyMove.priority > chosenMove.priority || (enemyMove.priority === chosenMove.priority && (enemyClaw || (!playerClaw && this.battleStat(defender, 5, false) > this.battleStat(attacker, 5, true))));
     let log = '';
     if (enemyFirst) {
       log = this.enemyTurn(enemyMove);
@@ -864,7 +964,7 @@ export class Game {
     this.battle.playerSeeded = false;
     this.battle.playerAquaRing = false;
     this.battle.playerCritBoost = false;
-    const log = this.endTurn(`Go, ${monName(mon)}! ${this.enemyTurn()}`);
+    const log = this.endTurn(`Go, ${monName(mon)}!${this.entered(mon, true)} ${this.enemyTurn()}`);
     if (this.battle) this.battle.log = log;
     return log;
   }
