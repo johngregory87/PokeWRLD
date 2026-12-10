@@ -1,5 +1,5 @@
 import './style.css';
-import { BALLS, BERRY_REGROW_HOURS, encounterMood, Game, isNocturnal, sellPrice, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData, NUGGET_PRICES } from './game';
+import { BALLS, BERRY_REGROW_HOURS, encounterMood, Game, isNocturnal, sellPrice, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData, NUGGET_PRICES, xpForLevel, NATURES, natureEffect, STAT_NAMES, stat, EV_TOTAL_MAX } from './game';
 import { dexNumber, displayName, encounterPool, habitat as speciesHabitat, isReleased, minimumWildLevel, rarityOf, RELEASED_COUNT, RELEASED_SPECIES, releasedId, ROSTER_VERSION, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { doorstep, REGION_SIZE, World, type Settlement, type Biome, type Building, type Tile, type TraderSite } from './world';
 import { MapView, MAP_CELL, cellsAround } from './map';
@@ -869,13 +869,31 @@ function monCard(mon: Pokemon, actions: string, options: { moves?: boolean; lead
     <div class="mon-info">
       <div class="mon-name">${shinyMark(mon.shiny)}${displayName(entry.name)}${options.lead ? '<span class="lead-badge">Lead</span>' : ''}${statusChip(mon.status)}<span class="mon-level">Lv ${mon.level}</span></div>
       <div class="types">${entry.types.map(typeChip).join('')}</div>
-      <div class="mon-extra"><span title="${ABILITIES[abilityOf(mon.speciesId)].text}">✦ ${ABILITIES[abilityOf(mon.speciesId)].name}</span>${mon.held ? `<span title="${HELD_ITEMS[mon.held].text}">🎒 ${HELD_ITEMS[mon.held].name}</span>` : ''}</div>
+      <div class="mon-extra"><span title="${ABILITIES[abilityOf(mon.speciesId)].text}">✦ ${ABILITIES[abilityOf(mon.speciesId)].name}</span>${natureChip(mon)}${mon.held ? `<span title="${HELD_ITEMS[mon.held].text}">🎒 ${HELD_ITEMS[mon.held].name}</span>` : ''}</div>
+      <div class="mon-statline">${statLine(mon)}</div>
       <div class="mon-stat"><span>HP</span><span>${mon.hp} / ${maxHp(mon)}</span></div>${health(mon)}
       <div class="mon-stat"><span>XP</span><span>${xpProgress(mon).earned} / ${xpProgress(mon).needed} to Lv ${mon.level + 1}</span></div>${experience(mon)}
       ${options.moves ? `<div class="move-list">${game.movesFor(mon).map((m) => `<span class="move-pill" style="--type:${typeColour(m.type)}">${displayName(m.name)} <small>${game.ppFor(mon, m)}/${m.pp}</small></span>`).join('')}</div>` : ''}
     </div>
     ${actions ? `<div class="mon-actions">${actions}</div>` : ''}
   </article>`;
+}
+
+/** Nature, stats and effort values, on the Party card. */
+function natureChip(mon: Pokemon): string {
+  const effect = natureEffect(mon.nature);
+  const short = ['HP', 'Atk', 'Def', 'SpA', 'SpD', 'Spe'];
+  const stats = [`HP ${maxHp(mon)}`, ...[1, 2, 3, 4, 5].map((i) => `${short[i]} ${stat(mon, i)}${effect?.up === i ? '↑' : effect?.down === i ? '↓' : ''}`)].join(' · ');
+  const evTotal = (mon.evs ?? []).reduce((sum, value) => sum + value, 0);
+  const name = mon.nature === undefined ? 'No nature' : NATURES[mon.nature];
+  const detail = effect ? `+${STAT_NAMES[effect.up]}, −${STAT_NAMES[effect.down]}` : 'Neutral';
+  return `<span title="${name}: ${detail}. ${stats}. Effort values: ${evTotal}/${EV_TOTAL_MAX}.">☯ ${name}</span>`;
+}
+
+function statLine(mon: Pokemon): string {
+  const effect = natureEffect(mon.nature);
+  const short = ['HP', 'Atk', 'Def', 'SpA', 'SpD', 'Spe'];
+  return [1, 2, 3, 4, 5].map((i) => `<span class="${effect?.up === i ? 'up' : effect?.down === i ? 'down' : ''}">${short[i]} ${stat(mon, i)}</span>`).join('');
 }
 
 /** Nuggets you can sell to the shopkeeper. */
@@ -1323,7 +1341,7 @@ function devAction(action: string, target: HTMLElement): void {
     showMessage(`${monName(mon)} (Lv ${level}) joined your ${d.party.includes(mon) ? 'party' : 'PC storage'}.`);
   } else if (action === 'dev-heal') { for (const mon of d.party) { mon.hp = maxHp(mon); mon.status = null; } showMessage('Party fully healed.'); }
   else if (action === 'dev-hurt') { for (const mon of d.party) mon.hp = Math.max(1, Math.floor(maxHp(mon) * 0.3)); showMessage('Party hurt to 30% HP.'); }
-  else if (action === 'dev-levelup') { for (const mon of d.party) { const ratio = mon.hp / maxHp(mon); mon.level = Math.min(100, mon.level + 5); mon.xp = mon.level ** 3; mon.hp = Math.max(mon.hp > 0 ? 1 : 0, Math.round(maxHp(mon) * ratio)); } showMessage('Party gained 5 levels.'); }
+  else if (action === 'dev-levelup') { for (const mon of d.party) { const ratio = mon.hp / maxHp(mon); mon.level = Math.min(100, mon.level + 5); mon.xp = xpForLevel(mon.speciesId, mon.level); mon.hp = Math.max(mon.hp > 0 ? 1 : 0, Math.round(maxHp(mon) * ratio)); } showMessage('Party gained 5 levels.'); }
   else if (action === 'dev-time') { d.time = Math.floor((d.time ?? 0) / 24) * 24 + Number(value); showMessage(`Time set to ${clockText(Number(value))}.`); }
   else if (action === 'dev-weather') { forcedWeather = (value || null) as Weather | null; if (forcedWeather) { weatherNow = forcedWeather; weatherStrength = 1; } showMessage(value ? `Weather set to ${WEATHER_LABELS[value as Weather]}.` : 'Weather back to normal.'); }
   else if (action === 'dev-dex') { for (const entry of RELEASED_SPECIES) if (!d.seen.includes(entry.id)) d.seen.push(entry.id); showMessage('Every Pokémon is now marked as seen.'); }

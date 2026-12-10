@@ -8,6 +8,12 @@ export interface Species {
   stats: number[];
   weight: number;
   captureRate: number;
+  /** Experience group: 1 slow, 2 medium, 3 fast, 4 medium-slow, 5 erratic, 6 fluctuating. */
+  growthRate: number;
+  /** Base experience yield (used in the XP formula). */
+  baseExp: number;
+  /** Effort values given when defeated: HP, Atk, Def, SpA, SpD, Spe. */
+  evYield: number[];
   evolvesFrom: number | null;
   legendary: boolean;
   mythical: boolean;

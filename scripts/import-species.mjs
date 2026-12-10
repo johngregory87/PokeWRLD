@@ -27,6 +27,13 @@ for (const row of statRows) {
   if (!statsByForm.has(id)) statsByForm.set(id, []);
   statsByForm.get(id)[Number(row.stat_id) - 1] = Number(row.base_stat);
 }
+const baseExpByForm = new Map(pokemonRows.map((row) => [Number(row.id), Number(row.base_experience) || 0]));
+const effortByForm = new Map();
+for (const row of statRows) {
+  const id = Number(row.pokemon_id);
+  if (!effortByForm.has(id)) effortByForm.set(id, [0, 0, 0, 0, 0, 0]);
+  effortByForm.get(id)[Number(row.stat_id) - 1] = Number(row.effort);
+}
 const typesByForm = new Map();
 for (const row of typeRows) {
   const id = Number(row.pokemon_id);
@@ -102,6 +109,9 @@ const species = speciesRows.map((row) => {
     stats,
     weight: weightsByForm.get(form),
     captureRate: Number(row.capture_rate),
+    growthRate: Number(row.growth_rate_id) || 2,
+    baseExp: baseExpByForm.get(form) || Math.round(stats.reduce((sum, value) => sum + value, 0) * 0.35),
+    evYield: effortByForm.get(form) ?? [0, 0, 0, 0, 0, 0],
     evolvesFrom: row.evolves_from_species_id ? Number(row.evolves_from_species_id) : null,
     legendary: row.is_legendary === '1',
     mythical: row.is_mythical === '1',
@@ -121,6 +131,9 @@ for (const [name, type] of [['browt', 'grass'], ['pombon', 'fire'], ['gecqua', '
     stats: [45, 50, 50, 50, 50, 50], // clearly marked temporary game balance values
     weight: 10,
     captureRate: 45,
+    growthRate: 4,
+    baseExp: 64,
+    evYield: [0, 0, 0, 0, 0, 1],
     evolvesFrom: null,
     legendary: false,
     mythical: false,

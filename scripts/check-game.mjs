@@ -3,7 +3,7 @@ import { build } from 'esbuild';
 
 const result = await build({ entryPoints: ['src/game.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
 const encoded = Buffer.from(result.outputFiles[0].contents).toString('base64');
-const { BALLS, Game, makePokemon, sellPrice, maxHp, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, FISHING_SPECIES_IDS, xpProgress } = await import(`data:text/javascript;base64,${encoded}`);
+const { BALLS, Game, makePokemon, sellPrice, maxHp, NATURES, stat, experienceFor, gainEffort, xpForLevel, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, FISHING_SPECIES_IDS, xpProgress } = await import(`data:text/javascript;base64,${encoded}`);
 const controlsBuild = await build({ entryPoints: ['src/controls.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
 const controlsEncoded = Buffer.from(controlsBuild.outputFiles[0].contents).toString('base64');
 // Sell prices: rarer, stronger, higher-level and shiny Pokémon are worth more.
@@ -161,8 +161,10 @@ try {
   assert.ok(RARITY_WEIGHT.common > RARITY_WEIGHT.uncommon && RARITY_WEIGHT.uncommon > RARITY_WEIGHT.rare && RARITY_WEIGHT.rare > RARITY_WEIGHT['very rare'] && RARITY_WEIGHT['very rare'] > RARITY_WEIGHT.legendary && RARITY_WEIGHT.legendary > RARITY_WEIGHT.mythical);
   const trainee = Game.fresh('xp-check', 1);
   trainee.data.party[0] = makePokemon(1, 15);
-  trainee.lead.xp = 16 ** 3 - 1;
-  assert.deepEqual(xpProgress(trainee.lead), { earned: 720, needed: 721, percent: 720 / 721 * 100 });
+  // Bulbasaur is Medium Slow: 2,035 XP at level 15, 2,535 at level 16.
+  assert.equal(trainee.lead.xp, 2035);
+  trainee.lead.xp = 2535 - 1;
+  assert.deepEqual(xpProgress(trainee.lead), { earned: 499, needed: 500, percent: 499 / 500 * 100 });
   assert.ok(trainee.beginEncounter(0, 0, 'grass'));
   trainee.battle.wild.hp = 1;
   const winLog = trainee.attack(trainee.movesFor(trainee.lead).find((entry) => entry.power > 0).id);
@@ -170,7 +172,7 @@ try {
   assert.match(winLog, /reached level 16/);
   assert.match(winLog, /Ready to evolve in Party/);
   assert.equal(trainee.lead.level, 16);
-  assert.ok(trainee.lead.xp > 16 ** 3 - 1);
+  assert.ok(trainee.lead.xp >= 2535);
   assert.ok(trainee.evolutionOptions(trainee.lead).some((entry) => entry.id === 2));
   assert.match(trainee.evolve(trainee.lead.uid, 2), /evolved into Ivysaur/);
   const leveled = Game.fresh('level-check', 4);
@@ -433,11 +435,11 @@ try {
       g.data.party[0] = makePokemon(mine, level);
       g.startWildBattle(species(theirs));
       g.battle.wild = makePokemon(theirs, level);
-      for (const mon of [g.data.party[0], g.battle.wild]) { mon.ivs = [31, 31, 31, 31, 31, 31]; mon.hp = maxHp(mon); }
+      for (const mon of [g.data.party[0], g.battle.wild]) { mon.ivs = [31, 31, 31, 31, 31, 31]; mon.nature = 0; mon.hp = maxHp(mon); }
       return g;
     };
     // Stats use the real formula: a level-50 Charizard with perfect IVs has 153 HP.
-    const zard = makePokemon(6, 50); zard.ivs = [31, 31, 31, 31, 31, 31];
+    const zard = makePokemon(6, 50); zard.ivs = [31, 31, 31, 31, 31, 31]; zard.nature = 0;
     assert.equal(maxHp(zard), 153);
     assert.equal(makePokemon(25, 10).ivs.length, 6);
     // Damage: Water Gun on Charmander (super effective) vs on Bulbasaur (resisted).
@@ -478,6 +480,47 @@ try {
       for (let i = 0; i < 200; i++) { const g = setup(19, 16, 20); worst = Math.max(worst, g.attackDamage(g.data.party[0], g.battle.wild, move(33), true, 40) / maxHp(g.battle.wild)); }
       assert.ok(worst < 0.7, `Tackle did ${Math.round(worst * 100)}% to a same-level Pidgey`);
     }
+    Math.random = () => 0;
+  }
+  // Natures, effort values, experience and trainer AI.
+  {
+    const adamant = makePokemon(6, 50); adamant.ivs = [31, 31, 31, 31, 31, 31]; adamant.nature = NATURES.indexOf('Adamant');
+    const hardy = { ...adamant, nature: NATURES.indexOf('Hardy') };
+    assert.equal(stat(hardy, 1), 104, 'Level-50 Charizard Attack (31 IV, neutral)');
+    assert.equal(stat(adamant, 1), 114, 'Adamant raises Attack by 10%');
+    assert.equal(stat(adamant, 3), Math.floor(stat(hardy, 3) * 0.9), 'Adamant lowers Sp. Atk');
+    // EVs: Pidgey gives 1 Speed EV; totals cap at 252 per stat and 510 overall.
+    const trainee = makePokemon(25, 20);
+    gainEffort(trainee, makePokemon(16, 5));
+    assert.deepEqual(trainee.evs, [0, 0, 0, 0, 0, 1]);
+    trainee.evs = [0, 0, 0, 0, 0, 252];
+    gainEffort(trainee, makePokemon(16, 5));
+    assert.equal(trainee.evs[5], 252);
+    trainee.evs = [252, 252, 0, 0, 0, 5];
+    gainEffort(trainee, makePokemon(16, 5));
+    assert.equal(trainee.evs.reduce((a, b) => a + b, 0), 510);
+    const strong = makePokemon(25, 50); strong.ivs = [31, 31, 31, 31, 31, 31]; strong.nature = 0;
+    const before = stat(strong, 5);
+    strong.evs = [0, 0, 0, 0, 0, 252];
+    assert.equal(stat(strong, 5), 142, 'Pikachu with 31 IV and 252 EVs has 142 Speed at level 50');
+    assert.equal(before, 110);
+    // Gen 5 experience: a level-10 Pidgey beaten by a level-10 Pokémon gives 101 XP; more from a trainer, less when you outlevel it.
+    assert.equal(experienceFor(makePokemon(16, 10), makePokemon(25, 10), false), 101);
+    assert.ok(experienceFor(makePokemon(16, 10), makePokemon(25, 10), true) > 140);
+    assert.ok(experienceFor(makePokemon(16, 10), makePokemon(25, 40), false) < 40);
+    assert.equal(xpForLevel(1, 100), 1059860, 'Medium Slow total at 100');
+    assert.equal(xpForLevel(129, 100), 1250000, 'Magikarp is Slow');
+    // Trainers pick the super-effective knockout over a weak move.
+    Math.random = originalRandom;
+    let smart = 0;
+    for (let i = 0; i < 20; i++) {
+      const g = Game.fresh('ai', 4);
+      g.data.party[0] = makePokemon(4, 20);
+      assert.ok(g.startTrainerBattle({ key: 'ai', name: 'Misty', title: 'Gym Leader', outfit: 8, team: [[121, 30]], prize: 1, kind: 'gym-leader', intro: '', defeat: '' }));
+      const pick = g.chooseEnemyMove();
+      if (pick.type === 'water' || pick.type === 'psychic') smart++;
+    }
+    assert.ok(smart >= 18, `Starmie should go for Water/Psychic moves against Charmander: ${smart}/20`);
     Math.random = () => 0;
   }
   // Nuggets go in the bag and are sold at a Poké Mart.

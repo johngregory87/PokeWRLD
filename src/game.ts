@@ -30,6 +30,10 @@ export interface Pokemon {
   held?: HeldItemId | null;
   /** Individual values (0–31) for HP, Attack, Defense, Sp. Atk, Sp. Def, Speed. Older Pokémon count as 15s. */
   ivs?: number[];
+  /** Effort values earned in battle (max 252 per stat, 510 in all). */
+  evs?: number[];
+  /** Nature (0–24, see NATURES). Older Pokémon have none, which counts as neutral. */
+  nature?: number;
 }
 
 export interface SaveData {
@@ -192,14 +196,75 @@ const favouredBiomes: Record<string, Biome[]> = {
   steel: ['mountain', 'desert'], fairy: ['meadow', 'forest'],
 };
 
-/** The main-series stat formulas (no EVs or natures), with each Pokémon's own IVs. */
+/** The 25 natures, in the games' order: each raises one stat by 10% and lowers another (or neither). */
+export const NATURES = ['Hardy', 'Lonely', 'Brave', 'Adamant', 'Naughty', 'Bold', 'Docile', 'Relaxed', 'Impish', 'Lax', 'Timid', 'Hasty', 'Serious', 'Jolly', 'Naive', 'Modest', 'Mild', 'Quiet', 'Bashful', 'Rash', 'Calm', 'Gentle', 'Sassy', 'Careful', 'Quirky'] as const;
+/** Nature rows/columns run Attack, Defense, Speed, Sp. Atk, Sp. Def — as stat indices: */
+const NATURE_STATS = [1, 2, 5, 3, 4];
+export const STAT_NAMES = ['HP', 'Attack', 'Defense', 'Sp. Atk', 'Sp. Def', 'Speed'];
+export function natureEffect(nature: number | undefined): { up: number; down: number } | null {
+  if (nature === undefined) return null;
+  const up = NATURE_STATS[Math.floor(nature / 5)], down = NATURE_STATS[nature % 5];
+  return up === down ? null : { up, down };
+}
+export const EV_STAT_MAX = 252;
+export const EV_TOTAL_MAX = 510;
+
+/** The main-series stat formulas, with each Pokémon's own IVs, EVs and nature. */
 export function hpAt(mon: Pokemon, level: number): number {
-  return Math.floor(((2 * species(mon.speciesId).stats[0] + (mon.ivs?.[0] ?? 15)) * level) / 100) + level + 10;
+  if (mon.speciesId === 292) return 1; // Shedinja
+  return Math.floor(((2 * species(mon.speciesId).stats[0] + (mon.ivs?.[0] ?? 15) + Math.floor((mon.evs?.[0] ?? 0) / 4)) * level) / 100) + level + 10;
 }
 export function maxHp(mon: Pokemon): number { return hpAt(mon, mon.level); }
 
-function stat(mon: Pokemon, index: number): number {
-  return Math.floor(((2 * species(mon.speciesId).stats[index] + (mon.ivs?.[index] ?? 15)) * mon.level) / 100) + 5;
+export function stat(mon: Pokemon, index: number): number {
+  const raw = Math.floor(((2 * species(mon.speciesId).stats[index] + (mon.ivs?.[index] ?? 15) + Math.floor((mon.evs?.[index] ?? 0) / 4)) * mon.level) / 100) + 5;
+  const effect = natureEffect(mon.nature);
+  return Math.floor(raw * (effect?.up === index ? 1.1 : effect?.down === index ? 0.9 : 1));
+}
+
+/** Total experience needed to reach a level, by the species' experience group (as in the games). */
+export function xpForLevel(speciesId: number, level: number): number {
+  const n = Math.max(1, Math.min(100, level));
+  if (n === 1) return 0;
+  const cube = n ** 3;
+  switch (species(speciesId).growthRate) {
+    case 1: return Math.floor(5 * cube / 4);
+    case 3: return Math.floor(4 * cube / 5);
+    case 4: return Math.max(0, Math.floor(6 * cube / 5 - 15 * n * n + 100 * n - 140));
+    case 5: return n <= 50 ? Math.floor(cube * (100 - n) / 50) : n <= 68 ? Math.floor(cube * (150 - n) / 100) : n <= 98 ? Math.floor(cube * Math.floor((1911 - 10 * n) / 3) / 500) : Math.floor(cube * (160 - n) / 100);
+    case 6: return n <= 15 ? Math.floor(cube * (Math.floor((n + 1) / 3) + 24) / 50) : n <= 36 ? Math.floor(cube * (n + 14) / 50) : Math.floor(cube * (Math.floor(n / 2) + 32) / 50);
+    default: return cube;
+  }
+}
+
+/** Experience for defeating a Pokémon (Gen 5 formula, which scales with the level gap). */
+export function experienceFor(defeated: Pokemon, winner: Pokemon, trainer: boolean): number {
+  const L = defeated.level, Lp = winner.level;
+  const base = species(defeated.speciesId).baseExp * L / 5 * (trainer ? 1.5 : 1);
+  const scaled = Math.floor(base * Math.pow((2 * L + 10) / (L + Lp + 10), 2.5)) + 1;
+  return Math.floor(scaled * (winner.held === 'lucky-egg' ? 1.5 : 1));
+}
+
+/** Gain levels from experience; returns whether it levelled. Max HP growth is added to current HP. */
+export function applyExperience(mon: Pokemon, xp: number): boolean {
+  const oldLevel = mon.level, oldMax = maxHp(mon);
+  mon.xp += xp;
+  while (mon.level < 100 && mon.xp >= xpForLevel(mon.speciesId, mon.level + 1)) mon.level++;
+  if (mon.level >= 100) mon.xp = Math.min(mon.xp, xpForLevel(mon.speciesId, 100));
+  if (mon.level > oldLevel && mon.hp > 0) mon.hp += maxHp(mon) - oldMax;
+  return mon.level > oldLevel;
+}
+
+/** Effort values for beating a Pokémon. */
+export function gainEffort(mon: Pokemon, defeated: Pokemon): void {
+  const yieldValues = species(defeated.speciesId).evYield ?? [];
+  const evs = mon.evs ??= [0, 0, 0, 0, 0, 0];
+  const oldMax = maxHp(mon);
+  for (let i = 0; i < 6; i++) {
+    const room = Math.min(EV_STAT_MAX - evs[i], EV_TOTAL_MAX - evs.reduce((sum, value) => sum + value, 0));
+    evs[i] += Math.max(0, Math.min(room, yieldValues[i] ?? 0));
+  }
+  if (mon.hp > 0) mon.hp = Math.min(maxHp(mon), mon.hp + maxHp(mon) - oldMax);
 }
 
 /** Moves that need a turn to charge (the semi-invulnerable ones hide the user while they do). */
@@ -217,7 +282,7 @@ const SELF_KO_MOVES = new Set(['self-destruct', 'explosion', 'misty-explosion'])
 const PROTECT_MOVES = new Set(['protect', 'detect', 'kings-shield', 'spiky-shield', 'baneful-bunker', 'obstruct', 'silk-trap', 'burning-bulwark']);
 
 export function makePokemon(speciesId: number, level: number, shiny = false): Pokemon {
-  const mon: Pokemon = { uid: crypto.randomUUID(), speciesId, level, xp: level ** 3, hp: 0, shiny, pp: {}, status: null, statusTurns: 0, ivs: Array.from({ length: 6 }, () => Math.floor(Math.random() * 32)) };
+  const mon: Pokemon = { uid: crypto.randomUUID(), speciesId, level, xp: xpForLevel(speciesId, level), hp: 0, shiny, pp: {}, status: null, statusTurns: 0, ivs: Array.from({ length: 6 }, () => Math.floor(Math.random() * 32)), evs: [0, 0, 0, 0, 0, 0], nature: Math.floor(Math.random() * 25) };
   mon.hp = maxHp(mon);
   return mon;
 }
@@ -225,8 +290,8 @@ export function makePokemon(speciesId: number, level: number, shiny = false): Po
 export function monName(mon: Pokemon): string { return `${mon.shiny ? 'Shiny ' : ''}${displayName(species(mon.speciesId).name)}`; }
 
 export function xpProgress(mon: Pokemon): { earned: number; needed: number; percent: number } {
-  const base = mon.level ** 3;
-  const needed = (mon.level + 1) ** 3 - base;
+  const base = xpForLevel(mon.speciesId, mon.level);
+  const needed = Math.max(1, xpForLevel(mon.speciesId, mon.level + 1) - base);
   const earned = Math.max(0, Math.min(needed, mon.xp - base));
   return { earned, needed, percent: earned / needed * 100 };
 }
@@ -238,7 +303,25 @@ export class Game {
   data: SaveData;
   battle: Battle | null = null;
 
-  constructor(data: SaveData) { this.data = data; }
+  constructor(data: SaveData) {
+    this.data = data;
+    // Experience groups arrived later: keep every Pokémon at its level, with XP inside that level's range.
+    for (const mon of [...(data.party ?? []), ...(data.storage ?? [])]) {
+      if (!mon?.speciesId) continue;
+      const floor = xpForLevel(mon.speciesId, mon.level), next = mon.level >= 100 ? floor : xpForLevel(mon.speciesId, mon.level + 1) - 1;
+      mon.xp = Math.max(floor, Math.min(next, mon.xp ?? floor));
+      // Pokémon from before natures and IVs get their own, picked from their ID so they never change.
+      if (mon.nature === undefined || !mon.ivs) {
+        let h = 2166136261;
+        for (const ch of String(mon.uid)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
+        const next = () => { h ^= h >>> 13; h = Math.imul(h, 0x5bd1e995); h ^= h >>> 15; return (h >>> 0) / 4294967296; };
+        mon.nature ??= Math.floor(next() * 25);
+        mon.ivs ??= Array.from({ length: 6 }, () => Math.floor(next() * 32));
+        mon.evs ??= [0, 0, 0, 0, 0, 0];
+        mon.hp = Math.min(mon.hp, maxHp(mon));
+      }
+    }
+  }
 
   static fresh(seed: string, starterId: number | null = randomStarter(), starterShiny = false, trainerName = 'Trainer'): Game {
     if (starterId === null) {
@@ -566,13 +649,64 @@ export class Game {
     return `${name}. ${messages.join(' ')}`;
   }
 
+  /** Rough damage a move would do (average roll, no critical) — for the trainer AI. */
+  private estimateDamage(attacker: Pokemon, defender: Pokemon, chosen: Move, player: boolean): number {
+    const effectiveness = typeEffectiveness(chosen.type, species(defender.speciesId).types);
+    if (effectiveness === 0 || chosen.damageClass === 'status') return 0;
+    if (chosen.category === 'ohko') return defender.level > attacker.level ? 0 : defender.hp * (30 + attacker.level - defender.level) / 100;
+    const power = this.variablePower(attacker, defender, chosen, player);
+    if (!power) return 0;
+    if (chosen.type === 'ground' && abilityOf(defender.speciesId) === 'levitate') return 0;
+    const physical = chosen.damageClass === 'physical';
+    const base = Math.floor(Math.floor(Math.floor(2 * attacker.level / 5 + 2) * power * this.battleStat(attacker, physical ? 1 : 3, player) / this.battleStat(defender, physical ? 2 : 4, !player)) / 50) + 2;
+    const stab = species(attacker.speciesId).types.includes(chosen.type) ? (abilityOf(attacker.speciesId) === 'adaptability' ? 2 : 1.5) : 1;
+    const hits = (chosen.minHits + chosen.maxHits) / 2;
+    const slow = CHARGE_MOVES[chosen.name] || RECHARGE_MOVES.has(chosen.name) ? 0.55 : 1;
+    return base * 0.925 * stab * effectiveness * hits * slow * ((chosen.accuracy ?? 100) / 100);
+  }
+
+  /**
+   * Wild Pokémon pick moves at random. Trainers think: they go for a knockout, favour super-effective
+   * and same-type moves, avoid moves that can't work, and use a status move now and then.
+   */
+  private chooseEnemyMove(): Move {
+    const attacker = this.battle!.wild, defender = this.lead;
+    const available = this.movesFor(attacker).filter((entry) => this.ppFor(attacker, entry) > 0);
+    if (!available.length) return move(0);
+    if (!this.battle!.trainer) return available[Math.floor(Math.random() * available.length)];
+    const leader = this.battle!.trainer.kind === 'gym-leader';
+    const scored = available.map((entry) => {
+      let score: number;
+      if (entry.damageClass === 'status') {
+        const ailment = entry.ailment !== 'none' && entry.ailment !== 'confusion' && entry.ailment !== 'leech-seed';
+        const types = species(defender.speciesId).types;
+        const immune = (entry.ailment === 'burn' && types.includes('fire')) || (entry.ailment === 'poison' && (types.includes('poison') || types.includes('steel'))) || (entry.ailment === 'paralysis' && (types.includes('electric') || (entry.name === 'thunder-wave' && types.includes('ground'))));
+        if (ailment) score = defender.status || immune ? 0 : defender.hp / maxHp(defender) * 45;
+        else if (entry.healing > 0 || entry.name === 'rest') score = attacker.hp < maxHp(attacker) / 2 ? 60 : 0;
+        else if (entry.statChanges.length) {
+          const self = entry.target === 7 || entry.target === 8;
+          const stages = this.stages(!self);
+          const maxed = entry.statChanges.every(([id, amount]) => Math.abs((stages[id] ?? 0) + amount) > 6 || (amount > 0 ? (stages[id] ?? 0) >= 2 : (stages[id] ?? 0) <= -2));
+          score = maxed ? 0 : attacker.hp / maxHp(attacker) * 30;
+        } else score = 15;
+      } else {
+        const damage = this.estimateDamage(attacker, defender, entry, false);
+        score = damage / Math.max(1, defender.hp) * 100;
+        if (damage >= defender.hp) score += 100 + entry.priority * 20;
+        if (SELF_KO_MOVES.has(entry.name)) score = attacker.hp < maxHp(attacker) / 4 ? score : score * 0.2;
+      }
+      return { entry, score: score * (leader ? 0.95 + Math.random() * 0.1 : 0.8 + Math.random() * 0.4) };
+    });
+    scored.sort((a, b) => b.score - a.score);
+    return scored[0].score > 0 ? scored[0].entry : available[Math.floor(Math.random() * available.length)];
+  }
+
   private enemyTurn(chosenMove?: Move): string {
     if (!this.battle) return '';
     const defender = this.lead;
     const attacker = this.battle.wild;
-    const available = this.movesFor(attacker).filter((entry) => this.ppFor(attacker, entry) > 0);
     const charging = this.battle.wildCharge;
-    const chosen = charging !== undefined ? move(charging) : chosenMove ?? (available.length ? available[Math.floor(Math.random() * available.length)] : move(0));
+    const chosen = charging !== undefined ? move(charging) : chosenMove ?? this.chooseEnemyMove();
     const log = this.useMove(attacker, defender, chosen, false);
     // Both down (e.g. Explosion): if that was your last Pokémon, you black out.
     if (attacker.hp === 0 && defender.hp === 0 && !this.data.party.some((mon) => mon.hp > 0)) return this.playerFaint(defender, log);
@@ -613,13 +747,12 @@ export class Game {
     // A beaten legendary flees, and returns the next day.
     const legend = this.battle?.legend;
     if (legend) (this.data.legends ??= {})[`${this.data.seed}|${legend}`] = Math.floor((this.data.time ?? 0) / 24) + 1;
-    const xpGain = Math.round(defender.level * 12 * (attacker.held === 'lucky-egg' ? 1.5 : 1));
+    const xpGain = experienceFor(defender, attacker, false);
     const moneyGain = 30 + defender.level * 5;
-    attacker.xp += xpGain;
-    this.data.money += moneyGain;
     const oldLevel = attacker.level;
-    while (attacker.xp >= (attacker.level + 1) ** 3) attacker.level++;
-    if (attacker.level > oldLevel) attacker.hp += maxHp(attacker) - hpAt(attacker, oldLevel);
+    gainEffort(attacker, defender);
+    applyExperience(attacker, xpGain);
+    this.data.money += moneyGain;
     this.battle = null;
     const readyToEvolve = attacker.level > oldLevel && this.evolutionOptions(attacker).some((entry) => entry.evolution?.trigger !== 'use-item' && entry.evolution?.trigger !== 'trade');
     return `${log} ${legend ? `${monName(defender)} fled! It might return tomorrow.` : `Wild ${monName(defender)} fainted.`} Gained ${xpGain} XP and ₽${moneyGain}${attacker.level > oldLevel ? `, and reached level ${attacker.level}` : ''}${readyToEvolve ? '. Ready to evolve in Party' : ''}.`;
@@ -627,12 +760,9 @@ export class Game {
 
   /** XP for beating one of a trainer's Pokémon (a bit more than wild ones). */
   private award(attacker: Pokemon, defender: Pokemon): { xp: number; levelled: boolean } {
-    const xp = Math.round(defender.level * 12 * 1.5 * (attacker.held === 'lucky-egg' ? 1.5 : 1));
-    const oldLevel = attacker.level;
-    attacker.xp += xp;
-    while (attacker.xp >= (attacker.level + 1) ** 3) attacker.level++;
-    if (attacker.level > oldLevel) attacker.hp += maxHp(attacker) - hpAt(attacker, oldLevel);
-    return { xp, levelled: attacker.level > oldLevel };
+    const xp = experienceFor(defender, attacker, true);
+    gainEffort(attacker, defender);
+    return { xp, levelled: applyExperience(attacker, xp) };
   }
 
   private trainerMonFaint(attacker: Pokemon, defender: Pokemon, log: string, trainer: NonNullable<Battle['trainer']>): string {
@@ -959,8 +1089,7 @@ export class Game {
     const chosenMove = forced !== undefined ? move(forced) : this.movesFor(attacker).find((entry) => entry.id === moveId);
     if (!chosenMove) return 'That move is unavailable.';
     if (forced === undefined && !this.battle.playerRecharge && this.ppFor(attacker, chosenMove) <= 0) return `${displayName(chosenMove.name)} has no PP left.`;
-    const enemyMoves = this.movesFor(defender).filter((entry) => this.ppFor(defender, entry) > 0);
-    const enemyMove = this.battle.wildCharge !== undefined ? move(this.battle.wildCharge) : enemyMoves.length ? enemyMoves[Math.floor(Math.random() * enemyMoves.length)] : move(0);
+    const enemyMove = this.battle.wildCharge !== undefined ? move(this.battle.wildCharge) : this.chooseEnemyMove();
     const claw = (mon: Pokemon) => mon.held === 'quick-claw' && Math.random() < 0.2;
     const playerClaw = claw(attacker), enemyClaw = !playerClaw && claw(defender);
     const enemySpeed = this.battleStat(defender, 5, false), playerSpeed = this.battleStat(attacker, 5, true);
