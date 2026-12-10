@@ -1,8 +1,8 @@
 import './style.css';
 import { BALLS, BERRY_REGROW_HOURS, encounterMood, Game, isNocturnal, sellPrice, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData, NUGGET_PRICES } from './game';
 import { dexNumber, displayName, encounterPool, habitat as speciesHabitat, isReleased, minimumWildLevel, rarityOf, RELEASED_COUNT, RELEASED_SPECIES, releasedId, ROSTER_VERSION, SPECIES_COUNT, species, STARTER_IDS } from './species';
-import { doorstep, World, type Biome, type Building, type Tile, type TraderSite } from './world';
-import { MapView, cellsAround } from './map';
+import { doorstep, REGION_SIZE, World, type Settlement, type Biome, type Building, type Tile, type TraderSite } from './world';
+import { MapView, MAP_CELL, cellsAround } from './map';
 import { ABILITIES, abilityOf, HELD_ITEMS, type HeldItemId } from './abilities';
 import { questFor, questSummary, residentName, REWARD_NAMES, type Quest } from './quests';
 import { legendFor, SHRINE_HINTS, type ShrineKind } from './legends';
@@ -964,13 +964,9 @@ function tradeOffer(trader: TraderSite): { request: number; offer: number; key: 
 }
 
 // ───────── Travel agency and trade centre ─────────
-const NEW_WORLD_FARE = 1000;
-const RETURN_FARE = 500;
 const TRADE_TRAINERS = ['Ava', 'Ben', 'Cleo', 'Dev', 'Esme', 'Finn', 'Gia', 'Hugo', 'Iris', 'Jude', 'Kai', 'Lena', 'Milo', 'Nia', 'Omar', 'Pip', 'Quinn', 'Rosa', 'Sam', 'Tara', 'Uma', 'Vic', 'Wren', 'Yusuf', 'Zoe'];
 const TRAINER_TITLES = ['Ace Trainer', 'Hiker', 'Swimmer', 'Collector', 'Bug Catcher', 'Breeder', 'Ranger', 'Camper', 'Scientist', 'Fisher', 'Picnicker', 'Veteran'];
 const TRAINER_COLOURS = ['#e2463f', '#2f6fcf', '#3f9a4a', '#e0a020', '#9b4ab5', '#2a8f8a', '#d0607a', '#6a5acd'];
-const PLACE_A = ['Amber', 'Azure', 'Cinder', 'Coral', 'Ember', 'Frost', 'Golden', 'Ivory', 'Jade', 'Lunar', 'Misty', 'Opal', 'Rose', 'Silver', 'Sunny', 'Velvet', 'Wild', 'Willow'];
-const PLACE_B = ['Isles', 'Reach', 'Highlands', 'Coast', 'Vale', 'Frontier', 'Expanse', 'Lowlands', 'Shores', 'Wilds', 'Basin', 'Heights'];
 
 function hashString(text: string): number {
   let hash = 2166136261;
@@ -984,62 +980,62 @@ function seededRandom(text: string): () => number {
 const gameDay = () => Math.floor((game.data.time ?? 0) / 24);
 const pick = <T,>(list: readonly T[], random: () => number): T => list[Math.floor(random() * list.length)];
 
-function regionName(seed: string): string {
-  const random = seededRandom(`region:${seed}`);
-  return `${pick(PLACE_A, random)} ${pick(PLACE_B, random)}`;
-}
-
-interface Destination { seed: string; name: string; town: string; biome: Biome; visited: boolean; landscape: string; cities: number }
-function destinationFor(seed: string, visited: boolean): Destination {
-  const there = new World(seed);
-  const town = there.settlementNear(1.5, 1.5);
-  // Survey the surrounding regions so each ticket describes the land you'll explore.
-  const counts = new Map<Biome, number>();
-  let cities = 0;
-  for (let rx = -3; rx <= 3; rx++) for (let rz = -3; rz <= 3; rz++) {
-    for (const [ox, oz] of [[20, 20], [70, 30], [40, 75]]) {
-      const biome = there.tile(rx * 96 + ox, rz * 96 + oz).biome;
-      if (biome !== 'ocean' && biome !== 'river' && biome !== 'coast') counts.set(biome, (counts.get(biome) ?? 0) + 1);
-    }
-    if (there.settlementAtGrid(rx, rz)?.kind === 'city') cities++;
+/** Towns and cities you've discovered (the ones shown on your map). */
+function discoveredTowns(): Settlement[] {
+  const cells = exploredCells();
+  const grids = new Set<string>();
+  for (const key of cells) {
+    const [cx, cz] = key.split(',').map(Number);
+    grids.add(`${Math.round((cx * MAP_CELL + MAP_CELL / 2) / REGION_SIZE)},${Math.round((cz * MAP_CELL + MAP_CELL / 2) / REGION_SIZE)}`);
   }
-  const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([biome]) => biome);
-  const main = ranked[0] ?? there.tile(1, 1).biome;
-  const landscape = ranked.slice(0, 3).map((biome) => BIOME_NAMES[biome].toLowerCase()).join(', ');
-  return { seed, name: regionName(seed), town: town?.name ?? 'the wilds', biome: main, visited, landscape: landscape ? landscape[0].toUpperCase() + landscape.slice(1) : 'Unknown lands', cities };
+  const towns: Settlement[] = [];
+  for (const key of grids) {
+    const [gx, gz] = key.split(',').map(Number);
+    const town = world.settlementAtGrid(gx, gz);
+    if (town && cells.has(`${Math.floor(town.x / MAP_CELL)},${Math.floor(town.z / MAP_CELL)}`)) towns.push(town);
+  }
+  return towns;
 }
 
-/** Three fresh worlds on sale today at this agency. */
-function ticketsToday(building: Building): Destination[] {
-  const random = seededRandom(`${game.data.seed}:${building.x},${building.z}:tickets:${gameDay()}`);
-  return Array.from({ length: 3 }, () => {
-    let seed = '';
-    for (let i = 0; i < 8; i++) seed += '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(random() * 32)];
-    return destinationFor(seed, false);
-  });
+/** Fares go up with distance: a short hop is cheap, the far side of the world costs a lot more. */
+function fareTo(from: { x: number; z: number }, to: Settlement): number {
+  const distance = Math.hypot(to.x - from.x, to.z - from.z);
+  return Math.max(200, Math.round((150 + distance * 1.2) / 50) * 50);
 }
 
-function travelTo(seed: string, fare: number): void {
+function compassPoint(dx: number, dz: number): string {
+  // North is −z, matching the compass.
+  const points = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+  const angle = Math.atan2(dx, -dz);
+  return points[((Math.round(angle / (Math.PI / 4)) % 8) + 8) % 8];
+}
+
+function travelToTown(gx: number, gz: number): void {
+  const here = activeBuilding;
+  const town = world.settlementAtGrid(gx, gz);
+  if (!here || !town) return;
+  const fare = fareTo(here, town);
   if (game.data.camp) { showMessage('You left your tent pitched! Go back and pack it up before travelling.'); return; }
   if (game.data.money < fare) { showMessage('You need a little more money for that ticket.'); return; }
-  if (seed === game.data.seed) return;
   game.data.money -= fare;
-  game.data.homeSeed ??= game.data.seed;
-  const previous = game.data.seed;
-  game.data.visitedWorlds = [previous, ...(game.data.visitedWorlds ?? []).filter((entry) => entry !== previous && entry !== seed)].slice(0, 8);
-  game.data.seed = seed;
-  game.data.x = 1.5; game.data.z = 1.5; game.data.heading = Math.PI;
-  game.data.inside = undefined;
-  game.data.harvested = {};
-  game.data.trackedLocationIndex = 0;
-  game.data.trackedMisses = 0;
-  const arrival = destinationFor(seed, true);
+  // Arrive outside the Pokémon Centre.
+  const centre = world.buildings(town).find((b) => b.kind === 'centre');
+  const step = centre ? doorstep(centre) : { x: town.x + 1.5, z: town.z + 1.5, heading: Math.PI };
   document.body.classList.add('travelling');
   audio.play('door');
+  closePanel();
   setTimeout(() => {
-    startSession(game.data);
-    save(true);
-    showMessage(`Welcome to the ${arrival.name}! You arrive in ${arrival.town}.`);
+    view.exitBuilding();
+    game.data.inside = undefined;
+    activeBuilding = null;
+    // Face the Pokémon Centre you've arrived at.
+    game.data.x = step.x; game.data.z = step.z; game.data.heading = step.heading + Math.PI;
+    view.setFacing(game.data.heading, true);
+    lastEnteredDoor = centre ?? null;
+    encounterDistance = 0;
+    revealAround();
+    save();
+    showMessage(`Welcome to ${town.name}! The ticket cost ₽${fare.toLocaleString()}.`);
   }, 700);
   setTimeout(() => document.body.classList.remove('travelling'), 2200);
 }
@@ -1607,19 +1603,23 @@ function renderPanel(): void {
         <p class="muted">You can wander up to ${CAMP_LEASH} steps from camp while it's pitched.</p>`,
       footer: `<button class="btn-primary" data-action="pack-tent">${icon('tent')}Pack up camp</button>` });
   } else if (panel === 'travel' && activeBuilding) {
-    const tickets = ticketsToday(activeBuilding);
-    const visited = (game.data.visitedWorlds ?? []).slice(0, 4).map((seed) => destinationFor(seed, true));
-    const ticket = (d: Destination) => {
-      const fare = d.visited ? RETURN_FARE : NEW_WORLD_FARE;
-      return `<div class="ticket"><div class="ticket-icon" style="--hud-accent:${BIOME_ACCENTS[d.biome]}">${biomeIcon(d.biome)}</div>
-        <div class="ticket-text"><strong>${d.name}</strong><small>${d.landscape}</small><small>${d.cities ? `${d.cities} cit${d.cities === 1 ? 'y' : 'ies'} nearby` : 'Towns only nearby'}</small><small class="ticket-seed">Seed ${d.seed}</small></div>
-        <button class="${d.visited ? '' : 'btn-primary'} btn-small" data-action="travel-go" data-seed="${d.seed}" data-fare="${fare}" ${game.data.money < fare ? 'disabled' : ''}>${d.visited ? 'Return' : 'Go'} · ₽${fare.toLocaleString()}</button></div>`;
+    const from = activeBuilding;
+    const current = world.settlementNear(from.x, from.z);
+    const towns = discoveredTowns().filter((t) => t !== current && !(current && t.x === current.x && t.z === current.z))
+      .sort((p, q) => Math.hypot(p.x - from.x, p.z - from.z) - Math.hypot(q.x - from.x, q.z - from.z));
+    const ticket = (t: Settlement) => {
+      const fare = fareTo(from, t);
+      const biome = world.tile(t.x, t.z).biome;
+      const distance = Math.round(Math.hypot(t.x - from.x, t.z - from.z));
+      const gx = Math.round(t.x / REGION_SIZE), gz = Math.round(t.z / REGION_SIZE);
+      return `<div class="ticket"><div class="ticket-icon" style="--hud-accent:${BIOME_ACCENTS[biome]}">${biomeIcon(biome)}</div>
+        <div class="ticket-text"><strong>${t.name}</strong><small>${t.kind === 'city' ? 'City' : 'Town'} · ${BIOME_NAMES[biome]}</small><small>${distance.toLocaleString()} paces ${compassPoint(t.x - from.x, t.z - from.z)}</small></div>
+        <button class="btn-primary btn-small" data-action="travel-go" data-gx="${gx}" data-gz="${gz}" ${game.data.money < fare ? 'disabled' : ''}>Go · ₽${fare.toLocaleString()}</button></div>`;
     };
-    dialogElement.innerHTML = sheet({ theme: 'travel', icon: 'plane', title: 'Travel Agency', subtitle: `${world.settlementNear(activeBuilding.x, activeBuilding.z)?.name ?? ''} · Departures`,
-      body: `<div class="speech">Fancy somewhere completely new? Each ticket takes you to a whole different world. Your party, items, money and Pokédex all come with you.</div>
-        <h3>Today's destinations</h3><div class="ticket-list">${tickets.map(ticket).join('')}</div>
-        ${visited.length ? `<h3>Return trips</h3><div class="ticket-list">${visited.map(ticket).join('')}</div>` : ''}
-        <p class="muted">You're in the ${regionName(game.data.seed)} (seed ${game.data.seed}). New destinations go on sale every morning at midnight. You'll always arrive in the first town of the new world.</p>`,
+    dialogElement.innerHTML = sheet({ theme: 'travel', icon: 'plane', title: 'Travel Agency', subtitle: `${current?.name ?? ''} · Departures`,
+      body: `<div class="speech">Where to? We fly to any town or city you've discovered. The further it is, the more the ticket costs.</div>
+        ${towns.length ? `<div class="ticket-list">${towns.map(ticket).join('')}</div>` : '<p class="muted">You haven\'t discovered any other towns yet. Explore, and every town you find will appear here.</p>'}
+        <p class="muted">Towns appear here once they're on your map. You arrive outside the Pokémon Centre.</p>`,
       footer: `<span class="money-banner" style="margin-right:auto">${icon('coin')}₽${game.data.money.toLocaleString()}</span>` });
   } else if (panel === 'trade' && activeBuilding) {
     const trades = cityTrades(activeBuilding);
@@ -2117,7 +2117,7 @@ dialogElement.addEventListener('click', (event) => {
   if (action === 'heal') { game.heal(); audio.play('heal'); showMessage('Your party is fully healed.'); }
   if (action === 'feed-berry') { const text = game.feedBerry(target.dataset.uid ?? ''); if (text.includes('recovered')) audio.play('heal'); showMessage(text); renderPanel(); save(); return; }
   if (action === 'sleep') { sleepAtInn(); return; }
-  if (action === 'travel-go') { travelTo(target.dataset.seed ?? '', Number(target.dataset.fare)); return; }
+  if (action === 'travel-go') { travelToTown(Number(target.dataset.gx), Number(target.dataset.gz)); return; }
   if (action === 'city-trade' && activeBuilding) {
     const trade = cityTrades(activeBuilding).find((entry) => entry.index === Number(target.dataset.index));
     if (!trade || game.data.trades.includes(trade.key)) return;
@@ -2931,7 +2931,7 @@ if (import.meta.env.DEV) {
         const s = world.settlementAtGrid(gx, gz);
         if (!s) continue;
         const L = s.layout;
-        const ok = want === 'church' ? world.buildings(s).some((b) => b.kind === 'church') : want === 'river' ? !!L.river : want === 'windmill' ? L.windmill : L.style === want;
+        const ok = want === 'city' ? s.kind === 'city' : want === 'church' ? world.buildings(s).some((b) => b.kind === 'church') : want === 'river' ? !!L.river : want === 'windmill' ? L.windmill : L.style === want;
         if (!ok) continue;
         if (want === 'church') { const c = world.buildings(s).find((b) => b.kind === 'church')!; const [fx, fz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][c.facing]; this.teleport(c.x + 0.5 + fx * 7, c.z + 0.5 + fz * 7, Math.atan2(-fx, -fz)); }
         else this.teleport(s.x + 0.5 + dx, s.z + 0.5 + dz, heading);
