@@ -401,6 +401,21 @@ try {
     hero.data.legends['legend-test|summit:1,1'] = 'caught';
     assert.ok(!hero.legendHere('summit:1,1'));
   }
+  // New games: no Pokémon until Professor Oak hands one over.
+  {
+    const g = Game.fresh('oak-test', null, false, 'Ash');
+    assert.equal(g.data.party.length, 0);
+    assert.equal(g.hasPokemon, false);
+    assert.equal(g.hasPokedex, false);
+    assert.equal(g.beginEncounter(0, 0, 'grass'), false, 'no wild battles without a Pokémon');
+    assert.equal(g.chooseStarter(150), false, 'only real starters');
+    assert.ok(g.chooseStarter(4, true));
+    assert.equal(g.data.party[0].speciesId, 4);
+    assert.equal(g.data.party[0].level, 5);
+    assert.ok(g.hasPokedex && g.data.caught.includes(4) && g.data.shinyCaught.includes(4));
+    assert.equal(g.chooseStarter(7), false, 'only one starter');
+    assert.equal(Game.fresh('old', 1).hasPokedex, true, 'older saves keep their Pokédex');
+  }
   // Abilities and held items.
   {
     const abilitiesBuild = await build({ entryPoints: ['src/abilities.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });

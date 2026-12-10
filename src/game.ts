@@ -37,6 +37,8 @@ export interface SaveData {
   x: number;
   z: number;
   heading: number;
+  /** False until Professor Oak hands over the Pokédex and map (new games start without them). */
+  pokedex?: boolean;
   inside?: { x: number; z: number; px: number; pz: number; tent?: boolean };
   /** Owns the camping kit, and where the tent is pitched (if it is). */
   campKit?: boolean;
@@ -207,9 +209,28 @@ export class Game {
 
   constructor(data: SaveData) { this.data = data; }
 
-  static fresh(seed: string, starterId = randomStarter(), starterShiny = false, trainerName = 'Trainer'): Game {
+  static fresh(seed: string, starterId: number | null = randomStarter(), starterShiny = false, trainerName = 'Trainer'): Game {
+    if (starterId === null) {
+      // A brand-new adventure: no Pokémon yet — Professor Oak hands one over at his lab.
+      const game = Game.fresh(seed, STARTER_IDS[0], false, trainerName);
+      Object.assign(game.data, { party: [], seen: [], caught: [], shinySeen: [], shinyCaught: [], pokedex: false });
+      return game;
+    }
     if (!(STARTER_IDS as readonly number[]).includes(starterId)) throw new Error(`Invalid starter ${starterId}`);
     return new Game({ version: 2, rosterVersion: ROSTER_VERSION, seed, x: 1.5, z: 1.5, heading: Math.PI, money: 500, balls: 8, greatBalls: 0, ultraBalls: 0, potions: 3, stones: 0, linkCables: 0, surf: false, rod: false, tracker: false, party: [makePokemon(starterId, 5, starterShiny)], storage: [], seen: [starterId], caught: [starterId], shinySeen: starterShiny ? [starterId] : [], shinyCaught: starterShiny ? [starterId] : [], trades: [], trackedSpeciesId: null, trackedMisses: 0, trackedLocationIndex: 0 , trainerName: trainerName.trim().slice(0, 14) || 'Trainer', distance: 0, playTime: 0, createdAt: Date.now(), time: 8, berries: 0, harvested: {} });
+  }
+
+  get hasPokedex(): boolean { return this.data.pokedex !== false; }
+  get hasPokemon(): boolean { return this.data.party.length + this.data.storage.length > 0; }
+
+  /** Professor Oak's gift: your first Pokémon, plus the Pokédex and map. */
+  chooseStarter(speciesId: number, shiny = false): boolean {
+    if (this.hasPokemon || !(STARTER_IDS as readonly number[]).includes(speciesId)) return false;
+    this.data.party.push(makePokemon(speciesId, 5, shiny));
+    for (const list of [this.data.seen, this.data.caught]) if (!list.includes(speciesId)) list.push(speciesId);
+    if (shiny) for (const list of [this.data.shinySeen, this.data.shinyCaught]) if (!list.includes(speciesId)) list.push(speciesId);
+    this.data.pokedex = true;
+    return true;
   }
 
   get lead(): Pokemon { return this.data.party.find((mon) => mon.hp > 0) ?? this.data.party[0]; }
@@ -603,7 +624,7 @@ export class Game {
    * Returns the types that are favoured right now (for the HUD) — see encounterMood().
    */
   beginEncounter(rx: number, rz: number, habitat: 'grass' | 'water', biome: Biome = 'grassland', night = false, conditions: EncounterConditions = {}): boolean {
-    if (this.battle) return false;
+    if (this.battle || !this.data.party.length) return false;
     const highestLevel = Math.max(...this.data.party.map((mon) => mon.level));
     const highestWildLevel = highestLevel + 2;
     const regionalIds = new Set(encounterPool(rx, rz, habitat).map((entry) => entry.id));
@@ -826,7 +847,7 @@ export class Game {
 
   /** Reel in a hooked fish: start a battle with a water Pokémon. */
   hookFish(): boolean {
-    if (!this.data.rod || this.battle) return false;
+    if (!this.data.rod || this.battle || !this.data.party.length) return false;
     const chosen = species(FISHING_SPECIES_IDS[Math.floor(Math.random() * FISHING_SPECIES_IDS.length)]);
     this.startWildBattle(chosen);
     return true;

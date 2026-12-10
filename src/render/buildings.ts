@@ -520,6 +520,38 @@ export class BuildingKit {
       glow.push(cyl(0.45, 0.45, 0.7, 0, top + 0.5, -0.5, 0xfff2b0, 12));
       body.push(cyl(0.6, 0.5, 0.12, 0, top + 0.9, -0.5, 0x2a2f3a, 16), cyl(0.05, 0.55, 0.5, 0, top + 1.2, -0.5, 0xd8453a, 16));
       glass.push(box(0.3, 0.6, 0.05, 0, base + 2.2, 0.38, 0), box(0.3, 0.6, 0.05, 0, base + 3.9, 0.3, 0));
+    } else if (building.kind === 'lab') {
+      // Professor Oak's lab: a long white research building with a blue roof, big windows and a satellite dish.
+      const base = 0.2, W = 3.0, D = 2.4, z0 = -0.15, front = z0 + D / 2, H = 1.85, rise = 0.6;
+      body.push(box(W + 0.15, base, D + 0.15, 0, base / 2, z0, 0x9c9488));
+      body.push(box(W, H, D, 0, base + H / 2, z0, 0xf4f4f0));
+      body.push(box(W + 0.04, 0.16, D + 0.04, 0, base + 0.08, z0, 0x6a8aa8));
+      body.push(box(W + 0.06, 0.1, D + 0.06, 0, base + H - 0.03, z0, 0x3f5f7f));
+      body.push(gable(W, D, rise, base + H + 0.04, z0, 0xf4f4f0), ...gableRoof(W, D, rise, base + H + 0.04, z0, 0x3f6f9f, 0.28, 4));
+      // Wide windows either side of the door.
+      for (const x of [-0.95, 0.95]) {
+        body.push(box(0.78, 0.62, 0.06, x, base + 1.05, front + 0.02, 0xe8eef2));
+        glass.push(box(0.66, 0.5, 0.07, x, base + 1.05, front + 0.03, 0));
+        body.push(box(0.04, 0.5, 0.08, x, base + 1.05, front + 0.04, 0xe8eef2));
+      }
+      for (const side of [-1, 1]) for (const z of [-0.6, 0.3]) glass.push(box(0.07, 0.5, 0.5, side * (W / 2 + 0.005), base + 1.1, z0 + z, 0));
+      // Sliding glass door with a canopy and a step.
+      body.push(box(0.84, 1.2, 0.08, 0, base + 0.6, front + 0.03, 0x3f5f7f));
+      glass.push(box(0.7, 1.08, 0.09, 0, base + 0.56, front + 0.04, 0));
+      body.push(box(0.04, 1.08, 0.1, 0, base + 0.56, front + 0.06, 0x3f5f7f));
+      body.push(box(1.2, 0.07, 0.5, 0, base + 1.3, front + 0.24, 0x3f6f9f));
+      body.push(rbox(1.1, 0.1, 0.5, 0, 0.12, front + 0.3, 0xd8d4cc, 0.03));
+      // Satellite dish and a vent on the roof.
+      const dish = new THREE.SphereGeometry(0.42, 16, 8, 0, Math.PI * 2, 0, Math.PI / 3);
+      dish.rotateX(-1.0);
+      dish.translate(0.85, base + H + rise + 0.3, z0 - 0.2);
+      body.push(coloured(dish, 0xe8eaec));
+      body.push(cyl(0.04, 0.05, 0.5, 0.85, base + H + rise + 0.05, z0 - 0.2, 0x8a9098, 6));
+      body.push(rbox(0.36, 0.4, 0.36, -0.8, base + H + rise * 0.55 + 0.15, z0 - 0.35, 0xc8ccd0, 0.03));
+      // Lamps and shrubs.
+      body.push(box(0.12, 0.16, 0.12, 0.6, base + 1.05, front + 0.1, 0x2e3540));
+      glow.push(box(0.08, 0.1, 0.13, 0.6, base + 1.05, front + 0.1, 0xffffff));
+      for (const side of [-1, 1]) body.push(sphere(0.28, side * 1.5, 0.28, front + 0.4, 0x3f8a3a, 0.9));
     } else if (building.kind === 'gym') {
       // Pokémon Gym: a broad arena hall under a curved roof, with a big badge emblem over the door.
       const base = 0.22, W = 3.0, D = 2.6, z0 = -0.12, front = z0 + D / 2, H = 2.1;

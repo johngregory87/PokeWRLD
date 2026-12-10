@@ -39,6 +39,10 @@ const outfits: Outfit[] = [
   { jacket: 0x2f6fcf, shirt: 0xeaf2ff, trousers: 0x35445c, hat: 0x2f6fcf, accent: 0x9ed2dc, skin: 0xe8b38c, hair: 0x5b3a2b, bag: 0x6a7481, shoes: 0x2c3442, hatStyle: 'cap', top: 'coat', sleeves: 'long', bottoms: 'long', eyes: 0x2a3a5a },
   { jacket: 0x9b6bb5, shirt: 0xf5e9d8, trousers: 0x4f4467, hat: 0x6a4a86, accent: 0xf6ba80, skin: 0xc98f6e, hair: 0x2f2331, bag: 0x6d5268, shoes: 0x3b3048, hatStyle: 'beanie', top: 'jacket', sleeves: 'long', bottoms: 'long', eyes: 0x2f2331 },
   { jacket: 0xe8b84c, shirt: 0xf8ecd0, trousers: 0x3f6a8a, hat: 0x5d8057, accent: 0xe5cb80, skin: 0xf2c9a8, hair: 0xd9a65a, bag: 0x77634a, shoes: 0xf6f3ec, hatStyle: 'long', top: 'tee', sleeves: 'short', bottoms: 'skirt', eyes: 0x4a6a3a },
+  // 7: Professor Oak — white lab coat over a red shirt, grey hair.
+  { jacket: 0xf6f6f2, shirt: 0xb8453a, trousers: 0x7a6248, hat: 0xb8b4ae, accent: 0xd8d4cc, skin: 0xeec2a0, hair: 0xb8b4ae, bag: 0x7a6248, shoes: 0x4a3a2e, hatStyle: 'hair', top: 'coat', sleeves: 'long', bottoms: 'long', eyes: 0x3a2a24 },
+  // 8: Gym Leader — sharp black and gold.
+  { jacket: 0x23262e, shirt: 0xf2efe6, trousers: 0x23262e, hat: 0x23262e, accent: 0xe8b830, skin: 0xd8a27e, hair: 0x1c1a1e, bag: 0x5a4a30, shoes: 0x1c1a1e, hatStyle: 'hair', top: 'jacket', sleeves: 'long', bottoms: 'long', eyes: 0x1c1a1e },
 ];
 
 /** Soft three-band ramp for cel-style shading on people. */

@@ -43,7 +43,7 @@ const overlayElement = document.querySelector<HTMLDivElement>('#overlay')!;
 const dialogElement = document.querySelector<HTMLDivElement>('#dialog')!;
 const keys = new Set<string>();
 
-type Panel = 'starter' | 'party' | 'bag' | 'dex' | 'map' | 'gym' | 'badges' | 'quests' | 'keeper' | 'centre' | 'pc' | 'shop' | 'house' | 'church' | 'inn' | 'casino' | 'travel' | 'trade' | 'trader' | 'settings' | 'campbed' | 'healtable' | 'camp' | null;
+type Panel = 'oakstop' | 'starter' | 'party' | 'bag' | 'dex' | 'map' | 'gym' | 'badges' | 'quests' | 'keeper' | 'centre' | 'pc' | 'shop' | 'house' | 'church' | 'inn' | 'casino' | 'travel' | 'trade' | 'trader' | 'settings' | 'campbed' | 'healtable' | 'camp' | null;
 let casinoTab: 'slots' | 'blackjack' = 'slots';
 let slotBet = SLOT_BETS[0];
 let blackjackBet = BLACKJACK_BETS[0];
@@ -55,13 +55,13 @@ let blackjack: BlackjackHand | null = null;
 const isNight = () => { const h = (game.data.time ?? 9) % 24; return h < 6 || h >= 20; };
 const inSettlementCity = () => !!(activeBuilding?.city);
 const innPrice = () => (inSettlementCity() ? 300 : 120);
-interface StarterOffer { seed: string; speciesId: number | null; generation: number; shiny: boolean; replaceGame: boolean; name: string; step: 'name' | 'starter'; slot: number }
+interface StarterOffer { lab?: boolean; seed: string; speciesId: number | null; generation: number; shiny: boolean; replaceGame: boolean; name: string; step: 'name' | 'starter'; slot: number }
 const SLOT_COUNT = 3;
 const LAST_SLOT_KEY = 'pokewrld.lastSlot';
 const slotKey = (slot: number): string => `pokewrld.slot.${slot}`;
 let currentSlot = 1;
 let pendingSlotAction: string | null = null;
-interface UiSettings { largeText: boolean; highContrast: boolean; reducedMotion: boolean; zoom: number; music: boolean; effects: boolean; volume: number; quality: GraphicsQuality; controls: 'joystick' | 'buttons'; simpleFishing: boolean }
+interface UiSettings { largeText: boolean; highContrast: boolean; reducedMotion: boolean; zoom: number; music: boolean; effects: boolean; volume: number; quality: GraphicsQuality; controls: 'joystick' | 'buttons'; simpleFishing: boolean; noEncounters: boolean }
 const SETTINGS_KEY = 'pokewrld.settings.v1';
 let panel: Panel = null;
 let starterOffer: StarterOffer | null = null;
@@ -81,7 +81,7 @@ let lastTime = performance.now();
 function randomSeed(): string { return Math.random().toString(36).slice(2, 10).toUpperCase(); }
 
 function loadSettings(): UiSettings {
-  const defaults = { largeText: false, highContrast: false, reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches, zoom: 19, music: true, effects: true, volume: 0.55, quality: 'high' as GraphicsQuality, controls: 'buttons' as 'joystick' | 'buttons', simpleFishing: false };
+  const defaults = { largeText: false, highContrast: false, reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches, zoom: 19, music: true, effects: true, volume: 0.55, quality: 'high' as GraphicsQuality, controls: 'buttons' as 'joystick' | 'buttons', simpleFishing: false, noEncounters: false };
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return defaults;
@@ -97,13 +97,14 @@ function loadSettings(): UiSettings {
       quality: value.quality === 'high' || value.quality === 'low' ? value.quality : defaults.quality,
       controls: value.controls === 'joystick' || value.controls === 'buttons' ? value.controls : defaults.controls,
       simpleFishing: typeof value.simpleFishing === 'boolean' ? value.simpleFishing : defaults.simpleFishing,
+      noEncounters: typeof value.noEncounters === 'boolean' ? value.noEncounters : defaults.noEncounters,
     };
   } catch { return defaults; }
 }
 
 function parseSave(raw: string): SaveData | null {
   const data = JSON.parse(raw) as Partial<SaveData>;
-  if (data.version !== 2 || typeof data.seed !== 'string' || data.seed.length > 80 || !Number.isFinite(data.x) || !Number.isFinite(data.z) || !Number.isFinite(data.money) || !Number.isFinite(data.balls) || !Number.isFinite(data.potions) || typeof data.surf !== 'boolean' || !Array.isArray(data.party) || !data.party.length || data.party.length > 6 || !Array.isArray(data.storage) || !Array.isArray(data.seen) || !Array.isArray(data.caught)) return null;
+  if (data.version !== 2 || typeof data.seed !== 'string' || data.seed.length > 80 || !Number.isFinite(data.x) || !Number.isFinite(data.z) || !Number.isFinite(data.money) || !Number.isFinite(data.balls) || !Number.isFinite(data.potions) || typeof data.surf !== 'boolean' || !Array.isArray(data.party) || (!data.party.length && data.pokedex !== false) || data.party.length > 6 || !Array.isArray(data.storage) || !Array.isArray(data.seen) || !Array.isArray(data.caught)) return null;
   data.stones ??= 0;
   data.heading = Number.isFinite(data.heading) ? Math.atan2(Math.sin(data.heading!), Math.cos(data.heading!)) : Math.PI;
   data.greatBalls ??= 0;
@@ -184,7 +185,7 @@ function load(): Game | null {
 }
 
 const loadedGame = load();
-let game = loadedGame ?? Game.fresh(randomSeed());
+let game = loadedGame ?? Game.fresh(randomSeed(), null);
 if (!loadedGame) {
   starterOffer = { seed: game.data.seed, speciesId: null, generation: 1, shiny: Math.random() < 1 / SHINY_ODDS, replaceGame: false, name: '', step: 'name', slot: currentSlot };
   panel = 'starter';
@@ -206,6 +207,46 @@ function currentBuilding(): Building | null {
   if (inside.tent) return game.data.camp ? tentBuilding(game.data.camp) : null;
   return world.buildingAt(inside.x, inside.z);
 }
+const dexButtonElement = document.querySelector<HTMLButtonElement>('#dex-button')!;
+const mapButtonElement = document.querySelector<HTMLButtonElement>('#map-button')!;
+/** The Pokédex and map only appear once Professor Oak has handed them over. */
+function syncUnlocks(): void {
+  const locked = !game.hasPokedex;
+  if (dexButtonElement.hidden !== locked) { dexButtonElement.hidden = locked; mapButtonElement.hidden = locked; }
+}
+/** Your house in the starting town (new games begin inside it). */
+function homeBuilding(seed = game.data.seed): Building | null {
+  const homeWorld = seed === world.seed ? world : new World(seed);
+  const town = homeWorld.settlementAtGrid(0, 0);
+  return town ? homeWorld.buildings(town).find((b) => b.home) ?? null : null;
+}
+function labBuilding(): Building | null {
+  const town = world.settlementAtGrid(0, 0);
+  return town ? world.buildings(town).find((b) => b.kind === 'lab') ?? null : null;
+}
+/** Like in FireRed: try to leave town without a Pokémon and Professor Oak stops you. */
+function oakStops(): void {
+  if (panel || game.battle) return;
+  panel = 'oakstop';
+  audio.play('menu');
+  renderPanel();
+}
+function followOak(): void {
+  const lab = labBuilding();
+  panel = null;
+  overlayElement.hidden = true;
+  if (!lab) return;
+  const step = doorstep(lab);
+  game.data.x = step.x; game.data.z = step.z; game.data.heading = Math.PI;
+  game.data.inside = { x: lab.x, z: lab.z, px: 0, pz: 1.1 };
+  prepareBuilding(lab);
+  view.enterBuilding(lab);
+  view.setFacing(Math.PI, true);
+  audio.play('door');
+  showMessage('Oak: Here we are — my lab! Go on, pick one of the Poké Balls on the table.');
+  save();
+}
+
 function restoreInterior(): void {
   view.setCamp(game.data.camp ?? null);
   const inside = game.data.inside;
@@ -348,6 +389,7 @@ function gymAt(building: Building) {
 }
 /** Gyms are themed by type: tint the arena before it's built. */
 function prepareBuilding(building: Building): void {
+  if (building.kind === 'lab') building.starterTaken = game.hasPokemon;
   if (building.kind === 'gym') building.accent = parseInt(gymAt(building).colour.slice(1), 16);
 }
 function gymWelcome(building: Building): string {
@@ -560,6 +602,7 @@ const mapView = new MapView(world, () => ({ x: game.data.x, z: game.data.z, head
 
 function openMap(): void {
   if (game.battle || battleBusy || starterOffer || panel === 'map') return;
+  if (!game.hasPokedex) { showMessage('You don\'t have a map yet — Professor Oak might have one.'); return; }
   if (panel) closePanel();
   revealAround();
   audio.play('menu');
@@ -1260,6 +1303,7 @@ function devToolsMarkup(): string {
     <div class="dev-row"><strong>Time</strong>${btn('dev-time', 'Morning', '7')}${btn('dev-time', 'Noon', '12')}${btn('dev-time', 'Evening', '19')}${btn('dev-time', 'Night', '23')}</div>
     <div class="dev-row"><strong>Weather</strong>${btn('dev-weather', 'Natural', '')}${(['clear', 'cloudy', 'rain', 'storm', 'snow', 'fog', 'sandstorm'] as Weather[]).map((w) => btn('dev-weather', WEATHER_LABELS[w], w)).join('')}</div>
     <div class="dev-row"><strong>Pokédex</strong>${btn('dev-dex', 'Mark all as seen')}</div>
+    <div class="dev-row"><strong>Wild encounters</strong>${btn('dev-encounters', settings.noEncounters ? 'Off — turn back on' : 'On — turn off')}<small class="muted">Grass, cave and bait encounters. Fishing, trainers and legendaries still work.</small></div>
     <div class="dev-row">${btn('dev-lock', 'Lock developer tools')}</div>
   </div>`;
 }
@@ -1271,6 +1315,7 @@ function devAction(action: string, target: HTMLElement): void {
     if (pin === DEV_PIN) { devUnlocked = true; audio.play('reveal'); showMessage('Developer tools unlocked.'); }
     else { audio.play('run'); showMessage('That PIN isn\'t right.'); }
   } else if (action === 'dev-lock') devUnlocked = false;
+  else if (action === 'dev-encounters') { settings.noEncounters = !settings.noEncounters; applySettings(); showMessage(settings.noEncounters ? 'Wild encounters are off.' : 'Wild encounters are back on.'); }
   else if (action === 'dev-money') { d.money += Number(value); showMessage(`Added ₽${Number(value).toLocaleString()}.`); }
   else if (action === 'dev-item') {
     const amount = value === 'stones' || value === 'linkCables' ? 5 : 10;
@@ -1314,10 +1359,17 @@ function renderPanel(): void {
   if (!panel) { overlayElement.hidden = true; return; }
   overlayElement.hidden = false;
   dialogElement.className = `sheet-${panel}`;
+  if (panel === 'oakstop') {
+    dialogElement.innerHTML = sheet({ theme: 'starter', icon: 'oak', title: 'Professor Oak', subtitle: 'Wait! Don\'t go out!', closable: false,
+      body: `<div class="oak-intro">${trainerAvatar('oak')}<div class="speech">Hey! Wait! Don't go out! It's unsafe! Wild Pokémon live in tall grass — you need your own Pokémon for your protection. Come with me to my lab!</div></div>`,
+      footer: '<button class="btn-primary" data-action="follow-oak">Follow Professor Oak</button>' });
+    overlayElement.hidden = false;
+    return;
+  }
   if (panel === 'starter' && starterOffer && starterOffer.step === 'name') {
     const offer = starterOffer;
     dialogElement.innerHTML = sheet({ theme: 'starter', icon: 'oak', title: 'Professor Oak', subtitle: offer.replaceGame ? `New adventure · slot ${offer.slot}` : 'Welcome!', closable: offer.replaceGame,
-      body: `<div class="oak-intro">${trainerAvatar('oak')}<div class="speech">Hello there! Welcome to the world of Pokémon — a land that stretches on forever, with every species out there somewhere. Before we begin… what's your name?</div></div>
+      body: `<div class="oak-intro">${trainerAvatar('oak')}<div class="speech">Hello there! Welcome to the world of Pokémon — a land that stretches on forever, with every species out there somewhere. Before we begin… what's your name? Then pop home — and come and see me at my lab when you're ready!</div></div>
         <label class="name-field"><span>Your name</span><input id="trainer-name" maxlength="14" autocomplete="off" spellcheck="false" placeholder="e.g. Red" value="${offer.name.replace(/"/g, '&quot;')}" /></label>`,
       footer: `${offer.replaceGame ? '<button data-action="cancel-starter">Cancel</button>' : ''}<button class="btn-primary" data-action="name-continue">Continue</button>` });
     const input = dialogElement.querySelector<HTMLInputElement>('#trainer-name')!;
@@ -1337,8 +1389,8 @@ function renderPanel(): void {
         return `<button class="starter-option" style="--type:${typeColour(entry.types[0])}" data-action="select-starter" data-species="${entry.id}" aria-pressed="${chosen}">${chosen && offer.shiny ? sparkleBurst(5) : ''}${portrait(entry.id, 'starter-option-art', chosen && offer.shiny)}<strong>${chosen && offer.shiny ? '✦ ' : ''}${displayName(entry.name)}</strong><span class="types">${entry.types.map(typeChip).join('')}</span></button>`;
       }).join('')}</div>`;
     const footer = `<div class="starter-foot" style="width:100%"><span class="hint-text">${selected ? `${offer.shiny ? '✦ A rare shiny! ' : ''}${displayName(selected.name)} · Lv 5 · Generation ${offer.generation}${offer.generation === 10 ? ' preview' : ''}` : 'Select a Pokémon to continue.'}</span>
-      <button data-action="name-back">Back</button>${offer.replaceGame ? '<button data-action="cancel-starter">Cancel</button>' : ''}<button class="btn-primary" data-action="accept-starter" ${selected ? '' : 'disabled'}>${selected ? `Start with ${displayName(selected.name)}` : 'Choose a partner'}</button></div>`;
-    dialogElement.innerHTML = sheet({ theme: 'starter', icon: 'oak', title: 'Professor Oak', subtitle: offer.replaceGame ? `New world · seed ${offer.seed}` : 'Choose your first partner', body, footer, closable: offer.replaceGame });
+      ${offer.lab ? '' : '<button data-action="name-back">Back</button>'}${offer.replaceGame ? '<button data-action="cancel-starter">Cancel</button>' : ''}<button class="btn-primary" data-action="accept-starter" ${selected ? '' : 'disabled'}>${selected ? `Start with ${displayName(selected.name)}` : 'Choose a partner'}</button></div>`;
+    dialogElement.innerHTML = sheet({ theme: 'starter', icon: 'oak', title: 'Professor Oak', subtitle: offer.lab ? 'Choose your first partner' : offer.replaceGame ? `New world · seed ${offer.seed}` : 'Choose your first partner', body, footer, closable: offer.replaceGame });
   } else if (panel === 'party') {
     const lead = game.lead;
     dialogElement.innerHTML = sheet({ theme: 'party', icon: 'party', title: 'Your party', subtitle: `${game.data.party.length} of 6 · ${game.data.storage.length} in storage`,
@@ -1676,6 +1728,23 @@ function interact(): void {
     if (building && interaction) {
       activeBuilding = building;
       activeTrader = null;
+      if (interaction === 'oak') {
+        if (!game.hasPokemon) {
+          starterOffer = { lab: true, seed: game.data.seed, speciesId: null, generation: 1, shiny: Math.random() < 1 / SHINY_ODDS, replaceGame: true, name: game.data.trainerName ?? '', step: 'starter', slot: currentSlot };
+          panel = 'starter';
+          audio.play('menu');
+          renderPanel();
+        } else showMessage(`Oak: How is your Pokédex coming along, ${game.data.trainerName}? ${game.data.caught.length} caught — splendid! There are so many more out there.`);
+        return;
+      }
+      if (interaction === 'mum') {
+        if (!game.hasPokemon) { showMessage(`Mum: Professor Oak was looking for you, ${game.data.trainerName}! His lab is just across town.`); return; }
+        game.heal();
+        audio.play('heal');
+        showMessage(`Mum: You look tired, ${game.data.trainerName}! Have a rest. … Your Pokémon are fully healed.`);
+        save();
+        return;
+      }
       if (interaction === 'statue' || interaction === 'crystal') { shrine(interaction === 'statue' ? 'ruins' : 'cave', `${building.kind}:${building.x},${building.z}`); return; }
       if (interaction === 'keeper' && weatherNow === 'storm' && weatherStrength > 0.4 && shrine('storm', `lighthouse:${building.x},${building.z}`, true)) return;
       if (interaction === 'gym-trainer-0' || interaction === 'gym-trainer-1' || interaction === 'gym-leader') { gymPick = interaction === 'gym-leader' ? 2 : Number(interaction.slice(-1)); panel = 'gym'; }
@@ -1967,6 +2036,7 @@ dialogElement.addEventListener('click', (event) => {
   const target = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-action]');
   if (!target) return;
   const action = target.dataset.action;
+  if (action === 'follow-oak') { followOak(); return; }
   if (panel === 'starter' && starterOffer) {
     if (action === 'starter-generation') {
       const generation = Number(target.dataset.generation);
@@ -1986,13 +2056,37 @@ dialogElement.addEventListener('click', (event) => {
       const name = input?.value.trim().slice(0, 14) ?? '';
       if (!name) { input?.focus(); input?.classList.add('shake'); return; }
       starterOffer.name = name;
-      starterOffer.step = 'starter';
+      const { seed, slot, replaceGame } = starterOffer;
+      if (replaceGame) save();
+      currentSlot = slot;
+      starterOffer = null;
+      const fresh = Game.fresh(seed, null, false, name).data;
+      const home = homeBuilding(fresh.seed);
+      if (home) {
+        const step = doorstep(home);
+        Object.assign(fresh, { x: step.x, z: step.z, heading: Math.PI, inside: { x: home.x, z: home.z, px: 0, pz: -0.3 } });
+      }
+      startSession(fresh);
+      save();
       audio.play('menu');
-      renderPanel();
+      showMessage(`Home sweet home, ${game.data.trainerName}! Professor Oak is waiting at his lab across town.`);
     } else if (action === 'name-back') {
       starterOffer.step = 'name';
       renderPanel();
     } else if (action === 'cancel-starter' && starterOffer.replaceGame) closePanel();
+    else if (action === 'accept-starter' && starterOffer.lab) {
+      if (!starterOffer.speciesId) return;
+      const { speciesId, shiny } = starterOffer;
+      if (!game.chooseStarter(speciesId, shiny)) return;
+      starterOffer = null;
+      panel = null;
+      overlayElement.hidden = true;
+      const lab = currentBuilding();
+      if (lab) { prepareBuilding(lab); view.enterBuilding(lab); }
+      save();
+      audio.play('catch');
+      showMessage(`Professor Oak gave you ${shiny ? 'a shiny ' : ''}${displayName(species(speciesId).name)}! He also handed you a Pokédex and a Town Map. Now go — the world is waiting!`);
+    }
     else if (action === 'accept-starter') {
       if (!starterOffer.speciesId) return;
       const { seed, speciesId, shiny, name, slot } = starterOffer;
@@ -2205,7 +2299,7 @@ dialogElement.addEventListener('input', (event) => {
 });
 
 document.querySelector<HTMLButtonElement>('#bag-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { audio.play('menu'); panel = 'bag'; renderPanel(); } });
-document.querySelector<HTMLButtonElement>('#dex-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { audio.play('menu'); panel = 'dex'; renderPanel(); } });
+document.querySelector<HTMLButtonElement>('#dex-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer && game.hasPokedex) { audio.play('menu'); panel = 'dex'; renderPanel(); } });
 document.querySelector<HTMLButtonElement>('#settings-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { audio.play('menu'); panel = 'settings'; renderPanel(); } });
 document.querySelector<HTMLButtonElement>('#fish-button')!.addEventListener('click', fish);
 document.querySelector<HTMLButtonElement>('#map-button')!.addEventListener('click', openMap);
@@ -2648,13 +2742,20 @@ function frame(now: number): void {
         encounterDistance += insideMovement;
         if (encounterDistance >= 1) {
           encounterDistance = 0;
-          if (Math.random() < 0.1 && game.beginEncounter(Math.round(here.x / 96), Math.round(here.z / 96), 'grass', world.tile(here.x + 4, here.z + 4).biome, isNight(), { place: here.kind, hour: (game.data.time ?? 9) % 24 })) { renderBattle(); save(); }
+          if (!settings.noEncounters && Math.random() < 0.1 && game.beginEncounter(Math.round(here.x / 96), Math.round(here.z / 96), 'grass', world.tile(here.x + 4, here.z + 4).biome, isNight(), { place: here.kind, hour: (game.data.time ?? 9) % 24 })) { renderBattle(); save(); }
         }
       }
     } else {
       if (view.sitting) standUp();
-      const nx = game.data.x + mx * speed * dt;
-      const nz = game.data.z + mz * speed * dt;
+      let nx = game.data.x + mx * speed * dt;
+      let nz = game.data.z + mz * speed * dt;
+      if (!game.hasPokemon) {
+        const town = world.settlementAtGrid(0, 0);
+        if (town && Math.hypot(nx - town.x, nz - town.z) > town.radius - 0.5 && Math.hypot(nx - town.x, nz - town.z) > Math.hypot(game.data.x - town.x, game.data.z - town.z)) {
+          nx = game.data.x; nz = game.data.z;
+          oakStops();
+        }
+      }
       const camp = game.data.camp;
       if (camp && entersTent(camp, game.data.x, game.data.z, nx, nz)) {
         const tent = tentBuilding(camp);
@@ -2672,7 +2773,7 @@ function frame(now: number): void {
         prepareBuilding(door);
         view.enterBuilding(door);
         audio.play('door');
-        showMessage(door.kind === 'centre' ? 'Visit the nurse to heal or use the PC on the right.' : door.kind === 'shop' ? 'Walk up to the shopkeeper at the counter.' : door.kind === 'church' ? 'A quiet little church. The vicar is by the altar.' : door.kind === 'gym' ? gymWelcome(door) : door.kind === 'cave' ? 'A dark, echoing cave. Wild Pokémon lurk in here — Rock, Ground, Poison, Dark and Steel types.' : door.kind === 'ruins' ? 'Ancient ruins. Strange Psychic, Ghost and Rock types haunt these halls.' : door.kind === 'lighthouse' ? 'The lighthouse. The keeper is at the desk by the window.' : 'Walk up to the resident to talk.');
+        showMessage(door.kind === 'centre' ? 'Visit the nurse to heal or use the PC on the right.' : door.kind === 'shop' ? 'Walk up to the shopkeeper at the counter.' : door.kind === 'church' ? 'A quiet little church. The vicar is by the altar.' : door.kind === 'gym' ? gymWelcome(door) : door.kind === 'cave' ? 'A dark, echoing cave. Wild Pokémon lurk in here — Rock, Ground, Poison, Dark and Steel types.' : door.kind === 'ruins' ? 'Ancient ruins. Strange Psychic, Ghost and Rock types haunt these halls.' : door.kind === 'lighthouse' ? 'The lighthouse. The keeper is at the desk by the window.' : door.kind === 'lab' ? (game.hasPokemon ? 'Professor Oak\'s lab.' : 'Professor Oak\'s lab. He\'s waiting at the table with three Poké Balls.') : door.home ? 'Home sweet home. Mum is in the kitchen.' : 'Walk up to the resident to talk.');
         encounterDistance = 0;
         save();
       } else if (!game.data.inside && canMoveTo(game.data.x, nz)) game.data.z = nz;
@@ -2694,6 +2795,7 @@ function frame(now: number): void {
   updateCamp();
   updateFishing(dt);
   revealAround();
+  syncUnlocks();
   updateRouteTrainers(dt);
   if (!game.data.inside) churchyardLegend(tile);
   audio.update();
@@ -2712,7 +2814,7 @@ function frame(now: number): void {
         if (shrine('ocean', `ocean:${Math.round(game.data.x / 480)},${Math.round(game.data.z / 480)}`, true)) { setBait(false); return; }
       }
       const chance = tile.kind === 'grass' || tile.kind === 'water' ? 0.12 : 0.07;
-      if (Math.random() < chance && game.beginEncounter(Math.round(game.data.x / 96), Math.round(game.data.z / 96), habitat, tile.biome, isNight(), { weather: weatherStrength > 0.4 ? weatherNow : 'clear', hour: (game.data.time ?? 9) % 24, place })) {
+      if (!settings.noEncounters && Math.random() < chance && game.beginEncounter(Math.round(game.data.x / 96), Math.round(game.data.z / 96), habitat, tile.biome, isNight(), { weather: weatherStrength > 0.4 ? weatherNow : 'clear', hour: (game.data.time ?? 9) % 24, place })) {
         if (tile.kind === 'water') setBait(false); // The bait got taken.
         renderBattle();
         save();
@@ -2726,11 +2828,11 @@ function frame(now: number): void {
     const insideBuilding = currentBuilding();
     const kind = insideBuilding?.kind;
     const town = kind === 'tent' ? '' : world.settlementNear(inside.x, inside.z)?.name ?? '';
-    const roomName = kind === 'centre' ? 'Pokémon Centre' : kind === 'shop' ? 'Poké Mart' : kind === 'inn' ? (insideBuilding?.city ? 'Grand Hotel' : 'Bed & Breakfast') : kind === 'casino' ? 'Lucky Casino' : kind === 'travel' ? 'Travel Agency' : kind === 'trade' ? 'Trade Centre' : kind === 'church' ? 'Church' : kind === 'gym' ? 'Pokémon Gym' : kind === 'cave' ? 'Cave' : kind === 'ruins' ? 'Ancient Ruins' : kind === 'lighthouse' ? 'Lighthouse' : kind === 'tent' ? 'Your tent' : 'House';
+    const roomName = kind === 'centre' ? 'Pokémon Centre' : kind === 'shop' ? 'Poké Mart' : kind === 'inn' ? (insideBuilding?.city ? 'Grand Hotel' : 'Bed & Breakfast') : kind === 'casino' ? 'Lucky Casino' : kind === 'travel' ? 'Travel Agency' : kind === 'trade' ? 'Trade Centre' : kind === 'church' ? 'Church' : kind === 'gym' ? 'Pokémon Gym' : kind === 'cave' ? 'Cave' : kind === 'ruins' ? 'Ancient Ruins' : kind === 'lighthouse' ? 'Lighthouse' : kind === 'tent' ? 'Your tent' : kind === 'lab' ? 'Professor Oak\'s Lab' : insideBuilding?.home ? 'Your house' : 'House';
     const roomIcon = kind === 'centre' || kind === 'shop' || kind === 'inn' || kind === 'casino' || kind === 'travel' || kind === 'trade' || kind === 'tent' ? kind : 'inside';
     setPlace(roomName, kind === 'tent' ? 'Camp · indoors' : town ? `${town} · indoors` : 'Indoors', roomIcon, kind === 'centre' ? '#e2463f' : kind === 'shop' ? '#2f6fcf' : kind === 'inn' ? '#5f7f3a' : kind === 'casino' ? '#9b3ab5' : kind === 'travel' ? '#2f8fb0' : kind === 'trade' ? '#2a6f8a' : kind === 'tent' ? '#e8823a' : '#8a6a4a');
     const interaction = view.interiorInteractionAt(inside.px, inside.pz);
-    hintLabel = interaction === 'nurse' ? 'Talk to the nurse' : interaction === 'pc' ? (kind === 'inn' ? 'Use the laptop' : 'Use the PC') : interaction === 'shop' ? 'Shop' : interaction === 'house' ? 'Chat' : interaction === 'church' ? 'Talk to the vicar' : interaction === 'inn' ? 'Book a room' : interaction === 'slots' ? 'Play slots' : interaction === 'blackjack' ? 'Play blackjack' : interaction === 'travel' ? 'Buy a ticket' : interaction === 'trade' ? 'See today\'s trades' : interaction === 'campbed' ? 'Use the camp bed' : interaction === 'healtable' ? (campResting ? 'Check on your resting Pokémon' : 'Rest your Pokémon') : '';
+    hintLabel = interaction === 'oak' ? (game.hasPokemon ? 'Talk to Professor Oak' : 'Choose a Pokémon') : interaction === 'mum' ? 'Talk to Mum' : interaction === 'nurse' ? 'Talk to the nurse' : interaction === 'pc' ? (kind === 'inn' ? 'Use the laptop' : 'Use the PC') : interaction === 'shop' ? 'Shop' : interaction === 'house' ? 'Chat' : interaction === 'church' ? 'Talk to the vicar' : interaction === 'inn' ? 'Book a room' : interaction === 'slots' ? 'Play slots' : interaction === 'blackjack' ? 'Play blackjack' : interaction === 'travel' ? 'Buy a ticket' : interaction === 'trade' ? 'See today\'s trades' : interaction === 'campbed' ? 'Use the camp bed' : interaction === 'healtable' ? (campResting ? 'Check on your resting Pokémon' : 'Rest your Pokémon') : '';
     fishButton.hidden = true;
     baitButton.hidden = true;
   } else {
@@ -2807,6 +2909,19 @@ if (import.meta.env.DEV) {
     game: () => game,
     world: () => world,
     view: () => view,
+    /** Stand a few steps inside the starting town's edge, facing out along a clear line. */
+    goToTownEdge(this: { teleport(x: number, z: number, heading?: number): void }) {
+      for (let degrees = 0; degrees < 360; degrees += 3) {
+        const angle = degrees * Math.PI / 180;
+        let clear = true;
+        for (let d = 15; d < 23 && clear; d += 0.5) {
+          const t = world.tile(Math.floor(Math.sin(angle) * d), Math.floor(Math.cos(angle) * d));
+          if (t.obstacle || t.tree || t.building || t.kind === 'water') clear = false;
+        }
+        if (clear) { this.teleport(Math.sin(angle) * 16, Math.cos(angle) * 16, angle); return degrees; }
+      }
+      return -1;
+    },
     goToBush(this: { teleport(x: number, z: number, heading?: number): void }) {
       for (let r = 5, a = 0; r < 400; a++, r += 0.05) {
         const x = Math.round(Math.cos(a) * r), z = Math.round(Math.sin(a) * r);

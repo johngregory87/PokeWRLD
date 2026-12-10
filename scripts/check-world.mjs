@@ -273,6 +273,12 @@ assert.ok(world.settlementCache.size <= 512, 'Settlement cache grew without boun
 assert.ok(world.planCache.size <= 128, 'Building cache grew without bound');
 assert.ok(world.biomeCache.size <= 256, 'Biome cache grew without bound');
 assert.deepEqual(world.tile(0, 0), originalHome, 'Revisiting an evicted region changed it');
+for (const seed of ['pallet-check', 'a', 'b', 'c', 'd', 'e', 'f', 'g']) {
+  const w = new World(seed);
+  const spawn = w.buildings(w.settlementAtGrid(0, 0));
+  assert.equal(spawn.filter((b) => b.kind === 'lab').length, 1, `${seed}: the starting town has Professor Oak's lab`);
+  assert.equal(spawn.filter((b) => b.home).length, 1, `${seed}: the starting town has your house`);
+}
 console.log(`Checked ${SPECIES_COUNT} species routes and habitats; ${towns} towns, ${cities} cities, ${islands} island tiles, ${boats} boats in samples.`);
 
 // Camping: a tent is only ever allowed on plain open ground outside settlements.

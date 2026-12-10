@@ -123,7 +123,7 @@ export function gymTrainers(seed: string, gym: Gym, badges: number): TrainerSpec
   const team: TrainerSpec['team'] = [];
   for (let k = 0; k < count; k++) team.push([pickSpecies(random, base + k, gym.type, avoid), base + Math.min(k, 3) + (k === count - 1 ? 2 : 0)]);
   trainers.push({
-    key: `${gym.key}:leader`, name: gym.leader, title: 'Gym Leader', outfit: 7, team, prize: 100 * (base + 2), kind: 'gym-leader', badge: gym.badge,
+    key: `${gym.key}:leader`, name: gym.leader, title: 'Gym Leader', outfit: 8, team, prize: 100 * (base + 2), kind: 'gym-leader', badge: gym.badge,
     intro: `I'm ${gym.leader}, leader of the ${gym.city} Gym. ${theme.motto} Show me what you've got!`,
     defeat: `You've beaten me fair and square. The ${gym.badge.name} is yours!`,
   });
@@ -147,7 +147,7 @@ export function routeTrainer(seed: string, x: number, z: number, partyLevel: num
     ['Nobody passes without a battle!', 'Fine, fine, you can pass.'],
     ['Perfect weather for a battle!', 'That was a good one.'],
   ][Math.floor(random() * 5)];
-  return { key: `route:${x},${z}`, name, title, outfit: Math.floor(random() * 8), team, prize: 25 * level * count, kind: 'route', intro: lines[0], defeat: lines[1] };
+  return { key: `route:${x},${z}`, name, title, outfit: [1, 2, 3, 4, 5, 6, 2, 3][Math.floor(random() * 8)], team, prize: 25 * level * count, kind: 'route', intro: lines[0], defeat: lines[1] };
 }
 
 /** Route trainers look around: their base facing, swinging left and right every few seconds. */
