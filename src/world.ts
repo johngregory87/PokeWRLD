@@ -45,6 +45,9 @@ export interface TownPlan {
   routes: Array<[number, number, number, number]>;
 }
 
+export type HiddenItem = 'poke' | 'great' | 'ultra' | 'potion' | 'berries' | 'stone' | 'nugget' | 'bignugget';
+export interface ItemSite { x: number; z: number; key: string; kind: HiddenItem; height: number }
+
 export interface Building {
   x: number;
   z: number;
@@ -136,6 +139,7 @@ export class World {
   private readonly settlementCache = new Map<string, Settlement | null>();
   private readonly planCache = new Map<string, TownPlan>();
   private readonly windmillCache = new Map<string, [number, number] | null>();
+  private readonly itemCache = new Map<string, ItemSite | null>();
   private readonly trainerCache = new Map<string, { x: number; z: number; facing: number; key: string } | null>();
   private readonly biomeCache = new Map<string, BiomeSite>();
 
@@ -670,6 +674,38 @@ export class World {
     }
     this.trainerCache.set(key, site);
     if (this.trainerCache.size > 512) this.trainerCache.delete(this.trainerCache.keys().next().value!);
+    return site;
+  }
+
+  /**
+   * Hidden items: about half of all 32-tile cells hide something, on open ground.
+   * The best finds are on high ground (hilltops and mountain peaks).
+   */
+  itemSite(cx: number, cz: number): ItemSite | null {
+    const key = `${cx},${cz}`;
+    if (this.itemCache.has(key)) return this.itemCache.get(key)!;
+    let site: ItemSite | null = null;
+    if (this.hash(cx, cz, 1401) < 0.5 && Math.hypot(cx * 32, cz * 32) > 30) {
+      let best = -Infinity;
+      for (let i = 0; i < 10; i++) {
+        const x = cx * 32 + 2 + Math.floor(this.hash(cx, cz, 1410 + i) * 28), z = cz * 32 + 2 + Math.floor(this.hash(cx, cz, 1430 + i) * 28);
+        const t = this.tile(x, z);
+        if ((t.kind !== 'ground' && t.kind !== 'grass') || t.tree || t.feature || t.building || t.obstacle || t.settlement || this.trainerAt(x, z)) continue;
+        // Prefer high ground, with a little randomness.
+        const e = this.elevation(x + 0.5, z + 0.5) + this.hash(x, z, 1450) * 3;
+        if (e > best) { best = e; site = { x, z, key: `item:${x},${z}`, kind: 'potion', height: this.elevation(x + 0.5, z + 0.5) }; }
+      }
+      if (site) {
+        const r = this.hash(cx, cz, 1460), high = site.height > 9, hill = site.height > 4;
+        site.kind = high
+          ? (r < 0.3 ? 'ultra' : r < 0.55 ? 'stone' : r < 0.8 ? 'bignugget' : 'great')
+          : hill
+            ? (r < 0.25 ? 'great' : r < 0.45 ? 'nugget' : r < 0.6 ? 'stone' : r < 0.8 ? 'potion' : 'berries')
+            : (r < 0.3 ? 'potion' : r < 0.55 ? 'poke' : r < 0.75 ? 'berries' : r < 0.9 ? 'great' : 'nugget');
+      }
+    }
+    this.itemCache.set(key, site);
+    if (this.itemCache.size > 1024) this.itemCache.delete(this.itemCache.keys().next().value!);
     return site;
   }
 

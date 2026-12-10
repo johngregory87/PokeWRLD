@@ -33,6 +33,8 @@ interface ChunkView {
   boats: BoatActor[];
   /** Windmill sails, turned every frame. */
   spinners: THREE.Object3D[];
+  /** Hidden-item glints in this chunk. */
+  glints: Array<{ sprite: THREE.Sprite; key: string; x: number; z: number }>;
   /** Route trainers standing in this chunk. */
   trainers: Array<{ rig: CharacterRig; site: { x: number; z: number; facing: number; key: string } }>;
 }
@@ -252,6 +254,35 @@ export class WorldView {
 
   /** Tells the view whether a berry bush has been picked and not yet regrown. */
   isBushBare: ((x: number, z: number) => boolean) | null = null;
+  /** Has this hidden item been picked up already? */
+  isItemFound: ((key: string) => boolean) | null = null;
+  private glintMaterial: THREE.SpriteMaterial | null = null;
+  private glint(): THREE.SpriteMaterial {
+    if (this.glintMaterial) return this.glintMaterial;
+    // A four-pointed white star with a warm halo.
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 64;
+    const ctx = canvas.getContext('2d')!;
+    const halo = ctx.createRadialGradient(32, 32, 0, 32, 32, 30);
+    halo.addColorStop(0, 'rgba(255,255,230,0.95)');
+    halo.addColorStop(0.3, 'rgba(255,236,150,0.45)');
+    halo.addColorStop(1, 'rgba(255,220,120,0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, 64, 64);
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.moveTo(32, 2); ctx.quadraticCurveTo(35, 29, 62, 32); ctx.quadraticCurveTo(35, 35, 32, 62); ctx.quadraticCurveTo(29, 35, 2, 32); ctx.quadraticCurveTo(29, 29, 32, 2);
+    ctx.fill();
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    this.glintMaterial = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    return this.glintMaterial;
+  }
+
+  /** Remove a picked-up item's glint straight away. */
+  hideGlint(key: string): void {
+    for (const chunk of this.chunks.values()) for (const g of chunk.glints) if (g.key === key) g.sprite.visible = false;
+  }
   private readonly torch = new THREE.Group();
   /** The torch throws a warm cone of light onto the ground ahead, plus a faint glow around the hand. */
   private readonly torchBeam = new THREE.SpotLight(0xffb060, 0, 16, 0.62, 0.65, 1.2);
@@ -668,6 +699,18 @@ export class WorldView {
     const boats: BoatActor[] = [];
     const spinners: THREE.Object3D[] = [];
     const trainers: ChunkView['trainers'] = [];
+    const glints: ChunkView['glints'] = [];
+    for (let icz = Math.floor(cz * CHUNK_SIZE / 32); icz <= Math.floor((cz * CHUNK_SIZE + CHUNK_SIZE - 1) / 32); icz++) {
+      for (let icx = Math.floor(cx * CHUNK_SIZE / 32); icx <= Math.floor((cx * CHUNK_SIZE + CHUNK_SIZE - 1) / 32); icx++) {
+        const item = this.world.itemSite(icx, icz);
+        if (!item || Math.floor(item.x / CHUNK_SIZE) !== cx || Math.floor(item.z / CHUNK_SIZE) !== cz || this.isItemFound?.(item.key)) continue;
+        const sprite = new THREE.Sprite(this.glint());
+        sprite.scale.setScalar(0.7);
+        sprite.renderOrder = 3;
+        group.add(sprite);
+        glints.push({ sprite, key: item.key, x: item.x + 0.5, z: item.z + 0.5 });
+      }
+    }
     {
       const site = this.world.trainerSite(Math.floor(cx * CHUNK_SIZE / 48), Math.floor(cz * CHUNK_SIZE / 48));
       if (site && Math.floor(site.x / CHUNK_SIZE) === cx && Math.floor(site.z / CHUNK_SIZE) === cz) {
@@ -879,7 +922,7 @@ export class WorldView {
       group.add(mesh);
     }
     this.scene.add(group);
-    this.chunks.set(`${cx},${cz}`, { group, terrain, owned, disposables, instances, npcs, boats, spinners, trainers });
+    this.chunks.set(`${cx},${cz}`, { group, terrain, owned, disposables, instances, npcs, boats, spinners, trainers, glints });
   }
 
   private addWindmill(x: number, y: number, z: number, facing: number, group: THREE.Group, spinners: THREE.Object3D[]): void {
@@ -1087,6 +1130,14 @@ export class WorldView {
       boat.group.position.set(boat.x + (still ? 0 : Math.sin(phase) * 0.12), WATER_LEVEL - 0.08 + (still ? 0 : Math.sin(phase * 1.7) * 0.035), boat.z + (still ? 0 : Math.cos(phase) * 0.12));
       boat.group.rotation.set(still ? 0 : Math.sin(phase * 1.3) * 0.04, boat.phase + (still ? 0 : Math.sin(phase * 0.45) * 0.08), still ? 0 : Math.cos(phase * 1.1) * 0.05);
       this.characters.pose(boat.rig, phase, still ? 0 : 0.18);
+    }
+    for (const chunk of this.chunks.values()) for (const g of chunk.glints) {
+      if (!g.sprite.visible) continue;
+      // Twinkle: a quick flash every couple of seconds, a soft glow otherwise.
+      const t = (this.npcTime * 0.6 + g.x * 0.13) % 1;
+      const flash = this.reducedMotion ? 0.8 : 0.5 + Math.max(0, 1 - Math.abs(t - 0.5) * 8) * 1.0;
+      g.sprite.scale.setScalar(flash);
+      g.sprite.position.set(g.x, heightIn(chunk.terrain, g.x, g.z) + 0.35, g.z);
     }
     for (const pet of this.pets.values()) {
       const hop = this.reducedMotion ? 0 : Math.max(0, Math.sin(this.npcTime * 5 + pet.x)) * 0.25;

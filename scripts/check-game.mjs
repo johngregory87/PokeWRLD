@@ -376,6 +376,15 @@ try {
     assert.equal(champ.badgeCount, 1);
     assert.ok(!champ.beat(leader.key.replace('leader', 'trainer:0')));
   }
+  // Hidden items: picked up once per world.
+  {
+    const finder = Game.fresh('item-test', 4);
+    const balls = finder.data.balls;
+    assert.match(finder.pickUp({ key: 'item:5,5', kind: 'poke' }), /Poké Balls/);
+    assert.equal(finder.data.balls, balls + 2);
+    assert.equal(finder.pickUp({ key: 'item:5,5', kind: 'poke' }), '');
+    assert.ok(finder.itemFound('item:5,5'));
+  }
   // Quests: accept up to three, complete for money and items.
   {
     const q = Game.fresh('quest-test', 4);

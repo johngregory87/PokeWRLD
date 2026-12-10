@@ -121,6 +121,20 @@ for (let rz = -20; rz <= 20; rz++) {
   }
 }
 assert.ok(towns > 0 && cities > 0 && cities < towns / 4, `Unexpected settlement ratio: ${towns} towns, ${cities} cities`);
+// Hidden items lie on open ground outside towns, with better finds up high.
+{
+  let items = 0, high = 0, good = 0;
+  for (let cz = -15; cz <= 15; cz++) for (let cx = -15; cx <= 15; cx++) {
+    const item = world.itemSite(cx, cz);
+    if (!item) continue;
+    items++;
+    const t = world.tile(item.x, item.z);
+    assert.ok((t.kind === 'ground' || t.kind === 'grass') && !t.tree && !t.building && !t.settlement && !t.obstacle, `Hidden item on bad ground at ${item.x},${item.z}`);
+    if (item.height > 9) { high++; if (['ultra', 'stone', 'bignugget', 'great'].includes(item.kind)) good++; }
+  }
+  assert.ok(items > 250, `Too few hidden items: ${items}`);
+  assert.equal(good, high, 'Mountain-top items should be the good ones');
+}
 // Townsfolk quests: about three in five houses; parcels go to real houses elsewhere, lost Pokémon hide on open ground.
 {
   const { questFor } = await importSource('src/quests.ts');

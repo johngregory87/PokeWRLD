@@ -109,3 +109,7 @@ About three in five house residents now have a name and a favour to ask (knock o
 - **Lost Pokémon** — their Pokémon ran off into the countryside near town. It's out there hopping about in the grass (you'll see it); walk up and pick it up, then take it home.
 
 You can have three quests at a time. Quest destinations show on the map as purple diamonds, even in places you haven't explored yet, and the Bag has a Quests list (tap "quests in progress"). Rewards are money plus Poké Balls, Great Balls, Potions or Berries — deliveries pay more the further you go. Each resident's quest can only be done once per world.
+
+## Hidden items (preview)
+
+About half of every 32×32 stretch of countryside hides an item, marked by a small twinkling glint on the ground. Walk up and press E (or tap) to pick it up. Low ground has Poké Balls, Potions, Berries and the odd Great Ball or Nugget (₽500); hills add Evolution Items; mountain tops (above the treeline) always have something good — Ultra Balls, Great Balls, Evolution Items or a Big Nugget (₽2,000). Each item can be picked up once per world.

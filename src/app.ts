@@ -190,6 +190,7 @@ if (!loadedGame) {
 let world = new World(game.data.seed);
 let view = new WorldView(gameElement, world, loadSettings().quality);
 view.isBushBare = (x, z) => bushBare(x, z);
+view.isItemFound = (key) => game.itemFound(key);
 view.setFacing(game.data.heading, true);
 /** The tent counts as a little building of its own while you're inside it. */
 function tentBuilding(camp: Camp): Building {
@@ -272,6 +273,7 @@ function startSession(data: SaveData): void {
   lastReveal = { x: Infinity, z: Infinity };
   view = new WorldView(gameElement, world, settings.quality);
   view.isBushBare = (x, z) => bushBare(x, z);
+  view.isItemFound = (key) => game.itemFound(key);
   applySettings();
   view.setFacing(game.data.heading, true);
   restoreInterior();
@@ -376,6 +378,17 @@ function moodLabel(tile: Tile): string | null {
   const wild = tile.kind === 'grass' || (tile.kind === 'water' && baitWaiting) || place === 'peak' || (place === 'churchyard' && isNight());
   if (!wild) return null;
   return encounterMood({ weather: weatherStrength > 0.4 ? weatherNow : 'clear', hour: (game.data.time ?? 9) % 24, place }, isNight()).label;
+}
+
+// ───────── Hidden items ─────────
+function nearbyItem(): { key: string; kind: string; x: number; z: number } | null {
+  if (game.data.inside) return null;
+  const cx = Math.floor(game.data.x / 32), cz = Math.floor(game.data.z / 32);
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    const site = world.itemSite(cx + dx, cz + dz);
+    if (site && !game.itemFound(site.key) && Math.hypot(site.x + 0.5 - game.data.x, site.z + 0.5 - game.data.z) < 1.4) return site;
+  }
+  return null;
 }
 
 // ───────── Quests ─────────
@@ -1596,6 +1609,15 @@ function interact(): void {
   const camp = game.data.camp;
   if (camp && nearChair(camp, game.data.x, game.data.z)) { sitDown(camp); return; }
   if (camp && nearPack(camp, game.data.x, game.data.z)) { panel = 'camp'; audio.play('menu'); renderPanel(); return; }
+  const item = nearbyItem();
+  if (item) {
+    const text = game.pickUp(item);
+    view.hideGlint(item.key);
+    audio.play('heal');
+    showMessage(text);
+    save();
+    return;
+  }
   const pet = nearbyPet();
   if (pet) {
     pet.found = true;
@@ -2611,13 +2633,14 @@ function frame(now: number): void {
     else if (moodLabel(tile)) setPlace(biomeName, moodLabel(tile)!, tile.biome, BIOME_ACCENTS[tile.biome]);
     else setPlace(biomeName, tile.kind === 'grass' ? 'Tall grass — wild Pokémon!' : tile.kind === 'water' ? baitWaiting ? 'Rafting — bait out, paddle to attract Pokémon' : 'Rafting — dangle bait to find Pokémon' : tile.kind === 'road' ? 'Route' : tile.kind === 'bridge' ? 'Bridge' : 'Wilds', tile.biome, BIOME_ACCENTS[tile.biome]);
     const trader = view.nearbyTrader(game.data.x, game.data.z);
-    const petHere = trader ? null : nearbyPet();
+    const itemHere = trader ? null : nearbyItem();
+    const petHere = trader || itemHere ? null : nearbyPet();
     const routeSite = trader || petHere ? null : nearbyRouteTrainer();
     const bush = trader || routeSite ? null : nearbyBush();
     const campHere = game.data.camp;
     const chair = campHere && !view.sitting && nearChair(campHere, game.data.x, game.data.z);
     const pack = campHere && !chair && nearPack(campHere, game.data.x, game.data.z);
-    hintLabel = view.sitting ? 'Get up' : chair ? 'Sit in the camping chair' : pack ? 'Pack up camp' : trader ? 'Talk to the trader' : petHere ? `Pick up ${displayName(species(petHere.speciesId!).name)}` : routeSite ? (game.beat(routeSite.key) ? 'Chat' : 'Challenge the trainer') : bush ? (bush.ripe ? 'Pick berries' : 'Check the bush') : '';
+    hintLabel = view.sitting ? 'Get up' : chair ? 'Sit in the camping chair' : pack ? 'Pack up camp' : trader ? 'Talk to the trader' : itemHere ? 'Pick up the item' : petHere ? `Pick up ${displayName(species(petHere.speciesId!).name)}` : routeSite ? (game.beat(routeSite.key) ? 'Chat' : 'Challenge the trainer') : bush ? (bush.ripe ? 'Pick berries' : 'Check the bush') : '';
     const sailing = tile.kind === 'water';
     if (baitButton.hidden === sailing) baitButton.hidden = !sailing;
     const byWater = !sailing && !game.data.inside && (fishing !== null || castSpot() !== null);
@@ -2768,6 +2791,16 @@ if (import.meta.env.DEV) {
           activeBuilding = b; panel = 'house'; renderPanel();
           return `${s.name} ${b.x},${b.z}`;
         }
+      }
+      return 'none';
+    },
+    goToItem(this: { teleport(x: number, z: number, heading?: number): void }, minHeight = -1) {
+      const cx = Math.floor(game.data.x / 32), cz = Math.floor(game.data.z / 32);
+      for (let r = 1; r < 30; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+        const s = world.itemSite(cx + dx, cz + dz);
+        if (!s || s.height < minHeight || game.itemFound(s.key)) continue;
+        this.teleport(s.x + 0.5, s.z + 3, Math.PI);
+        return `${s.kind} at ${s.x},${s.z} (h ${s.height.toFixed(1)})`;
       }
       return 'none';
     },

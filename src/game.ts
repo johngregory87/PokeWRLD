@@ -81,6 +81,8 @@ export interface SaveData {
   beaten?: string[];
   /** Townsfolk quests in progress, and the ids of those finished. */
   quests?: Quest[];
+  /** Hidden items picked up, per world: "seed|item:x,z". */
+  found?: string[];
   questsDone?: string[];
   visitedWorlds?: string[];
 }
@@ -605,6 +607,24 @@ export class Game {
       const wild = makePokemon(speciesId, Math.max(1, Math.min(100, level)), shiny);
       this.battle.wild = wild;
       this.battle.log = `A wild ${monName(wild)} appeared!`;
+    }
+  }
+
+  itemFound(key: string): boolean { return (this.data.found ?? []).includes(`${this.data.seed}|${key}`); }
+
+  /** Pick up a hidden item. Returns what you found. */
+  pickUp(site: { key: string; kind: string }): string {
+    if (this.itemFound(site.key)) return '';
+    (this.data.found ??= []).push(`${this.data.seed}|${site.key}`);
+    switch (site.kind) {
+      case 'poke': this.data.balls += 2; return 'You found 2 Poké Balls!';
+      case 'great': this.data.greatBalls += 2; return 'You found 2 Great Balls!';
+      case 'ultra': this.data.ultraBalls += 1; return 'You found an Ultra Ball!';
+      case 'potion': this.data.potions += 2; return 'You found 2 Potions!';
+      case 'berries': this.data.berries = (this.data.berries ?? 0) + 4; return 'You found 4 Berries!';
+      case 'stone': this.data.stones += 1; return 'You found an Evolution Item!';
+      case 'nugget': this.data.money += 500; return 'You found a Nugget! It sold for ₽500.';
+      default: this.data.money += 2000; return 'You found a Big Nugget! It sold for ₽2,000.';
     }
   }
 
