@@ -196,3 +196,7 @@ On the Party screen, each Pokémon has a **Make lead** button and arrows to move
 ## Town discovery and wild starters (preview)
 
 The first time you walk into a town or city, a banner shows "**Red discovered Ashford!**" (with your trainer name). Starter Pokémon and their evolutions (Bulbasaur, Charmander, Squirtle and every other generation's starters) don't appear in the wild until you've discovered **5 towns or cities beyond Firstfield**. The banner tells you when they start turning up. Saves from before this count the towns already on their map.
+
+## Pokémon cries (preview)
+
+Every Pokémon has its real cry, from the [PokeAPI cries](https://github.com/PokeAPI/cries) collection, converted to small MP3s in `public/cries/` (`latest/` and `legacy/`). You hear a wild Pokémon's cry when it appears, a trainer's next Pokémon as it's sent out, and your own Pokémon as it enters battle. Fainting Pokémon give a lower, slower cry. Tap a portrait on the Party screen to hear it. **Settings → Pokémon cries** switches between Modern (latest games), Retro (the original sound chip; Gen 1–5, with newer Pokémon using modern) and Off. Cries follow the sound-effects volume.

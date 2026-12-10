@@ -809,3 +809,4 @@ body.reduced-motion #fish-alert .fish-alert-mark { animation: none; }
 #discovery-banner small { font-size: 12px; font-weight: 900; letter-spacing: .14em; text-transform: uppercase; color: #f2c13a; }
 #discovery-banner strong { font-size: clamp(20px, 4.5vw, 30px); font-weight: 900; line-height: 1.15; }
 #discovery-banner em { font-style: normal; font-size: 14px; font-weight: 700; color: #ffe7a0; }
+.mon-art[data-action="cry"] { cursor: pointer; }

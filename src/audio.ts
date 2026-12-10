@@ -581,6 +581,42 @@ export class GameAudio {
     this.noise(at + 0.4, 2.2, 0.2, 110, this.ambientBus!, 'lowpass');
   }
 
+  /** Cries: 'modern' (latest games), 'retro' (original sound chip, Gen 1–5; newer ones fall back to modern) or 'off'. */
+  cryStyle: 'modern' | 'retro' | 'off' = 'modern';
+  private cries = new Map<string, Promise<AudioBuffer | null>>();
+  private cryBuffer(speciesId: number, style: 'modern' | 'retro'): Promise<AudioBuffer | null> {
+    const folder = style === 'retro' && speciesId <= 649 ? 'legacy' : 'latest';
+    const key = `${folder}/${speciesId}`;
+    let pending = this.cries.get(key);
+    if (!pending) {
+      const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './';
+      pending = fetch(`${base}cries/${key}.mp3`)
+        .then((response) => (response.ok ? response.arrayBuffer() : Promise.reject(new Error('missing'))))
+        .then((data) => this.context!.decodeAudioData(data))
+        .catch(() => null);
+      this.cries.set(key, pending);
+    }
+    return pending;
+  }
+  /** Load a cry ahead of time, so it plays the moment it's needed. */
+  preloadCry(speciesId: number): void {
+    if (this.context && this.cryStyle !== 'off') void this.cryBuffer(speciesId, this.cryStyle);
+  }
+  /** Play a Pokémon's cry (shiny or not, it's the same cry). `pitch` lowers it slightly for a fainting Pokémon. */
+  async cry(speciesId: number, options: { delay?: number; pitch?: number; volume?: number } = {}): Promise<void> {
+    const context = this.context;
+    if (!context || context.state !== 'running' || !this.effectsEnabled || this.volume === 0 || this.cryStyle === 'off' || speciesId < 1 || speciesId > 1025) return;
+    const buffer = await this.cryBuffer(speciesId, this.cryStyle);
+    if (!buffer) return;
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = options.pitch ?? 1;
+    const gain = context.createGain();
+    gain.gain.value = 0.55 * (options.volume ?? 1);
+    source.connect(gain).connect(this.effectsBus!);
+    source.start(context.currentTime + (options.delay ?? 0));
+  }
+
   play(effect: SoundEffect): void {
     const context = this.context;
     if (!context || context.state !== 'running' || !this.effectsEnabled || this.volume === 0) return;

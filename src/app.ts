@@ -61,7 +61,7 @@ const LAST_SLOT_KEY = 'pokewrld.lastSlot';
 const slotKey = (slot: number): string => `pokewrld.slot.${slot}`;
 let currentSlot = 1;
 let pendingSlotAction: string | null = null;
-interface UiSettings { largeText: boolean; highContrast: boolean; reducedMotion: boolean; zoom: number; music: boolean; effects: boolean; volume: number; quality: GraphicsQuality; controls: 'joystick' | 'buttons'; simpleFishing: boolean; noEncounters: boolean }
+interface UiSettings { largeText: boolean; highContrast: boolean; reducedMotion: boolean; zoom: number; music: boolean; effects: boolean; volume: number; quality: GraphicsQuality; controls: 'joystick' | 'buttons'; simpleFishing: boolean; noEncounters: boolean; cries: 'modern' | 'retro' | 'off' }
 const SETTINGS_KEY = 'pokewrld.settings.v1';
 let panel: Panel = null;
 let starterOffer: StarterOffer | null = null;
@@ -81,7 +81,7 @@ let lastTime = performance.now();
 function randomSeed(): string { return Math.random().toString(36).slice(2, 10).toUpperCase(); }
 
 function loadSettings(): UiSettings {
-  const defaults = { largeText: false, highContrast: false, reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches, zoom: 19, music: true, effects: true, volume: 0.55, quality: 'high' as GraphicsQuality, controls: 'buttons' as 'joystick' | 'buttons', simpleFishing: false, noEncounters: false };
+  const defaults = { largeText: false, highContrast: false, reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches, zoom: 19, music: true, effects: true, volume: 0.55, quality: 'high' as GraphicsQuality, controls: 'buttons' as 'joystick' | 'buttons', simpleFishing: false, noEncounters: false, cries: 'modern' as 'modern' | 'retro' | 'off' };
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return defaults;
@@ -97,6 +97,7 @@ function loadSettings(): UiSettings {
       quality: value.quality === 'high' || value.quality === 'low' ? value.quality : defaults.quality,
       controls: value.controls === 'joystick' || value.controls === 'buttons' ? value.controls : defaults.controls,
       simpleFishing: typeof value.simpleFishing === 'boolean' ? value.simpleFishing : defaults.simpleFishing,
+      cries: value.cries === 'retro' || value.cries === 'off' ? value.cries : defaults.cries,
       noEncounters: typeof value.noEncounters === 'boolean' ? value.noEncounters : defaults.noEncounters,
     };
   } catch { return defaults; }
@@ -295,6 +296,7 @@ function applySettings(): void {
   view.setReducedMotion(settings.reducedMotion);
   view.setZoom(settings.zoom);
   audio.setOptions(settings.music, settings.effects, settings.volume);
+  audio.cryStyle = settings.cries;
   view.onThunder = (delay) => audio.thunder(delay);
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* storage unavailable */ }
 }
@@ -595,7 +597,7 @@ type BattleTab = 'fight' | 'bag' | 'party';
 let battleTab: BattleTab = 'fight';
 let battleBusy = false;
 let battleFx: { allyLunge?: boolean; allyEnter?: boolean } = {};
-let shownHp: { wild: number; lead: number; leadUid: string } | null = null;
+let shownHp: { wild: number; wildUid: string; lead: number; leadUid: string } | null = null;
 let battleBiome: Biome = 'grassland';
 let battleHabitat: 'grass' | 'water' = 'grass';
 let backdropMarkup = '';
@@ -617,18 +619,21 @@ function sparkleBurst(count = 7): string {
 
 async function playBattleIntro(intro: NonNullable<typeof battleIntro>, lead: Pokemon, wild: Pokemon): Promise<void> {
   let spritesLoaded = true;
+  audio.preloadCry(wild.speciesId);
+  audio.preloadCry(lead.speciesId);
   try {
     await Promise.all([loadSpriteCode([lead.speciesId], lead.shiny), loadSpriteCode([wild.speciesId], wild.shiny), delay(settings.reducedMotion ? 0 : 750)]);
   } catch { spritesLoaded = false; }
   if (battleIntro !== intro || game.battle !== intro.battle) return;
   intro.phase = settings.reducedMotion || !spritesLoaded ? 'ready' : 'silhouette';
-  if (intro.phase === 'ready') battleFx.allyEnter = true;
+  if (intro.phase === 'ready') { battleFx.allyEnter = true; void audio.cry(wild.speciesId); }
   renderBattle();
   if (intro.phase === 'ready') return;
   await delay(900);
   if (battleIntro !== intro || game.battle !== intro.battle) return;
   intro.phase = 'reveal';
   audio.play(intro.battle.wild.shiny ? 'shiny' : 'reveal');
+  void audio.cry(wild.speciesId, { delay: 0.2 });
   renderBattle();
   await delay(intro.battle.wild.shiny ? 1400 : 1000);
   if (battleIntro !== intro || game.battle !== intro.battle) return;
@@ -738,6 +743,11 @@ function renderBattle(): void {
   const allyHit = sameLead && lead.hp < shownHp!.lead;
   const allyEnter = battleFx.allyEnter || (shownHp !== null && !sameLead);
   const allyClass = allyEnter ? 'enter-ally' : battleFx.allyLunge ? 'lunge' : allyHit ? 'hit' : 'idle';
+  // Cries: your Pokémon as it's sent out, a trainer's next Pokémon, and a lower, slower cry when one faints.
+  if (allyEnter && lead.hp > 0) void audio.cry(lead.speciesId, { delay: 0.25 });
+  if (shownHp !== null && shownHp.wildUid !== wild.uid) void audio.cry(wild.speciesId, { delay: 0.2 });
+  else if (shownHp !== null && shownHp.wild > 0 && wild.hp === 0) void audio.cry(wild.speciesId, { delay: 0.3, pitch: 0.78 });
+  if (sameLead && shownHp!.lead > 0 && lead.hp === 0) void audio.cry(lead.speciesId, { delay: 0.3, pitch: 0.78 });
   const foeClass = foeHit ? 'hit' : 'idle';
   const fromWild = shownHp?.wild, fromLead = sameLead ? shownHp!.lead : undefined;
   dialogElement.innerHTML = `<div class="battle${battleClasses()}" style="${battleStyle()}">${backdropMarkup}
@@ -760,7 +770,7 @@ function renderBattle(): void {
       </div>
     </div>
   </div>`;
-  shownHp = { wild: wild.hp, lead: lead.hp, leadUid: lead.uid };
+  shownHp = { wild: wild.hp, wildUid: wild.uid, lead: lead.hp, leadUid: lead.uid };
   battleFx = {};
   animateBars();
 }
@@ -868,7 +878,7 @@ function monCard(mon: Pokemon, actions: string, options: { moves?: boolean; lead
   const entry = species(mon.speciesId);
   if (!hasSpriteCode(mon.speciesId, mon.shiny)) void loadSpriteCode([mon.speciesId], mon.shiny).then(() => { if (panel === 'party' || panel === 'pc') renderPanel(); });
   return `<article class="mon-card${mon.hp <= 0 ? ' fainted' : ''}">
-    <div class="mon-art" style="${artBackground(mon.speciesId)}">${portrait(mon.speciesId, 'portrait', mon.shiny)}</div>
+    <div class="mon-art" data-action="cry" data-species="${mon.speciesId}" title="Hear its cry" style="${artBackground(mon.speciesId)}">${portrait(mon.speciesId, 'portrait', mon.shiny)}</div>
     <div class="mon-info">
       <div class="mon-name">${shinyMark(mon.shiny)}${displayName(entry.name)}${options.lead ? '<span class="lead-badge">Lead</span>' : ''}${statusChip(mon.status)}<span class="mon-level">Lv ${mon.level}</span></div>
       <div class="types">${entry.types.map(typeChip).join('')}</div>
@@ -1522,6 +1532,7 @@ function renderPanel(): void {
       body: `<div class="setting-list">
         <div class="setting"><span>Graphics<small>High adds shadows, depth of field and denser grass</small></span><div class="segmented"><button data-action="quality" data-value="high" aria-pressed="${settings.quality === 'high'}">High</button><button data-action="quality" data-value="low" aria-pressed="${settings.quality === 'low'}">Low</button></div></div>
         <div class="setting"><span>Touch controls<small>Joystick, or Walk on the left (slide up to run) with turn buttons on the right</small></span><div class="segmented"><button data-action="controls" data-value="joystick" aria-pressed="${settings.controls !== 'buttons'}">Joystick</button><button data-action="controls" data-value="buttons" aria-pressed="${settings.controls === 'buttons'}">Buttons</button></div></div>
+        <div class="setting"><span>Pokémon cries<small>Modern cries from the latest games, or retro ones from the original sound chip (Gen 1–5; newer Pokémon use modern)</small></span><div class="segmented">${(['modern', 'retro', 'off'] as const).map((style) => `<button data-action="cry-style" data-value="${style}" aria-pressed="${settings.cries === style}">${style[0].toUpperCase()}${style.slice(1)}</button>`).join('')}</div></div>
         <div class="setting"><span>Fishing<small>Normal: bites come in 2–8 s and you tap the ripples within 2 s. Simple: a bite in 2 s that reels itself in</small></span><div class="segmented"><button data-action="fishing-mode" data-value="normal" aria-pressed="${!settings.simpleFishing}">Normal</button><button data-action="fishing-mode" data-value="simple" aria-pressed="${settings.simpleFishing}">Simple</button></div></div>
         <div class="setting"><span>Camera zoom<small>How much of the world you can see</small></span><div class="stepper"><button class="icon-button" data-action="zoom-in" aria-label="Zoom in">+</button><strong>${settings.zoom}</strong><button class="icon-button" data-action="zoom-out" aria-label="Zoom out">−</button></div></div>
         ${toggle('reduced-motion', 'Reduced motion', 'Steady camera and fewer animations', settings.reducedMotion)}
@@ -2265,6 +2276,8 @@ dialogElement.addEventListener('click', (event) => {
     if (text) { audio.play('evolve'); showMessage(text); syncPets(); renderPanel(); save(); }
     return;
   }
+  if (action === 'cry') { void audio.unlock().then(() => audio.cry(Number(target.dataset.species))); return; }
+  if (action === 'cry-style') { settings.cries = (target.dataset.value as UiSettings['cries']) ?? 'modern'; applySettings(); renderPanel(); void audio.unlock().then(() => audio.cry(game.lead?.speciesId ?? 25)); return; }
   if (action === 'fishing-mode') { settings.simpleFishing = target.dataset.value === 'simple'; applySettings(); renderPanel(); return; }
   if (action === 'reduced-motion') { settings.reducedMotion = !settings.reducedMotion; applySettings(); }
   if (action === 'toggle-music') { settings.music = !settings.music; applySettings(); void audio.unlock(); }
