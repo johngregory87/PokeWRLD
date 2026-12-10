@@ -166,6 +166,7 @@ button:disabled { cursor: not-allowed; }
 .sheet-foot { padding: 12px 18px; border-top: 2.5px solid var(--line); display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; background: var(--paper-2); }
 #dialog.sheet-party, #dialog.sheet-pc { --theme: #e2463f; }
 #dialog.sheet-dex { --theme: #d23d3d; }
+#dialog.sheet-map { --theme: #2f8a6a; }
 #dialog.sheet-centre { --theme: #e2463f; }
 #dialog.sheet-shop { --theme: #2f6fcf; }
 #dialog.sheet-inn { --theme: #5f7f3a; }
@@ -724,3 +725,19 @@ body.travelling::after { content: ''; position: fixed; inset: 0; z-index: 50; po
 @keyframes fish-bite { from { transform: translateX(-50%) translateY(0) scale(1); } to { transform: translateX(-50%) translateY(-6px) scale(1.08); } }
 body.reduced-motion #fish-alert .fish-alert-mark { animation: none; }
 #bait-button.active { background: #ffe9f0; animation: none; box-shadow: 0 0 0 3px #d8457a inset, 0 3px 0 var(--ink); }
+
+/* ───────── World map ───────── */
+#overlay.map-mode #dialog { width: min(1100px, 96vw); max-width: none; height: min(860px, 92vh); display: flex; flex-direction: column; }
+#overlay.map-mode .sheet-body { flex: 1; display: flex; flex-direction: column; gap: 8px; min-height: 0; padding-bottom: 10px; position: relative; }
+.map-host { position: relative; flex: 1; min-height: 240px; border-radius: 14px; overflow: hidden; border: 3px solid var(--ink); box-shadow: inset 0 0 0 2px rgba(255,255,255,.4); background: #efe3c4; }
+.map-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; display: block; }
+.map-canvas:active { cursor: grabbing; }
+.map-tools { position: absolute; right: 26px; top: 14px; display: flex; flex-direction: column; gap: 6px; }
+.map-tools .btn-small { min-width: 40px; font-size: 18px; font-weight: 900; }
+.map-tools .btn-small:last-child { font-size: 13px; }
+.map-key { margin: 0; font-size: 12px; font-weight: 700; color: var(--muted, #6b6258); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.map-key i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #2a2420; vertical-align: -2px; margin-left: 6px; }
+.map-key .key-city { background: #d8453a; } .map-key .key-town { background: #f2b33d; }
+.map-key .key-tent { background: #2f7a46; border-radius: 2px; clip-path: polygon(50% 0, 100% 100%, 0 100%); border: 0; }
+.map-key .key-you { background: #2f6fe0; border-radius: 2px; clip-path: polygon(50% 0, 100% 100%, 50% 75%, 0 100%); border: 0; }
+@media (max-width: 700px) { #overlay.map-mode #dialog { width: 100vw; height: 100dvh; border-radius: 0; } }

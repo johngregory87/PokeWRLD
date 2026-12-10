@@ -2,6 +2,7 @@ import './style.css';
 import { BALLS, BERRY_REGROW_HOURS, Game, isNocturnal, sellPrice, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData } from './game';
 import { dexNumber, displayName, encounterPool, habitat as speciesHabitat, isReleased, minimumWildLevel, rarityOf, RELEASED_COUNT, RELEASED_SPECIES, releasedId, ROSTER_VERSION, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { doorstep, World, type Biome, type Building, type TraderSite } from './world';
+import { MapView, cellsAround } from './map';
 import { WorldView, type GraphicsQuality } from './view';
 import { WEATHER_LABELS, weatherFor, type Weather } from './render/sky';
 import { bar, battleBackdrop, battleScene, biomeIcon, icon, sheet, statusChip, typeChip, typeColour } from './ui';
@@ -38,7 +39,7 @@ const overlayElement = document.querySelector<HTMLDivElement>('#overlay')!;
 const dialogElement = document.querySelector<HTMLDivElement>('#dialog')!;
 const keys = new Set<string>();
 
-type Panel = 'starter' | 'party' | 'bag' | 'dex' | 'centre' | 'pc' | 'shop' | 'house' | 'church' | 'inn' | 'casino' | 'travel' | 'trade' | 'trader' | 'settings' | 'campbed' | 'healtable' | 'camp' | null;
+type Panel = 'starter' | 'party' | 'bag' | 'dex' | 'map' | 'centre' | 'pc' | 'shop' | 'house' | 'church' | 'inn' | 'casino' | 'travel' | 'trade' | 'trader' | 'settings' | 'campbed' | 'healtable' | 'camp' | null;
 let casinoTab: 'slots' | 'blackjack' = 'slots';
 let slotBet = SLOT_BETS[0];
 let blackjackBet = BLACKJACK_BETS[0];
@@ -264,6 +265,8 @@ function startSession(data: SaveData): void {
   view.dispose();
   game = new Game(data);
   world = new World(data.seed);
+  mapView.setWorld(world);
+  lastReveal = { x: Infinity, z: Infinity };
   view = new WorldView(gameElement, world, settings.quality);
   view.isBushBare = (x, z) => bushBare(x, z);
   applySettings();
@@ -318,10 +321,45 @@ function closePanel(): void {
   if (game.battle || battleBusy) return;
   if (panel === 'starter' && starterOffer && !starterOffer.replaceGame) return;
   if (panel === 'starter') starterOffer = null;
+  if (panel === 'map') mapView.unmount();
   panel = null;
   activeBuilding = null;
   activeTrader = null;
   overlayElement.hidden = true;
+  overlayElement.classList.remove('map-mode');
+}
+
+// ───────── World map ─────────
+/** Explored map cells for the world you're in. */
+let explored = new Set<string>();
+let exploredSeed = '';
+function exploredCells(): Set<string> {
+  if (exploredSeed !== game.data.seed) {
+    exploredSeed = game.data.seed;
+    explored = new Set(game.data.explored?.[game.data.seed] ?? []);
+  }
+  return explored;
+}
+let lastReveal = { x: Infinity, z: Infinity };
+/** Reveal the map around the trainer (only when they've moved a few steps). */
+function revealAround(): void {
+  if (game.data.inside) return;
+  if (Math.hypot(game.data.x - lastReveal.x, game.data.z - lastReveal.z) < 4) return;
+  lastReveal = { x: game.data.x, z: game.data.z };
+  const cells = exploredCells();
+  let added = false;
+  for (const key of cellsAround(game.data.x, game.data.z)) if (!cells.has(key)) { cells.add(key); added = true; }
+  if (added) (game.data.explored ??= {})[game.data.seed] = [...cells];
+}
+const mapView = new MapView(world, () => ({ x: game.data.x, z: game.data.z, heading: game.data.heading, explored: exploredCells(), camp: game.data.camp ?? null }));
+
+function openMap(): void {
+  if (game.battle || battleBusy || starterOffer || panel === 'map') return;
+  if (panel) closePanel();
+  revealAround();
+  audio.play('menu');
+  panel = 'map';
+  renderPanel();
 }
 
 
@@ -1079,6 +1117,16 @@ function renderPanel(): void {
     dialogElement.innerHTML = sheet({ theme: 'party', icon: 'party', title: 'Your party', subtitle: `${game.data.party.length} of 6 · ${game.data.storage.length} in storage`,
       body: `${bagChips()}<div class="mon-grid">${game.data.party.map((mon) => monCard(mon, `${evolutionButtons(mon, true)}${game.data.berries && mon.hp > 0 && mon.hp < maxHp(mon) ? `<button class="btn-small" data-action="feed-berry" data-uid="${mon.uid}">${icon('berry')}Berry +${game.berryHeal(mon)}</button>` : ''}`, { moves: true, lead: mon === lead })).join('')}</div>
         <p class="muted">Win battles to earn XP. Evolve here when ready, or visit a Pokémon Centre PC to change your team.</p>` });
+  } else if (panel === 'map') {
+    overlayElement.classList.add('map-mode');
+    const here = world.settlementNear(game.data.x, game.data.z);
+    const tiles = exploredCells().size * 256;
+    dialogElement.innerHTML = sheet({ theme: 'map', icon: 'map', title: 'Map', subtitle: `${here ? `In ${here.name}` : 'Out in the wilds'} · ${tiles >= 1e6 ? `${(tiles / 1e6).toFixed(1)} million` : tiles.toLocaleString()} tiles explored`,
+      body: `<div class="map-host"></div>
+        <div class="map-tools"><button class="btn-small" data-action="map-zoom-in" aria-label="Zoom in">+</button><button class="btn-small" data-action="map-zoom-out" aria-label="Zoom out">−</button><button class="btn-small" data-action="map-centre">Centre on me</button></div>
+        <p class="map-key"><i class="key-city"></i>City <i class="key-town"></i>Town <i class="key-tent"></i>Camp <i class="key-you"></i>You · drag to move, pinch or scroll to zoom</p>` });
+    mapView.mount(dialogElement.querySelector<HTMLElement>('.map-host')!);
+    return;
   } else if (panel === 'dex') {
     const caughtCount = game.data.caught.length;
     dialogElement.innerHTML = sheet({ theme: 'dex', icon: 'dex', title: 'Pokédex', subtitle: `${caughtCount} caught · ${game.data.seen.length} seen · ✦ ${game.data.shinyCaught.length} shiny`,
@@ -1726,6 +1774,9 @@ dialogElement.addEventListener('click', (event) => {
   if (action === 'quality' && (target.dataset.value === 'high' || target.dataset.value === 'low')) { settings.quality = target.dataset.value; applySettings(); }
   if (action === 'large-text') { settings.largeText = !settings.largeText; applySettings(); }
   if (action === 'high-contrast') { settings.highContrast = !settings.highContrast; applySettings(); }
+  if (action === 'map-zoom-in') { mapView.zoomBy(1.5); return; }
+  if (action === 'map-zoom-out') { mapView.zoomBy(1 / 1.5); return; }
+  if (action === 'map-centre') { mapView.recentre(); return; }
   if (action === 'fishing-mode') { settings.simpleFishing = target.dataset.value === 'simple'; applySettings(); renderPanel(); return; }
   if (action === 'reduced-motion') { settings.reducedMotion = !settings.reducedMotion; applySettings(); }
   if (action === 'toggle-music') { settings.music = !settings.music; applySettings(); void audio.unlock(); }
@@ -1812,8 +1863,9 @@ document.querySelector<HTMLButtonElement>('#bag-button')!.addEventListener('clic
 document.querySelector<HTMLButtonElement>('#dex-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { audio.play('menu'); panel = 'dex'; renderPanel(); } });
 document.querySelector<HTMLButtonElement>('#settings-button')!.addEventListener('click', () => { if (!game.battle && !starterOffer) { audio.play('menu'); panel = 'settings'; renderPanel(); } });
 document.querySelector<HTMLButtonElement>('#fish-button')!.addEventListener('click', fish);
+document.querySelector<HTMLButtonElement>('#map-button')!.addEventListener('click', openMap);
 document.querySelector<HTMLButtonElement>('#bait-button')!.addEventListener('click', throwBait);
-for (const [selector, name] of [['#bag-button', 'bag'], ['#dex-button', 'dex'], ['#fish-button', 'fish'], ['#bait-button', 'bait'], ['#settings-button', 'settings']] as const) {
+for (const [selector, name] of [['#bag-button', 'bag'], ['#dex-button', 'dex'], ['#map-button', 'map'], ['#fish-button', 'fish'], ['#bait-button', 'bait'], ['#settings-button', 'settings']] as const) {
   document.querySelector(`${selector} .hud-button-icon`)!.innerHTML = icon(name);
 }
 // Party button: tap to fold the party list out (and back in); tap a Pokémon to open the Party screen.
@@ -1887,6 +1939,7 @@ window.addEventListener('keydown', (event) => {
   keys.add(key);
   if (key === 'e' && !event.repeat) interact();
   if (key === 'f' && !event.repeat) fish();
+  if (key === 'm' && !event.repeat) { if (panel === 'map') closePanel(); else openMap(); }
   if (key === 'escape' && !game.battle) closePanel();
 });
 window.addEventListener('keyup', (event) => keys.delete(event.key.toLowerCase()));
@@ -2276,6 +2329,7 @@ function frame(now: number): void {
   updateEnvironment(dt, tile.biome);
   updateCamp();
   updateFishing(dt);
+  revealAround();
   audio.update();
   // Wild Pokémon jump out of tall grass, or take the bait trailing off your raft.
   if (baitWaiting && (game.data.inside || tile.kind !== 'water')) setBait(false);

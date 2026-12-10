@@ -71,3 +71,7 @@ Poké Marts sell a ₽1,800 Camping Kit. Use it from the Bag out in the wild to 
 ### Developer tools
 
 Settings → Developer tools opens with PIN 4224. It can add money, items and key items, spawn any Pokémon at any level (optionally shiny) into the party, start a wild battle with a chosen species, heal or hurt the party, level the party up, set the time and weather, and mark the whole Pokédex as seen. It locks again when the page reloads.
+
+## World map (preview)
+
+Press **M** or tap **Map** to open a map of everywhere you've been. It starts as blank parchment and fills in as you explore: about 30 steps around you is revealed as you travel, drawn a pixel per tile with hill shading, snowy peaks, water, roads and buildings. Towns (yellow) and cities (red) you've found are labelled, your camp is marked with a green tent, and a blue arrow shows where you are and which way you're facing. Drag to move around, pinch or scroll (or use + and −) to zoom, and "Centre on me" to jump back. Exploration is saved separately for each world you travel to.

@@ -1,7 +1,7 @@
 import { inRect, lotCandidates, planLayout, riverAt, type Lot, type TownLayout } from './townplan';
 
 export const CHUNK_SIZE = 24;
-const REGION_SIZE = 96;
+export const REGION_SIZE = 96;
 const BIOME_SIZE = 480;
 
 export type TileKind = 'water' | 'grass' | 'ground' | 'road' | 'bridge' | 'plaza';

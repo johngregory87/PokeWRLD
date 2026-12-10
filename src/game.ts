@@ -71,6 +71,8 @@ export interface SaveData {
   harvested?: Record<string, number>;
   /** The seed this adventure began in, and other worlds visited by ticket (most recent first). */
   homeSeed?: string;
+  /** Map cells explored, per world seed. */
+  explored?: Record<string, string[]>;
   visitedWorlds?: string[];
 }
 
