@@ -643,9 +643,11 @@ export class WorldView {
     this.sun.shadow.camera.left = -8; this.sun.shadow.camera.right = 8;
     this.sun.shadow.camera.top = 8; this.sun.shadow.camera.bottom = -8;
     this.sun.shadow.camera.updateProjectionMatrix();
-    if (this.interior.building.kind === 'tent') {
-      // Daylight glows through the canvas; at night it's dark but for the lanterns.
-      const night = lightingFor(this.environment, this.lighting).night;
+    const kind = this.interior.building.kind;
+    if (kind === 'tent' || kind === 'cave' || kind === 'ruins') {
+      // Tents: daylight glows through the canvas; at night it's dark but for the lanterns.
+      // Caves and ruins are always gloomy, lit by crystals and torches.
+      const night = kind === 'tent' ? lightingFor(this.environment, this.lighting).night : kind === 'cave' ? 0.62 : 0.72;
       const flicker = this.reducedMotion ? 1 : 0.92 + 0.08 * Math.sin(sharedUniforms.uTime.value * 9) * Math.sin(sharedUniforms.uTime.value * 5.3);
       this.hemi.intensity = THREE.MathUtils.lerp(0.95, 0.07, night);
       this.hemi.color.setHex(night > 0.5 ? 0x5a6a9a : 0xffe2c0);

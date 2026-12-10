@@ -468,6 +468,58 @@ export class BuildingKit {
       body.push(box(1.3, 0.1, 0.7, 0, 0.12, front + 0.35, 0xb5b1a8));
       for (const side of [-1, 1]) body.push(sphere(0.3, side * 1.38, 0.3, front + 0.4, 0x4f9a43, 0.85));
       sign = { kind: 'trade', y: base + H - 0.3, z: front + 0.06, scale: 1.05 };
+    } else if (building.kind === 'cave') {
+      // A rocky outcrop with a dark cave mouth.
+      const rock = [0x8a8578, 0x7a766a, 0x9a9488, 0x6f6b60];
+      const lumps: Array<[number, number, number, number, number]> = [[0, 1.0, -0.4, 1.55, 0.85], [-1.05, 0.7, 0.1, 1.0, 0.9], [1.05, 0.75, 0.0, 1.05, 0.85], [0.3, 1.75, -0.6, 1.0, 0.8], [-0.6, 1.5, -0.9, 0.9, 0.8], [0.9, 1.4, -0.9, 0.85, 0.9], [-1.4, 0.35, 0.9, 0.55, 0.7], [1.45, 0.35, 0.85, 0.6, 0.65]];
+      for (const [i, [x, y, z, r, sy]] of lumps.entries()) {
+        const g = mergeVertices(new THREE.IcosahedronGeometry(r, 1).deleteAttribute('uv').deleteAttribute('normal'));
+        g.computeVertexNormals();
+        g.scale(1, sy, 1);
+        g.translate(x, y, z);
+        body.push(coloured(g, rock[i % rock.length], 0.04, i * 17));
+      }
+      // Mouth: a dark recess framed by a lintel of rock.
+      body.push(box(1.0, 1.25, 0.6, 0, 0.62, 1.05, 0x14120f));
+      body.push(sphere(0.32, -0.62, 0.55, 1.2, 0x7a766a, 1.4, 1), sphere(0.32, 0.62, 0.55, 1.2, 0x7a766a, 1.4, 1), box(1.5, 0.35, 0.5, 0, 1.35, 1.12, 0x8a8578));
+      body.push(sphere(0.18, -1.0, 1.55, 0.3, 0x5f8a3f, 0.5, 1), sphere(0.22, 0.6, 2.4, -0.4, 0x5f8a3f, 0.5, 1));
+      glow.push(box(0.1, 0.12, 0.1, -0.3, 0.2, 1.0, 0x8fe0ff), box(0.08, 0.16, 0.08, 0.35, 0.25, 0.95, 0xc49aff));
+    } else if (building.kind === 'ruins') {
+      // An ancient temple: worn steps, broken columns and a dark archway down.
+      const stone = 0xd8c69a, dark = 0xb8a67a;
+      body.push(box(3.2, 0.25, 3.0, 0, 0.12, -0.1, dark), box(2.8, 0.25, 2.6, 0, 0.37, -0.2, stone));
+      for (const [x, z, h] of [[-1.2, -1.2, 2.2], [1.2, -1.2, 1.3], [-1.2, 0.6, 1.6], [1.2, 0.6, 2.4], [-0.4, -1.3, 0.7], [0.5, -1.3, 2.0]] as const) {
+        body.push(cyl(0.2, 0.24, h, x, 0.5 + h / 2, z, stone, 10));
+        body.push(box(0.55, 0.14, 0.55, x, 0.5 + 0.07, z, dark));
+        if (h > 1.9) body.push(box(0.55, 0.16, 0.55, x, 0.5 + h + 0.08, z, dark));
+      }
+      body.push(box(0.6, 0.35, 0.4, 1.5, 0.18, 1.2, dark, ), box(0.4, 0.25, 0.4, -1.6, 0.13, 1.3, stone));
+      // Archway with the stairway into the dark.
+      for (const x of [-0.65, 0.65]) body.push(box(0.4, 1.8, 0.5, x, 1.4, 1.0, stone));
+      body.push(box(1.8, 0.4, 0.6, 0, 2.5, 1.0, stone), box(1.0, 1.55, 0.2, 0, 1.27, 0.85, 0x1a1510));
+      glow.push(box(0.2, 0.2, 0.04, 0, 2.5, 1.32, 0x8fd6ff));
+      for (let i = 0; i < 3; i++) body.push(box(1.2, 0.12, 0.3, 0, 0.44 - i * 0.12, 1.4 + i * 0.28, i % 2 ? stone : dark));
+      body.push(sphere(0.25, -1.4, 0.65, 0.8, 0x5f8a3f, 0.6, 1), sphere(0.2, 1.3, 2.95, 0.6, 0x5f8a3f, 0.5, 1));
+    } else if (building.kind === 'lighthouse') {
+      // Keeper's cottage at the foot of a striped tower, with a lamp room that shines at night.
+      const base = 0.2;
+      body.push(box(2.8, base, 2.6, 0, base / 2, 0, 0x8f8a80));
+      body.push(box(2.0, 1.2, 1.4, 0, base + 0.6, 0.55, 0xf6f2e8));
+      body.push(gable(2.0, 1.4, 0.55, base + 1.2, 0.55, 0xf6f2e8), ...gableRoof(2.0, 1.4, 0.55, base + 1.2, 0.55, 0xc8453a));
+      body.push(box(0.5, 0.85, 0.08, 0, base + 0.43, 1.27, 0x3e5f7a));
+      glass.push(box(0.4, 0.4, 0.06, -0.65, base + 0.7, 1.26, 0), box(0.4, 0.4, 0.06, 0.65, base + 0.7, 1.26, 0));
+      const T = 5.6;
+      for (let i = 0; i < 6; i++) {
+        const y0 = base + (i * T) / 6, r0 = 0.95 - (i * 0.32) / 6, r1 = 0.95 - ((i + 1) * 0.32) / 6;
+        body.push(cyl(r1, r0, T / 6, 0, y0 + T / 12, -0.5, i % 2 ? 0xd8453a : 0xfaf6ee, 16));
+      }
+      const top = base + T;
+      body.push(cyl(0.95, 0.95, 0.12, 0, top + 0.06, -0.5, 0x2a2f3a, 16));
+      for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2; body.push(box(0.04, 0.35, 0.04, Math.cos(a) * 0.88, top + 0.3, -0.5 + Math.sin(a) * 0.88, 0x2a2f3a)); }
+      body.push(cyl(0.9, 0.9, 0.04, 0, top + 0.47, -0.5, 0x2a2f3a, 16));
+      glow.push(cyl(0.45, 0.45, 0.7, 0, top + 0.5, -0.5, 0xfff2b0, 12));
+      body.push(cyl(0.6, 0.5, 0.12, 0, top + 0.9, -0.5, 0x2a2f3a, 16), cyl(0.05, 0.55, 0.5, 0, top + 1.2, -0.5, 0xd8453a, 16));
+      glass.push(box(0.3, 0.6, 0.05, 0, base + 2.2, 0.38, 0), box(0.3, 0.6, 0.05, 0, base + 3.9, 0.3, 0));
     } else if (building.kind === 'gym') {
       // Pokémon Gym: a broad arena hall under a curved roof, with a big badge emblem over the door.
       const base = 0.22, W = 3.0, D = 2.6, z0 = -0.12, front = z0 + D / 2, H = 2.1;
@@ -672,6 +724,8 @@ export class BuildingKit {
     }
     if (building.kind === 'centre') sign = { kind: 'centre', y: 2.02, z: 1.13, scale: 1 };
     if (building.kind === 'shop') sign = { kind: 'shop', y: 2.08, z: 1.06, scale: 1 };
+    // Some landmarks (caves) have no windows: keep a tiny hidden pane so every building has the same parts.
+    if (!glass.length) glass.push(box(0.01, 0.01, 0.01, 0, -1, 0, 0));
     const result: BuildingGeometry = {
       body: mergeGeometries(body)!,
       glass: mergeGeometries(glass)!,

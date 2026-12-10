@@ -127,13 +127,16 @@ export interface EncounterConditions {
   weather?: string;
   hour?: number;
   /** Special places: a churchyard, or high ground above the snowline. */
-  place?: 'churchyard' | 'peak' | null;
+  place?: 'churchyard' | 'peak' | 'cave' | 'ruins' | 'lighthouse' | null;
 }
 
 /** Which types are out and about in these conditions, and how much more likely they are. */
 export function encounterMood(c: EncounterConditions, night: boolean): { types: string[]; boost: number; rareVisitors: boolean; label: string | null } {
   const hour = (c.hour ?? 12) % 24;
   if (c.place === 'churchyard' && night) return { types: ['ghost'], boost: 6, rareVisitors: false, label: 'Churchyard at night — ghosts about!' };
+  if (c.place === 'cave') return { types: ['rock', 'ground', 'poison', 'dark', 'steel'], boost: 4, rareVisitors: false, label: 'Deep in the cave' };
+  if (c.place === 'ruins') return { types: ['psychic', 'ghost', 'rock'], boost: 4, rareVisitors: false, label: 'Ancient ruins' };
+  if (c.place === 'lighthouse') return { types: ['electric', 'flying', 'water'], boost: 2.5, rareVisitors: false, label: 'By the lighthouse — Electric, Flying and Water types about' };
   if (c.place === 'peak') return { types: ['ice'], boost: 3, rareVisitors: false, label: 'Snowy peak — Ice types about' };
   if (c.weather === 'storm') return { types: ['electric', 'water'], boost: 2.5, rareVisitors: false, label: 'Storm — Electric types about' };
   if (c.weather === 'rain') return { types: ['water'], boost: 2.5, rareVisitors: false, label: 'Rain — Water types about' };
@@ -570,9 +573,14 @@ export class Game {
       const ghosts = visitorsOf(['ghost'], 4, 11);
       if (ghosts.length) { pool.length = 0; pool.push(...ghosts); }
     }
+    // Caves and ruins have their own residents entirely.
+    if (conditions.place === 'cave' || conditions.place === 'ruins') {
+      const locals = mood.types.flatMap((type, i) => visitorsOf([type], 2, 211 + i * 7));
+      if (locals.length) { pool.length = 0; pool.push(...locals.filter((entry, i) => locals.indexOf(entry) === i)); }
+    }
     for (const [i, type] of mood.types.entries()) for (const visitor of visitorsOf([type], 2, 97 + i * 13)) if (!pool.some((entry) => entry.id === visitor.id)) pool.push(visitor);
     if (mood.rareVisitors) for (const visitor of visitorsOf(['normal', 'fairy', 'psychic', 'dragon', 'flying', 'grass', 'water', 'fire', 'electric'], 2, Math.floor((this.data.time ?? 0) / 24), true)) if (!pool.some((entry) => entry.id === visitor.id)) pool.push(visitor);
-    if (night && conditions.place !== 'churchyard') {
+    if (night && !['churchyard', 'cave', 'ruins'].includes(conditions.place ?? '')) {
       // A couple of nocturnal visitors join each area after dark.
       const visitors = RELEASED_SPECIES.filter((entry) => isNocturnal(entry) && !entry.legendary && !entry.mythical && !entry.provisional && speciesHabitat(entry.id) === habitat && minimumWildLevel(entry) <= highestWildLevel);
       for (let i = 0; i < 2 && visitors.length; i++) {

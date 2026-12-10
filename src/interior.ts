@@ -4,7 +4,7 @@ import { CharacterFactory, type CharacterRig } from './characters';
 import type { Building } from './world';
 import { stylize } from './render/shading';
 
-export type InteriorInteraction = 'shop' | 'nurse' | 'pc' | 'house' | 'inn' | 'slots' | 'blackjack' | 'travel' | 'trade' | 'campbed' | 'healtable' | 'church' | 'gym-trainer-0' | 'gym-trainer-1' | 'gym-leader' | null;
+export type InteriorInteraction = 'shop' | 'nurse' | 'pc' | 'house' | 'inn' | 'slots' | 'blackjack' | 'travel' | 'trade' | 'campbed' | 'healtable' | 'church' | 'gym-trainer-0' | 'gym-trainer-1' | 'gym-leader' | 'keeper' | null;
 
 const tmp = new THREE.Color();
 
@@ -51,9 +51,9 @@ export class InteriorScene {
     this.exitZ = kind === 'tent' ? 2.4 : 3.55;
     const seed = Math.abs(building.x * 17 + building.z * 31) | 0;
     const hotel = kind === 'inn' && building.city === true;
-    const wall = kind === 'gym' ? 0xf2f0ea : kind === 'church' ? 0xeee6d6 : kind === 'tent' ? 0x7aa05e : kind === 'travel' ? 0xe8f4fb : kind === 'trade' ? 0xeaf3ec : kind === 'centre' ? 0xfff4ec : kind === 'shop' ? 0xeef4f6 : kind === 'casino' ? 0x4a2a5a : hotel ? 0xe8e0d2 : kind === 'inn' ? 0xf4e4c8 : [0xf1e2c6, 0xe7eadb, 0xf2dccf][seed % 3];
-    const wainscot = kind === 'church' ? 0x8a6a4a : kind === 'tent' ? 0x5f8548 : kind === 'travel' ? 0x2f8fb0 : kind === 'trade' ? 0x3f9a6a : kind === 'centre' ? 0xf28b86 : kind === 'shop' ? 0x8fb7da : kind === 'casino' ? 0x2a1636 : hotel ? 0x2f3f5f : kind === 'inn' ? 0x7a8f5a : [0x9b7a5a, 0x6f8f7a, 0xa0705f][seed % 3];
-    const trim = kind === 'church' ? 0x6b4b34 : kind === 'tent' ? 0x8a6a44 : kind === 'travel' ? 0xf2a23a : kind === 'trade' ? 0x2a6f8a : kind === 'centre' ? 0xe2463f : kind === 'shop' ? 0x2f6fcf : kind === 'casino' ? 0xe8b830 : hotel ? 0xc9a24a : kind === 'inn' ? 0x6b4b34 : 0x6b4b34;
+    const wall = kind === 'cave' ? 0x5a554c : kind === 'ruins' ? 0xc8b48a : kind === 'lighthouse' ? 0xeef2f4 : kind === 'gym' ? 0xf2f0ea : kind === 'church' ? 0xeee6d6 : kind === 'tent' ? 0x7aa05e : kind === 'travel' ? 0xe8f4fb : kind === 'trade' ? 0xeaf3ec : kind === 'centre' ? 0xfff4ec : kind === 'shop' ? 0xeef4f6 : kind === 'casino' ? 0x4a2a5a : hotel ? 0xe8e0d2 : kind === 'inn' ? 0xf4e4c8 : [0xf1e2c6, 0xe7eadb, 0xf2dccf][seed % 3];
+    const wainscot = kind === 'cave' ? 0x4a463e : kind === 'ruins' ? 0xa89668 : kind === 'lighthouse' ? 0x3f6f8a : kind === 'church' ? 0x8a6a4a : kind === 'tent' ? 0x5f8548 : kind === 'travel' ? 0x2f8fb0 : kind === 'trade' ? 0x3f9a6a : kind === 'centre' ? 0xf28b86 : kind === 'shop' ? 0x8fb7da : kind === 'casino' ? 0x2a1636 : hotel ? 0x2f3f5f : kind === 'inn' ? 0x7a8f5a : [0x9b7a5a, 0x6f8f7a, 0xa0705f][seed % 3];
+    const trim = kind === 'cave' ? 0x3a3630 : kind === 'ruins' ? 0x8a7a54 : kind === 'lighthouse' ? 0xd8453a : kind === 'church' ? 0x6b4b34 : kind === 'tent' ? 0x8a6a44 : kind === 'travel' ? 0xf2a23a : kind === 'trade' ? 0x2a6f8a : kind === 'centre' ? 0xe2463f : kind === 'shop' ? 0x2f6fcf : kind === 'casino' ? 0xe8b830 : hotel ? 0xc9a24a : kind === 'inn' ? 0x6b4b34 : 0x6b4b34;
 
     if (kind !== 'tent') {
       // Floor.
@@ -61,6 +61,8 @@ export class InteriorScene {
         const x = -4.5 + ix, z = -3.5 + iz;
         let c: number;
         if (kind === 'casino') c = (ix + iz) % 2 ? 0x8a1f2f : 0x7a1a28;
+        else if (kind === 'cave') c = (ix * 7 + iz * 3) % 3 === 0 ? 0x47433b : (ix + iz) % 2 ? 0x524d44 : 0x4c4840;
+        else if (kind === 'ruins') c = (ix + iz) % 2 ? 0xc0ac80 : 0xb4a074;
         else if (kind === 'church') c = Math.abs(x) < 1 ? 0x9a2f36 : (ix + iz) % 2 ? 0xd9d2c4 : 0xc9c0b0;
         else if (kind === 'travel') c = (ix + iz) % 2 ? 0xf4efe4 : 0xd8ecf2;
         else if (kind === 'trade') c = (ix + iz) % 2 ? 0xe4efe6 : 0xcfe2d4;
@@ -95,7 +97,7 @@ export class InteriorScene {
       // Back windows.
       for (const x of [-3.55, 3.55]) {
         if (kind === 'centre' && x > 0) continue;
-        if (kind === 'church') continue;
+        if (kind === 'church' || kind === 'cave' || kind === 'ruins') continue;
         this.box(1.3, 0.95, 0.08, x, 1.75, -3.92, 0xffffff);
         this.glow(1.12, 0.78, 0.09, x, 1.75, -3.9, 0xbfe6ff);
         this.box(0.05, 0.78, 0.1, x, 1.75, -3.88, 0xffffff);
@@ -115,6 +117,9 @@ export class InteriorScene {
     else if (kind === 'tent') this.tent();
     else if (kind === 'church') this.church();
     else if (kind === 'gym') this.gym();
+    else if (kind === 'cave') this.cave();
+    else if (kind === 'ruins') this.ruins();
+    else if (kind === 'lighthouse') this.lighthouse();
     else this.house(seed);
 
     const merged = mergeGeometries(this.solid)!;
@@ -137,14 +142,14 @@ export class InteriorScene {
       this.materials.push(glowMaterial);
     }
 
-    const outfit = kind === 'gym' ? 7 : kind === 'church' ? 6 : kind === 'travel' ? 3 : kind === 'trade' ? 6 : kind === 'centre' ? 1 : kind === 'shop' ? 4 : kind === 'inn' ? 2 : kind === 'casino' ? 5 : [2, 3, 5, 6][seed % 4];
+    const outfit = kind === 'lighthouse' ? 3 : kind === 'gym' ? 7 : kind === 'church' ? 6 : kind === 'travel' ? 3 : kind === 'trade' ? 6 : kind === 'centre' ? 1 : kind === 'shop' ? 4 : kind === 'inn' ? 2 : kind === 'casino' ? 5 : [2, 3, 5, 6][seed % 4];
     this.resident = characters.create(outfit, false);
     this.resident.root.scale.setScalar(1.2);
-    const spot: Record<string, [number, number]> = { gym: [0, -3.0], church: [0, -2.35], tent: [0, 0], house: [1.5, -1.5], centre: [0, -2.75], shop: [1.65, -2.75], inn: [-3.0, -2.85], casino: [0, -2.95], travel: [0, -2.75], trade: [0, -2.75] };
+    const spot: Record<string, [number, number]> = { cave: [0, 0], ruins: [0, 0], lighthouse: [2.6, -2.2], gym: [0, -3.0], church: [0, -2.35], tent: [0, 0], house: [1.5, -1.5], centre: [0, -2.75], shop: [1.65, -2.75], inn: [-3.0, -2.85], casino: [0, -2.95], travel: [0, -2.75], trade: [0, -2.75] };
     this.resident.root.position.set(spot[kind][0], 0, spot[kind][1]);
     this.resident.root.rotation.y = 0;
     this.group.add(this.resident.root);
-    if (kind === 'tent') this.resident.root.visible = false;
+    if (kind === 'tent' || kind === 'cave' || kind === 'ruins') this.resident.root.visible = false;
     if (kind === 'gym') {
       // The leader waits on a raised dais; two gym trainers stand guard along the arena.
       this.resident.root.position.y = 0.16;
@@ -167,6 +172,82 @@ export class InteriorScene {
         this.extras.push(rig);
       }
     }
+  }
+
+  /** A cavern: rough rock floor, stalagmites, glowing crystals and a couple of lanterns. */
+  private cave(): void {
+    for (let i = 0; i < 26; i++) {
+      const a = i * 2.39996, r = 1.2 + (i % 7) * 0.45;
+      const x = Math.cos(a) * r * 1.4, z = Math.sin(a) * r - 0.4;
+      if (Math.abs(x) > 4.3 || z < -3.6 || z > 2.6 || (Math.abs(x) < 1.2 && z > -0.5) || InteriorScene.CAVE_ROCKS.some(([rx, rz]) => Math.hypot(x - rx, z - rz) < 0.9)) continue;
+      this.box(0.3 + (i % 3) * 0.15, 0.05, 0.3 + (i % 4) * 0.1, x, 0.03, z, [0x4a463e, 0x524d44, 0x3f3b34][i % 3]);
+    }
+    for (const [x, z, h] of InteriorScene.CAVE_ROCKS) {
+      this.cyl(0.02, 0.42, h, x, h / 2, z, 0x6f6a5e, 7);
+      this.cyl(0.25, 0.5, 0.3, x, 0.15, z, 0x5f5a4f, 7);
+    }
+    for (const x of [-3.8, -1.6, 1.4, 3.6]) this.cyl(0.18, 0.01, 0.7, x, 2.55, -3.6 + Math.abs(x) * 0.1, 0x6f6a5e, 6);
+    const crystals: Array<[number, number, number]> = [[-3.9, -3.3, 0x8fe0ff], [-3.5, -3.0, 0xc49aff], [3.8, 1.8, 0x8fe0ff], [4.0, -2.6, 0xff9ad8], [-4.0, 1.4, 0xc49aff], [2.2, -3.5, 0x8fe0ff]];
+    for (const [x, z, colour] of crystals) {
+      this.glow(0.14, 0.5, 0.14, x, 0.25, z, colour);
+      this.glow(0.1, 0.32, 0.1, x + 0.18, 0.16, z + 0.08, colour);
+    }
+    this.lantern(-1.6, 0.0, 2.2);
+    this.lantern(1.7, 0.0, -2.8);
+    this.lantern(-3.2, 0.0, -1.0);
+  }
+
+  /** Cave stalagmites and boulders: x, z, height. */
+  static readonly CAVE_ROCKS: ReadonlyArray<readonly [number, number, number]> = [[-2.4, -1.8, 1.3], [2.6, 0.2, 1.6], [-0.6, -2.9, 0.9], [3.2, -1.6, 1.0], [-3.1, 1.0, 1.1], [1.0, -1.4, 0.7]];
+
+  /** An ancient temple chamber: sandstone, glyph tablets, statues and flickering torches. */
+  private ruins(): void {
+    for (let iz = 0; iz < 4; iz++) for (let ix = 0; ix < 5; ix++) this.box(1.7, 0.02, 1.7, -3.5 + ix * 1.75, 0.01, -2.8 + iz * 1.75, (ix + iz) % 2 ? 0xc0ac80 : 0xb4a074);
+    for (const x of [-3.0, -1.0, 1.0, 3.0]) this.box(1.2, 1.3, 0.06, x, 1.55, -3.93, 0xa89668);
+    for (let i = 0; i < 16; i++) this.glow(0.12, 0.12, 0.03, -3.4 + (i % 4) * 0.25 + Math.floor(i / 4) * 2.0, 1.2 + ((i * 7) % 4) * 0.25, -3.88, 0x8fd6ff);
+    for (const [x, z] of InteriorScene.RUIN_PILLARS) {
+      this.cyl(0.3, 0.34, 2.6, x, 1.3, z, 0xd8c69a, 10);
+      this.box(0.8, 0.18, 0.8, x, 0.09, z, 0xb8a67a);
+      this.box(0.8, 0.18, 0.8, x, 2.6, z, 0xb8a67a);
+    }
+    // A statue of some ancient Pokémon on a plinth at the back.
+    this.box(1.2, 0.6, 1.0, 0, 0.3, -3.1, 0xb8a67a);
+    this.cyl(0.35, 0.45, 1.1, 0, 1.15, -3.1, 0xc8b68a, 8);
+    this.cyl(0.42, 0.42, 0.5, 0, 1.95, -3.1, 0xc8b68a, 10);
+    for (const x of [-0.3, 0.3]) this.glow(0.08, 0.08, 0.04, x, 2.0, -2.7, 0x8fd6ff);
+    for (const [x, z] of [[-4.2, -2.0], [4.2, -2.0], [-4.2, 1.4], [4.2, 1.4]] as const) {
+      this.cyl(0.05, 0.07, 1.2, x, 0.6, z, 0x5a4a3a, 6);
+      this.glow(0.14, 0.22, 0.14, x, 1.32, z, 0xff9a40);
+      const light = new THREE.PointLight(0xff9a50, 0, 5, 1.5);
+      light.position.set(x, 1.4, z);
+      this.lights.push(light);
+      this.group.add(light);
+    }
+    for (const [x, z] of [[-2.8, 2.4], [3.1, -0.4], [-3.6, -0.6]] as const) this.box(0.6, 0.35, 0.45, x, 0.18, z, 0xa89668);
+  }
+
+  static readonly RUIN_PILLARS: ReadonlyArray<readonly [number, number]> = [[-2.2, -1.6], [2.2, -1.6], [-2.2, 1.0], [2.2, 1.0]];
+
+  /** The lighthouse keeper's room: charts, a spiral stair and the big lens waiting to go up. */
+  private lighthouse(): void {
+    for (let i = 0; i < 9; i++) this.box(8.8, 0.02, 0.85, 0, 0.012, -3.6 + i * 0.85, i % 2 ? 0x9a7a58 : 0x8a6c4c);
+    // Spiral stair going up in the corner.
+    for (let i = 0; i < 10; i++) {
+      const a = i * 0.62;
+      this.box(0.9, 0.08, 0.35, -3.0 + Math.cos(a) * 0.45, 0.25 + i * 0.26, -2.6 + Math.sin(a) * 0.45, 0x5a6070, 0);
+    }
+    this.cyl(0.08, 0.08, 2.9, -3.0, 1.45, -2.6, 0x3a3f4a, 8);
+    // Desk with charts, a ship's wheel on the wall, and the great lens.
+    this.box(1.6, 0.8, 0.8, 2.6, 0.4, -3.2, 0x7a5236);
+    this.box(1.4, 0.03, 0.6, 2.6, 0.82, -3.2, 0xf0e6c8);
+    this.cyl(0.5, 0.5, 0.06, 0, 1.9, -3.9, 0x7a5236, 12, Math.PI / 2);
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; this.box(0.06, 0.06, 0.3, Math.cos(a) * 0.58, 1.9 + Math.sin(a) * 0.58, -3.85, 0x5a3a26); }
+    this.box(0.8, 0.3, 0.8, 1.8, 0.15, 1.2, 0x5a6070);
+    this.glow(0.6, 0.8, 0.6, 1.8, 0.72, 1.2, 0xfff2b0);
+    for (let i = 0; i < 4; i++) this.box(0.66, 0.04, 0.66, 1.8, 0.4 + i * 0.18, 1.2, 0xc9a24a);
+    this.box(0.5, 0.6, 0.5, -3.8, 0.3, 1.9, 0x8a6a4a);
+    this.box(0.9, 0.25, 0.5, 3.8, 0.12, 2.6, 0x3f7f9a);
+    this.plant(-3.9, 2.8, 0.7);
   }
 
   /** Gym trainers: x, z, facing, outfit. */
@@ -746,6 +827,18 @@ export class InteriorScene {
       if (Math.abs(x) < 3.1 && z > -2.3 && z < -1.0) return false;
       if (Math.abs(x) > 3.2 && z > -0.9 && z < 2.7) return false;
     }
+    if (this.building.kind === 'cave') {
+      for (const [rx, rz] of InteriorScene.CAVE_ROCKS) if (Math.hypot(x - rx, z - rz) < 0.55) return false;
+    }
+    if (this.building.kind === 'ruins') {
+      for (const [px, pz] of InteriorScene.RUIN_PILLARS) if (Math.hypot(x - px, z - pz) < 0.6) return false;
+      if (Math.abs(x) < 0.8 && z < -2.45) return false;
+    }
+    if (this.building.kind === 'lighthouse') {
+      if (x < -2.3 && z < -1.8) return false;
+      if (x > 1.7 && z < -2.65) return false;
+      if (Math.hypot(x - 1.8, z - 1.2) < 0.65) return false;
+    }
     if (this.building.kind === 'gym') {
       if (Math.abs(x) < 1.5 && z < -2.4) return false;
       for (const [tx, tz] of InteriorScene.GYM_TRAINERS) if (Math.hypot(x - tx, z - tz) < 0.5) return false;
@@ -787,6 +880,8 @@ export class InteriorScene {
     } else if (this.building.kind === 'casino') {
       if (x < -2.9 && z > -3.2 && z < 2.2) return 'slots';
       if (Math.abs(x) < 1.9 && z > -0.85 && z < 0.25) return 'blackjack';
+    } else if (this.building.kind === 'lighthouse') {
+      if (Math.hypot(x - 2.6, z + 1.6) < 1.1) return 'keeper';
     } else if (this.building.kind === 'gym') {
       for (const [i, [tx, tz]] of InteriorScene.GYM_TRAINERS.entries()) if (Math.hypot(x - tx, z - tz) < 1.15) return i === 0 ? 'gym-trainer-0' : 'gym-trainer-1';
       if (Math.abs(x) < 1.3 && z > -2.4 && z < -1.3) return 'gym-leader';

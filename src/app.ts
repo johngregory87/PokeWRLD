@@ -41,7 +41,7 @@ const overlayElement = document.querySelector<HTMLDivElement>('#overlay')!;
 const dialogElement = document.querySelector<HTMLDivElement>('#dialog')!;
 const keys = new Set<string>();
 
-type Panel = 'starter' | 'party' | 'bag' | 'dex' | 'map' | 'gym' | 'badges' | 'quests' | 'centre' | 'pc' | 'shop' | 'house' | 'church' | 'inn' | 'casino' | 'travel' | 'trade' | 'trader' | 'settings' | 'campbed' | 'healtable' | 'camp' | null;
+type Panel = 'starter' | 'party' | 'bag' | 'dex' | 'map' | 'gym' | 'badges' | 'quests' | 'keeper' | 'centre' | 'pc' | 'shop' | 'house' | 'church' | 'inn' | 'casino' | 'travel' | 'trade' | 'trader' | 'settings' | 'campbed' | 'healtable' | 'camp' | null;
 let casinoTab: 'slots' | 'blackjack' = 'slots';
 let slotBet = SLOT_BETS[0];
 let blackjackBet = BLACKJACK_BETS[0];
@@ -360,15 +360,16 @@ function startTrainerFight(spec: TrainerSpec): void {
 }
 
 // ───────── Weather, time and place ─────────
-let placeCache = { x: NaN, z: NaN, place: null as 'churchyard' | 'peak' | null };
+let placeCache = { x: NaN, z: NaN, place: null as 'churchyard' | 'peak' | 'lighthouse' | null };
 /** Is the trainer in a churchyard (among the graves) or up above the snowline? */
-function specialPlace(tile: Tile): 'churchyard' | 'peak' | null {
+function specialPlace(tile: Tile): 'churchyard' | 'peak' | 'lighthouse' | null {
   const tx = Math.floor(game.data.x), tz = Math.floor(game.data.z);
   if (placeCache.x === tx && placeCache.z === tz) return placeCache.place;
-  let place: 'churchyard' | 'peak' | null = null;
+  let place: 'churchyard' | 'peak' | 'lighthouse' | null = null;
   if (tile.settlement && !tile.building) {
     for (let dz = -3; dz <= 3 && !place; dz++) for (let dx = -3; dx <= 3 && !place; dx++) if (world.tile(tx + dx, tz + dz).feature === 'grave') place = 'churchyard';
   } else if (!tile.settlement && world.elevation(game.data.x, game.data.z) > 11.5) place = 'peak';
+  else if (!tile.settlement && world.landmarksNear(game.data.x, game.data.z).some((l) => l.kind === 'lighthouse')) place = 'lighthouse';
   placeCache = { x: tx, z: tz, place };
   return place;
 }
@@ -1281,7 +1282,7 @@ function renderPanel(): void {
     dialogElement.innerHTML = sheet({ theme: 'map', icon: 'map', title: 'Map', subtitle: `${here ? `In ${here.name}` : 'Out in the wilds'} · ${tiles >= 1e6 ? `${(tiles / 1e6).toFixed(1)} million` : tiles.toLocaleString()} tiles explored`,
       body: `<div class="map-host"></div>
         <div class="map-tools"><button class="btn-small" data-action="map-zoom-in" aria-label="Zoom in">+</button><button class="btn-small" data-action="map-zoom-out" aria-label="Zoom out">−</button><button class="btn-small" data-action="map-centre">Centre on me</button></div>
-        <p class="map-key"><i class="key-city"></i>City <i class="key-town"></i>Town <i class="key-tent"></i>Camp <i class="key-quest"></i>Quest <i class="key-you"></i>You · drag to move, pinch or scroll to zoom</p>` });
+        <p class="map-key"><i class="key-city"></i>City <i class="key-town"></i>Town <i class="key-tent"></i>Camp <i class="key-landmark"></i>Landmark <i class="key-quest"></i>Quest <i class="key-you"></i>You · drag to move, pinch or scroll to zoom</p>` });
     mapView.mount(dialogElement.querySelector<HTMLElement>('.map-host')!);
     return;
   } else if (panel === 'dex') {
@@ -1452,6 +1453,14 @@ function renderPanel(): void {
       body: quests.length ? `<div class="quest-list">${quests.map((q) => `<div class="quest-item"><span class="quest-kind">${q.kind === 'show' ? '👀' : q.kind === 'deliver' ? '✉️' : '🔍'}</span><div><strong>${q.kind === 'show' ? 'Show a Pokémon' : q.kind === 'deliver' ? 'Delivery' : 'Lost Pokémon'}</strong><p>${questSummary(q, displayName, (id) => displayName(species(id).name))}</p><small>Reward ₽${q.reward.money.toLocaleString()} + ${q.reward.count} ${REWARD_NAMES[q.reward.item]}</small></div></div>`).join('')}</div><p class="muted">Quest locations are marked on your map with purple diamonds.</p>`
         : '<div class="speech">No quests right now. Knock on doors in towns — lots of residents could use a hand.</div>',
       footer: `<button class="btn-small" data-action="open-map">${icon('map')}Open map</button>` });
+  } else if (panel === 'keeper' && activeBuilding) {
+    const lines = [
+      'Welcome aboard, as I like to say! On stormy nights the Electric types flock to the light — I\'ve seen whole flights of them over the waves.',
+      'The lamp\'s been lit every night for sixty years. Flying types use it to find their way home along the coast.',
+      'Fancy a sail? A raft from the Mart and some bait over the side will turn up all sorts out at sea.',
+      'They say something enormous sleeps far out in the ocean. On calm nights you can feel it stir…',
+    ];
+    dialogElement.innerHTML = sheet({ theme: 'house', icon: 'home', title: 'Lighthouse keeper', subtitle: 'The lighthouse', body: `<div class="speech">${lines[Math.abs(activeBuilding.x * 5 + activeBuilding.z * 3) % lines.length]}</div><p class="muted">Around the lighthouse, Electric, Flying and Water types are more common.</p>` });
   } else if (panel === 'church' && activeBuilding) {
     const lines = [
       'Welcome, traveller. Sit a while — the old stones keep this place cool even in summer.',
@@ -2549,6 +2558,15 @@ function frame(now: number): void {
         save();
       } else if (view.canWalkInside(inside.px, nz)) inside.pz = nz;
       insideMovement = Math.hypot(inside.px - oldInsideX, inside.pz - oldInsideZ);
+      // Caves and ruins are full of wild Pokémon.
+      const here = game.data.inside ? currentBuilding() : null;
+      if (here && (here.kind === 'cave' || here.kind === 'ruins') && insideMovement > 0 && !game.battle && !panel) {
+        encounterDistance += insideMovement;
+        if (encounterDistance >= 1) {
+          encounterDistance = 0;
+          if (Math.random() < 0.1 && game.beginEncounter(Math.round(here.x / 96), Math.round(here.z / 96), 'grass', world.tile(here.x + 4, here.z + 4).biome, isNight(), { place: here.kind, hour: (game.data.time ?? 9) % 24 })) { renderBattle(); save(); }
+        }
+      }
     } else {
       if (view.sitting) standUp();
       const nx = game.data.x + mx * speed * dt;
@@ -2570,7 +2588,7 @@ function frame(now: number): void {
         prepareBuilding(door);
         view.enterBuilding(door);
         audio.play('door');
-        showMessage(door.kind === 'centre' ? 'Visit the nurse to heal or use the PC on the right.' : door.kind === 'shop' ? 'Walk up to the shopkeeper at the counter.' : door.kind === 'church' ? 'A quiet little church. The vicar is by the altar.' : door.kind === 'gym' ? gymWelcome(door) : 'Walk up to the resident to talk.');
+        showMessage(door.kind === 'centre' ? 'Visit the nurse to heal or use the PC on the right.' : door.kind === 'shop' ? 'Walk up to the shopkeeper at the counter.' : door.kind === 'church' ? 'A quiet little church. The vicar is by the altar.' : door.kind === 'gym' ? gymWelcome(door) : door.kind === 'cave' ? 'A dark, echoing cave. Wild Pokémon lurk in here — Rock, Ground, Poison, Dark and Steel types.' : door.kind === 'ruins' ? 'Ancient ruins. Strange Psychic, Ghost and Rock types haunt these halls.' : door.kind === 'lighthouse' ? 'The lighthouse. The keeper is at the desk by the window.' : 'Walk up to the resident to talk.');
         encounterDistance = 0;
         save();
       } else if (!game.data.inside && canMoveTo(game.data.x, nz)) game.data.z = nz;
@@ -2619,7 +2637,7 @@ function frame(now: number): void {
     const insideBuilding = currentBuilding();
     const kind = insideBuilding?.kind;
     const town = kind === 'tent' ? '' : world.settlementNear(inside.x, inside.z)?.name ?? '';
-    const roomName = kind === 'centre' ? 'Pokémon Centre' : kind === 'shop' ? 'Poké Mart' : kind === 'inn' ? (insideBuilding?.city ? 'Grand Hotel' : 'Bed & Breakfast') : kind === 'casino' ? 'Lucky Casino' : kind === 'travel' ? 'Travel Agency' : kind === 'trade' ? 'Trade Centre' : kind === 'church' ? 'Church' : kind === 'gym' ? 'Pokémon Gym' : kind === 'tent' ? 'Your tent' : 'House';
+    const roomName = kind === 'centre' ? 'Pokémon Centre' : kind === 'shop' ? 'Poké Mart' : kind === 'inn' ? (insideBuilding?.city ? 'Grand Hotel' : 'Bed & Breakfast') : kind === 'casino' ? 'Lucky Casino' : kind === 'travel' ? 'Travel Agency' : kind === 'trade' ? 'Trade Centre' : kind === 'church' ? 'Church' : kind === 'gym' ? 'Pokémon Gym' : kind === 'cave' ? 'Cave' : kind === 'ruins' ? 'Ancient Ruins' : kind === 'lighthouse' ? 'Lighthouse' : kind === 'tent' ? 'Your tent' : 'House';
     const roomIcon = kind === 'centre' || kind === 'shop' || kind === 'inn' || kind === 'casino' || kind === 'travel' || kind === 'trade' || kind === 'tent' ? kind : 'inside';
     setPlace(roomName, kind === 'tent' ? 'Camp · indoors' : town ? `${town} · indoors` : 'Indoors', roomIcon, kind === 'centre' ? '#e2463f' : kind === 'shop' ? '#2f6fcf' : kind === 'inn' ? '#5f7f3a' : kind === 'casino' ? '#9b3ab5' : kind === 'travel' ? '#2f8fb0' : kind === 'trade' ? '#2a6f8a' : kind === 'tent' ? '#e8823a' : '#8a6a4a');
     const interaction = view.interiorInteractionAt(inside.px, inside.pz);
@@ -2791,6 +2809,18 @@ if (import.meta.env.DEV) {
           activeBuilding = b; panel = 'house'; renderPanel();
           return `${s.name} ${b.x},${b.z}`;
         }
+      }
+      return 'none';
+    },
+    goToLandmark(this: { teleport(x: number, z: number, heading?: number): void }, kind: string, enter = false) {
+      const cx = Math.floor(game.data.x / 288), cz = Math.floor(game.data.z / 288);
+      for (let r = 0; r < 12; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+        const l = world.landmark(cx + dx, cz + dz);
+        if (!l || l.kind !== kind) continue;
+        const [fx, fz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][l.facing];
+        this.teleport(l.x + 0.5 + fx * 7, l.z + 0.5 + fz * 7, Math.atan2(-fx, -fz));
+        if (enter) { game.data.inside = { x: l.x, z: l.z, px: 0, pz: 2.2 }; prepareBuilding(l); view.enterBuilding(l); }
+        return `${kind} at ${l.x},${l.z}`;
       }
       return 'none';
     },

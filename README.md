@@ -113,3 +113,13 @@ You can have three quests at a time. Quest destinations show on the map as purpl
 ## Hidden items (preview)
 
 About half of every 32×32 stretch of countryside hides an item, marked by a small twinkling glint on the ground. Walk up and press E (or tap) to pick it up. Low ground has Poké Balls, Potions, Berries and the odd Great Ball or Nugget (₽500); hills add Evolution Items; mountain tops (above the treeline) always have something good — Ultra Balls, Great Balls, Evolution Items or a Big Nugget (₽2,000). Each item can be picked up once per world.
+
+## Landmarks (preview)
+
+Out in the wilds, one in about every 288×288 area has a landmark, standing on a levelled clearing with a dirt path to its door. They show on the map (brown squares) once you've explored near them.
+
+- **Caves** in mountains and tundra: a rocky outcrop with a dark mouth. Inside is a dim cavern of stalagmites and glowing crystals, lit by a few lanterns, and it's full of wild Pokémon — Rock, Ground, Poison, Dark and Steel types — that jump out as you walk around.
+- **Ancient ruins** in deserts, savanna, jungle and grassland: broken columns and an archway leading down to a torch-lit temple chamber with glyph walls and a statue. Psychic, Ghost and Rock types live inside.
+- **Lighthouses** on the coast: a red-and-white striped tower whose lamp glows at night, with the keeper's room at the bottom (talk to the keeper). Around a lighthouse, Electric, Flying and Water types are more common.
+
+Each landmark has its own music.

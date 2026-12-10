@@ -739,6 +739,7 @@ body.reduced-motion #fish-alert .fish-alert-mark { animation: none; }
 .map-key i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #2a2420; vertical-align: -2px; margin-left: 6px; }
 .map-key .key-city { background: #d8453a; } .map-key .key-town { background: #f2b33d; }
 .map-key .key-tent { background: #2f7a46; border-radius: 2px; clip-path: polygon(50% 0, 100% 100%, 0 100%); border: 0; }
+.map-key .key-landmark { background: #6a5a4a; border-radius: 2px; }
 .map-key .key-quest { background: #8a4ae0; border: 0; border-radius: 1px; transform: rotate(45deg) scale(.8); }
 .map-key .key-you { background: #2f6fe0; border-radius: 2px; clip-path: polygon(50% 0, 100% 100%, 50% 75%, 0 100%); border: 0; }
 @media (max-width: 700px) { #overlay.map-mode #dialog { width: 100vw; height: 100dvh; border-radius: 0; } }

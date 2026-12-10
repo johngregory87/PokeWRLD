@@ -1,4 +1,4 @@
-import { REGION_SIZE, type Biome, type Tile, type World } from './world';
+import { LANDMARK_CELL, REGION_SIZE, type Biome, type Tile, type World } from './world';
 
 /** Exploration is tracked in square cells of this many tiles. */
 export const MAP_CELL = 16;
@@ -45,7 +45,7 @@ function tileColour(tile: Tile): [number, number, number] {
   return [r, g, b];
 }
 
-interface Marker { x: number; z: number; kind: 'town' | 'city' | 'tent' | 'pin'; label?: string }
+interface Marker { x: number; z: number; kind: 'town' | 'city' | 'tent' | 'pin' | 'landmark'; label?: string }
 export interface MapPin { x: number; z: number; label: string }
 
 /**
@@ -229,13 +229,24 @@ export class MapView {
       const town = this.world.settlementAtGrid(gx, gz);
       if (town && s.explored.has(cellKey(Math.floor(town.x / MAP_CELL), Math.floor(town.z / MAP_CELL)))) markers.push({ x: town.x + 0.5, z: town.z + 0.5, kind: town.kind, label: town.name });
     }
+    const lx0 = Math.floor((this.centre.x - w / 2 / this.scale) / LANDMARK_CELL) - 1, lx1 = Math.floor((this.centre.x + w / 2 / this.scale) / LANDMARK_CELL) + 1;
+    const lz0 = Math.floor((this.centre.z - h / 2 / this.scale) / LANDMARK_CELL) - 1, lz1 = Math.floor((this.centre.z + h / 2 / this.scale) / LANDMARK_CELL) + 1;
+    for (let lz = lz0; lz <= lz1; lz++) for (let lx = lx0; lx <= lx1; lx++) {
+      const l = this.world.landmark(lx, lz);
+      if (l && s.explored.has(cellKey(Math.floor(l.x / MAP_CELL), Math.floor(l.z / MAP_CELL)))) markers.push({ x: l.x + 0.5, z: l.z + 0.5, kind: 'landmark', label: l.kind === 'cave' ? 'Cave' : l.kind === 'ruins' ? 'Ruins' : 'Lighthouse' });
+    }
     if (s.camp) markers.push({ x: s.camp.x, z: s.camp.z, kind: 'tent', label: 'Your camp' });
     for (const pin of s.pins ?? []) markers.push({ x: pin.x, z: pin.z, kind: 'pin', label: pin.label });
     ctx.textAlign = 'center';
     for (const m of markers) {
       const [x, y] = toScreen(m.x, m.z);
       if (x < -80 || y < -40 || x > w + 80 || y > h + 40) continue;
-      if (m.kind === 'pin') {
+      if (m.kind === 'landmark') {
+        ctx.fillStyle = '#6a5a4a';
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.rect(x - 6, y - 6, 12, 12); ctx.fill(); ctx.stroke();
+      } else if (m.kind === 'pin') {
         // Quest pin: a purple diamond (shown even in unexplored areas).
         ctx.fillStyle = '#8a4ae0';
         ctx.strokeStyle = '#fff';

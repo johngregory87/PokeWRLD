@@ -24,7 +24,7 @@ const shinyArtPages = new Map();
 const world = new World('validation-seed');
 const twin = new World('validation-seed');
 const characters = new CharacterFactory();
-for (const [kind, targets] of [['shop', ['shop']], ['centre', ['nurse', 'pc']], ['house', ['house']], ['inn', ['inn', 'pc']], ['casino', ['slots', 'blackjack']], ['travel', ['travel']], ['trade', ['trade']], ['tent', ['campbed', 'healtable']], ['church', ['church']], ['gym', ['gym-trainer-0', 'gym-trainer-1', 'gym-leader']]]) {
+for (const [kind, targets] of [['shop', ['shop']], ['centre', ['nurse', 'pc']], ['house', ['house']], ['inn', ['inn', 'pc']], ['casino', ['slots', 'blackjack']], ['travel', ['travel']], ['trade', ['trade']], ['tent', ['campbed', 'healtable']], ['church', ['church']], ['gym', ['gym-trainer-0', 'gym-trainer-1', 'gym-leader']], ['lighthouse', ['keeper']], ['cave', []], ['ruins', []]]) {
   const room = new InteriorScene({ x: 0, z: 0, width: 3, depth: 3, kind }, characters);
   assert.equal(room.interactionAt(0, 2.75), null, `${kind} opened at the entrance`);
   const seen = new Set(['0,11']);
@@ -121,6 +121,28 @@ for (let rz = -20; rz <= 20; rz++) {
   }
 }
 assert.ok(towns > 0 && cities > 0 && cities < towns / 4, `Unexpected settlement ratio: ${towns} towns, ${cities} cities`);
+// Landmarks: caves, ruins and lighthouses on dry, level ground with a clear path to the door.
+{
+  const kinds = { cave: 0, ruins: 0, lighthouse: 0 };
+  for (let cz = -6; cz <= 6; cz++) for (let cx = -6; cx <= 6; cx++) {
+    const l = world.landmark(cx, cz);
+    if (!l) continue;
+    kinds[l.kind]++;
+    assert.equal(world.tile(l.x, l.z).building, l, `Landmark tile at ${l.x},${l.z} isn't the landmark`);
+    const [fx, fz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][l.facing];
+    for (const step of [2, 3]) {
+      const t = world.tile(l.x + fx * step, l.z + fz * step);
+      assert.ok(!t.building && !t.obstacle && !t.tree && t.kind !== 'water', `Landmark door blocked at ${l.x},${l.z}`);
+    }
+    // Walking up to the door goes inside.
+    const cx0 = l.x + 0.5, cz0 = l.z + 0.5;
+    assert.equal(world.buildingDoorAt(cx0 + fx * 2.3, cz0 + fz * 2.3, cx0 + fx * 1.6, cz0 + fz * 1.6), l, 'Landmark door does not open');
+    // Level ground under it.
+    const e = world.elevation(cx0, cz0);
+    for (const [dx, dz] of [[-1.4, -1.4], [1.4, 1.4], [1.4, -1.4], [-1.4, 1.4]]) assert.ok(Math.abs(world.elevation(cx0 + dx, cz0 + dz) - e) < 0.35, 'Landmark on a slope');
+  }
+  assert.ok(kinds.cave > 0 && kinds.ruins > 0 && kinds.lighthouse > 0, `Landmarks missing: ${JSON.stringify(kinds)}`);
+}
 // Hidden items lie on open ground outside towns, with better finds up high.
 {
   let items = 0, high = 0, good = 0;
