@@ -4,7 +4,7 @@ import { CharacterFactory, type CharacterRig } from './characters';
 import type { Building } from './world';
 import { stylize } from './render/shading';
 
-export type InteriorInteraction = 'shop' | 'nurse' | 'pc' | 'house' | 'inn' | 'slots' | 'blackjack' | 'travel' | 'trade' | 'campbed' | 'healtable' | 'church' | 'gym-trainer-0' | 'gym-trainer-1' | 'gym-leader' | 'keeper' | null;
+export type InteriorInteraction = 'shop' | 'nurse' | 'pc' | 'house' | 'inn' | 'slots' | 'blackjack' | 'travel' | 'trade' | 'campbed' | 'healtable' | 'church' | 'gym-trainer-0' | 'gym-trainer-1' | 'gym-leader' | 'keeper' | 'statue' | 'crystal' | null;
 
 const tmp = new THREE.Color();
 
@@ -192,6 +192,11 @@ export class InteriorScene {
       this.glow(0.14, 0.5, 0.14, x, 0.25, z, colour);
       this.glow(0.1, 0.32, 0.1, x + 0.18, 0.16, z + 0.08, colour);
     }
+    // The great crystal at the back of the cave.
+    for (const [dx, h, colour] of [[0, 1.4, 0x8fe0ff], [-0.35, 0.9, 0xc49aff], [0.38, 1.0, 0x8fe0ff], [0.15, 0.6, 0xff9ad8]] as const) {
+      this.glow(0.28, h, 0.28, dx, h / 2, -3.35 + Math.abs(dx) * 0.3, colour);
+    }
+    this.cyl(0.7, 0.85, 0.25, 0, 0.12, -3.3, 0x4a463e, 8);
     this.lantern(-1.6, 0.0, 2.2);
     this.lantern(1.7, 0.0, -2.8);
     this.lantern(-3.2, 0.0, -1.0);
@@ -829,6 +834,7 @@ export class InteriorScene {
     }
     if (this.building.kind === 'cave') {
       for (const [rx, rz] of InteriorScene.CAVE_ROCKS) if (Math.hypot(x - rx, z - rz) < 0.55) return false;
+      if (Math.abs(x) < 0.85 && z < -2.75) return false;
     }
     if (this.building.kind === 'ruins') {
       for (const [px, pz] of InteriorScene.RUIN_PILLARS) if (Math.hypot(x - px, z - pz) < 0.6) return false;
@@ -882,6 +888,10 @@ export class InteriorScene {
       if (Math.abs(x) < 1.9 && z > -0.85 && z < 0.25) return 'blackjack';
     } else if (this.building.kind === 'lighthouse') {
       if (Math.hypot(x - 2.6, z + 1.6) < 1.1) return 'keeper';
+    } else if (this.building.kind === 'ruins') {
+      if (Math.abs(x) < 1.0 && z < -1.8 && z > -2.6) return 'statue';
+    } else if (this.building.kind === 'cave') {
+      if (Math.abs(x) < 1.1 && z < -2.1) return 'crystal';
     } else if (this.building.kind === 'gym') {
       for (const [i, [tx, tz]] of InteriorScene.GYM_TRAINERS.entries()) if (Math.hypot(x - tx, z - tz) < 1.15) return i === 0 ? 'gym-trainer-0' : 'gym-trainer-1';
       if (Math.abs(x) < 1.3 && z > -2.4 && z < -1.3) return 'gym-leader';

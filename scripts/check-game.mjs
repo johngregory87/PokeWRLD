@@ -376,6 +376,31 @@ try {
     assert.equal(champ.badgeCount, 1);
     assert.ok(!champ.beat(leader.key.replace('leader', 'trainer:0')));
   }
+  // Legendaries: each shrine kind has candidates; caught ones are gone, beaten ones return the next day.
+  {
+    const legendsBuild = await build({ entryPoints: ['src/legends.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
+    const { legendFor } = await import(`data:text/javascript;base64,${Buffer.from(legendsBuild.outputFiles[0].contents).toString('base64')}`);
+    for (const kind of ['ruins', 'cave', 'storm', 'churchyard', 'summit', 'ocean']) {
+      let found = 0;
+      for (let i = 0; i < 40; i++) { const id = legendFor('seed-l', kind, `k${i}`); if (id) { found++; assert.ok(species(id).legendary || species(id).mythical, `${species(id).name} is not legendary`); } }
+      assert.ok(found > 0, `No legendaries for ${kind}`);
+      assert.equal(legendFor('seed-l', kind, 'same'), legendFor('seed-l', kind, 'same'));
+    }
+    const hero = Game.fresh('legend-test', 4);
+    hero.data.party[0] = makePokemon(150, 100);
+    hero.data.time = 30;
+    assert.ok(hero.legendHere('summit:1,1'));
+    assert.ok(hero.startLegendBattle(144, 'summit:1,1'));
+    assert.ok(hero.battle.wild.level >= 35 && hero.battle.legend === 'summit:1,1');
+    hero.battle.wild.hp = 1;
+    for (let i = 0; i < 80 && hero.battle; i++) hero.attack(hero.movesFor(hero.lead).find((entry) => entry.power > 0).id);
+    assert.equal(hero.battle, null);
+    assert.ok(!hero.legendHere('summit:1,1'), 'A beaten legendary should flee for the day');
+    hero.data.time = 30 + 24;
+    assert.ok(hero.legendHere('summit:1,1'), 'It should be back the next day');
+    hero.data.legends['legend-test|summit:1,1'] = 'caught';
+    assert.ok(!hero.legendHere('summit:1,1'));
+  }
   // Hidden items: picked up once per world.
   {
     const finder = Game.fresh('item-test', 4);

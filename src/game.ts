@@ -83,6 +83,8 @@ export interface SaveData {
   quests?: Quest[];
   /** Hidden items picked up, per world: "seed|item:x,z". */
   found?: string[];
+  /** Legendary shrines: "seed|key" → 'caught', or the game day it fled until. */
+  legends?: Record<string, 'caught' | number>;
   questsDone?: string[];
   visitedWorlds?: string[];
 }
@@ -110,6 +112,8 @@ export interface Battle {
   lastWildDamageClass: Move['damageClass'] | null;
   /** Set for battles against another trainer: their team and which Pokémon is out. */
   trainer?: TrainerSpec & { party: Pokemon[]; index: number };
+  /** A legendary encounter: its shrine key. */
+  legend?: string;
 }
 
 export const RAFT_PRICE = 1000;
@@ -450,6 +454,9 @@ export class Game {
   private wildFaint(attacker: Pokemon, defender: Pokemon, log: string): string {
     const trainer = this.battle?.trainer;
     if (trainer) return this.trainerMonFaint(attacker, defender, log, trainer);
+    // A beaten legendary flees, and returns the next day.
+    const legend = this.battle?.legend;
+    if (legend) (this.data.legends ??= {})[`${this.data.seed}|${legend}`] = Math.floor((this.data.time ?? 0) / 24) + 1;
     const xpGain = defender.level * 12;
     const moneyGain = 30 + defender.level * 5;
     attacker.xp += xpGain;
@@ -459,7 +466,7 @@ export class Game {
     if (attacker.level > oldLevel) attacker.hp += maxHp(attacker) - (Math.floor((2 * species(attacker.speciesId).stats[0] * oldLevel) / 100) + oldLevel + 10);
     this.battle = null;
     const readyToEvolve = attacker.level > oldLevel && this.evolutionOptions(attacker).some((entry) => entry.evolution?.trigger !== 'use-item' && entry.evolution?.trigger !== 'trade');
-    return `${log} Wild ${monName(defender)} fainted. Gained ${xpGain} XP and ₽${moneyGain}${attacker.level > oldLevel ? `, and reached level ${attacker.level}` : ''}${readyToEvolve ? '. Ready to evolve in Party' : ''}.`;
+    return `${log} ${legend ? `${monName(defender)} fled! It might return tomorrow.` : `Wild ${monName(defender)} fainted.`} Gained ${xpGain} XP and ₽${moneyGain}${attacker.level > oldLevel ? `, and reached level ${attacker.level}` : ''}${readyToEvolve ? '. Ready to evolve in Party' : ''}.`;
   }
 
   /** XP for beating one of a trainer's Pokémon (a bit more than wild ones). */
@@ -618,6 +625,25 @@ export class Game {
     }
   }
 
+  /** Is this world's legendary at `key` here right now? (Not caught, and not still away after fleeing.) */
+  legendHere(key: string): boolean {
+    const state = this.data.legends?.[`${this.data.seed}|${key}`];
+    if (state === 'caught') return false;
+    return state === undefined || Math.floor((this.data.time ?? 0) / 24) >= state;
+  }
+
+  startLegendBattle(speciesId: number, key: string): boolean {
+    if (this.battle || !this.data.party.some((mon) => mon.hp > 0)) return false;
+    const highest = Math.max(...this.data.party.map((mon) => mon.level));
+    const level = Math.min(100, Math.max(35, highest + 8));
+    this.startWildBattle(species(speciesId), level);
+    const battle = this.battle as Battle | null;
+    if (!battle) return false;
+    battle.legend = key;
+    battle.log = `The legendary ${monName(battle.wild)} appeared!`;
+    return true;
+  }
+
   itemFound(key: string): boolean { return (this.data.found ?? []).includes(`${this.data.seed}|${key}`); }
 
   /** Pick up a hidden item. Returns what you found. */
@@ -675,11 +701,11 @@ export class Game {
     return true;
   }
 
-  private startWildBattle(chosen: Species): void {
+  private startWildBattle(chosen: Species, fixedLevel?: number): void {
     const highestLevel = Math.max(...this.data.party.map((mon) => mon.level));
     const lowestWildLevel = Math.max(1, highestLevel - 2, minimumWildLevel(chosen));
     const highestWildLevel = highestLevel + 2;
-    const wild = makePokemon(chosen.id, lowestWildLevel + Math.floor(Math.random() * (highestWildLevel - lowestWildLevel + 1)), Math.random() < 1 / SHINY_ODDS);
+    const wild = makePokemon(chosen.id, fixedLevel ?? lowestWildLevel + Math.floor(Math.random() * (highestWildLevel - lowestWildLevel + 1)), Math.random() < 1 / SHINY_ODDS);
     if (!this.data.seen.includes(chosen.id)) this.data.seen.push(chosen.id);
     if (wild.shiny && !this.data.shinySeen.includes(chosen.id)) this.data.shinySeen.push(chosen.id);
     this.battle = { wild, log: `A wild ${monName(wild)} appeared!`, playerStages: {}, wildStages: {}, playerConfusion: 0, wildConfusion: 0, playerSeeded: false, wildSeeded: false, playerProtected: false, wildProtected: false, playerCritBoost: false, wildCritBoost: false, playerAquaRing: false, wildAquaRing: false, playerWish: 0, wildWish: 0, lastPlayerDamage: 0, lastWildDamage: 0, lastPlayerDamageClass: null, lastWildDamageClass: null };
@@ -754,6 +780,7 @@ export class Game {
       if (this.data.party.length < 6) this.data.party.push(wild);
       else this.data.storage.push(wild);
       if (!this.data.caught.includes(wild.speciesId)) this.data.caught.push(wild.speciesId);
+      if (this.battle.legend) (this.data.legends ??= {})[`${this.data.seed}|${this.battle.legend}`] = 'caught';
       if (wild.shiny && !this.data.shinyCaught.includes(wild.speciesId)) this.data.shinyCaught.push(wild.speciesId);
       if (this.data.trackedSpeciesId === wild.speciesId) {
         this.data.trackedSpeciesId = null;

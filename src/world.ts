@@ -786,6 +786,12 @@ export class World {
     return this.landmarksNear(x, z).find((b) => Math.abs(x - b.x) < b.width / 2 && Math.abs(z - b.z) < b.depth / 2) ?? null;
   }
 
+  /** Summit shrines: about a third of the highest hidden-item spots (above 14) are where a legendary lands. */
+  summitShrine(cx: number, cz: number): ItemSite | null {
+    const site = this.itemSite(cx, cz);
+    return site && site.height > 14 && this.hash(cx, cz, 1601) < 0.35 ? site : null;
+  }
+
   /** The route trainer standing on this tile, if any. */
   trainerAt(x: number, z: number): { x: number; z: number; facing: number; key: string } | null {
     const site = this.trainerSite(Math.floor(x / 48), Math.floor(z / 48));

@@ -34,7 +34,7 @@ interface ChunkView {
   /** Windmill sails, turned every frame. */
   spinners: THREE.Object3D[];
   /** Hidden-item glints in this chunk. */
-  glints: Array<{ sprite: THREE.Sprite; key: string; x: number; z: number }>;
+  glints: Array<{ sprite: THREE.Sprite; key: string; x: number; z: number; aura?: boolean }>;
   /** Route trainers standing in this chunk. */
   trainers: Array<{ rig: CharacterRig; site: { x: number; z: number; facing: number; key: string } }>;
 }
@@ -256,6 +256,8 @@ export class WorldView {
   isBushBare: ((x: number, z: number) => boolean) | null = null;
   /** Has this hidden item been picked up already? */
   isItemFound: ((key: string) => boolean) | null = null;
+  /** Is a legendary waiting at this summit shrine? */
+  isLegendAt: ((key: string) => boolean) | null = null;
   private glintMaterial: THREE.SpriteMaterial | null = null;
   private glint(): THREE.SpriteMaterial {
     if (this.glintMaterial) return this.glintMaterial;
@@ -704,6 +706,16 @@ export class WorldView {
     const glints: ChunkView['glints'] = [];
     for (let icz = Math.floor(cz * CHUNK_SIZE / 32); icz <= Math.floor((cz * CHUNK_SIZE + CHUNK_SIZE - 1) / 32); icz++) {
       for (let icx = Math.floor(cx * CHUNK_SIZE / 32); icx <= Math.floor((cx * CHUNK_SIZE + CHUNK_SIZE - 1) / 32); icx++) {
+        const summit = this.world.summitShrine(icx, icz);
+        if (summit && Math.floor(summit.x / CHUNK_SIZE) === cx && Math.floor(summit.z / CHUNK_SIZE) === cz && this.isLegendAt?.(`summit:${summit.x},${summit.z}`)) {
+          const material = this.glint().clone();
+          material.color.setHex(0x9ad8ff);
+          const sprite = new THREE.Sprite(material);
+          sprite.renderOrder = 3;
+          group.add(sprite);
+          disposables.push(material);
+          glints.push({ sprite, key: `summit:${summit.x},${summit.z}`, x: summit.x + 0.5, z: summit.z + 0.5, aura: true });
+        }
         const item = this.world.itemSite(icx, icz);
         if (!item || Math.floor(item.x / CHUNK_SIZE) !== cx || Math.floor(item.z / CHUNK_SIZE) !== cz || this.isItemFound?.(item.key)) continue;
         const sprite = new THREE.Sprite(this.glint());
@@ -1138,8 +1150,9 @@ export class WorldView {
       // Twinkle: a quick flash every couple of seconds, a soft glow otherwise.
       const t = (this.npcTime * 0.6 + g.x * 0.13) % 1;
       const flash = this.reducedMotion ? 0.8 : 0.5 + Math.max(0, 1 - Math.abs(t - 0.5) * 8) * 1.0;
-      g.sprite.scale.setScalar(flash);
-      g.sprite.position.set(g.x, heightIn(chunk.terrain, g.x, g.z) + 0.35, g.z);
+      // Legendary auras: a big, slowly pulsing shimmer.
+      g.sprite.scale.setScalar(g.aura ? 2.6 + Math.sin(this.npcTime * 2) * 0.5 : flash);
+      g.sprite.position.set(g.x, heightIn(chunk.terrain, g.x, g.z) + (g.aura ? 1.0 : 0.35), g.z);
     }
     for (const pet of this.pets.values()) {
       const hop = this.reducedMotion ? 0 : Math.max(0, Math.sin(this.npcTime * 5 + pet.x)) * 0.25;

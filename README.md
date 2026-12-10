@@ -123,3 +123,16 @@ Out in the wilds, one in about every 288×288 area has a landmark, standing on a
 - **Lighthouses** on the coast: a red-and-white striped tower whose lamp glows at night, with the keeper's room at the bottom (talk to the keeper). Around a lighthouse, Electric, Flying and Water types are more common.
 
 Each landmark has its own music.
+
+## Legendary Pokémon (preview)
+
+Legendary and mythical Pokémon each live at one special spot, and only show up under the right conditions:
+
+- **Mountain summits** — a big pale-blue shimmer on some of the highest peaks. Walk into it to meet an Ice, Flying or Dragon legendary.
+- **Ancient ruins** — inspect the statue at the back of the temple (about a third hold a Psychic or Ghost legendary).
+- **Caves** — touch the great crystal at the back (about a third hold a Rock, Steel, Ice or Ground legendary).
+- **Lighthouses in a storm** — talk to the keeper while a storm rages and an Electric legendary circles the lamp.
+- **Churchyards at midnight** — walk among the graves between 23:00 and 01:00 (some churches) and a Ghost or Dark legendary rises.
+- **The open sea at night** — far from Firstfield, a bait dangled off your raft on the ocean at night can draw a Water legendary.
+
+Legendaries are tough — around 8 levels above your strongest Pokémon (at least level 35) and hard to catch. Catch one and it's yours for good; knock it out and it flees, returning the next day. Run away and it stays put.

@@ -4,6 +4,7 @@ import { dexNumber, displayName, encounterPool, habitat as speciesHabitat, isRel
 import { doorstep, World, type Biome, type Building, type Tile, type TraderSite } from './world';
 import { MapView, cellsAround } from './map';
 import { questFor, questSummary, residentName, REWARD_NAMES, type Quest } from './quests';
+import { legendFor, SHRINE_HINTS, type ShrineKind } from './legends';
 import { BIOME_TYPE, gymFor, gymTrainers, GYM_TYPES, routeTrainer, trainerFacing, type TrainerSpec } from './trainers';
 import { WorldView, type GraphicsQuality } from './view';
 import { WEATHER_LABELS, weatherFor, type Weather } from './render/sky';
@@ -191,6 +192,7 @@ let world = new World(game.data.seed);
 let view = new WorldView(gameElement, world, loadSettings().quality);
 view.isBushBare = (x, z) => bushBare(x, z);
 view.isItemFound = (key) => game.itemFound(key);
+view.isLegendAt = (key) => !!legendFor(game.data.seed, 'summit', key) && game.legendHere(key);
 view.setFacing(game.data.heading, true);
 /** The tent counts as a little building of its own while you're inside it. */
 function tentBuilding(camp: Camp): Building {
@@ -274,6 +276,7 @@ function startSession(data: SaveData): void {
   view = new WorldView(gameElement, world, settings.quality);
   view.isBushBare = (x, z) => bushBare(x, z);
   view.isItemFound = (key) => game.itemFound(key);
+  view.isLegendAt = (key) => !!legendFor(game.data.seed, 'summit', key) && game.legendHere(key);
   applySettings();
   view.setFacing(game.data.heading, true);
   restoreInterior();
@@ -379,6 +382,55 @@ function moodLabel(tile: Tile): string | null {
   const wild = tile.kind === 'grass' || (tile.kind === 'water' && baitWaiting) || place === 'peak' || (place === 'churchyard' && isNight());
   if (!wild) return null;
   return encounterMood({ weather: weatherStrength > 0.4 ? weatherNow : 'clear', hour: (game.data.time ?? 9) % 24, place }, isNight()).label;
+}
+
+// ───────── Legendary Pokémon ─────────
+/**
+ * Try to meet the legendary at a shrine. Returns true if a battle started.
+ * `quiet` skips the "nothing here" message (for places where nothing may be expected).
+ */
+function shrine(kind: ShrineKind, key: string, quiet = false): boolean {
+  const speciesId = legendFor(game.data.seed, kind, key);
+  if (!speciesId) { if (!quiet) showMessage(kind === 'ruins' ? 'An ancient statue. It seems to be watching you…' : kind === 'cave' ? 'A great crystal, humming softly. Nothing stirs.' : 'Nothing happens.'); return false; }
+  if (!game.legendHere(key)) {
+    if (!quiet) showMessage(game.data.legends?.[`${game.data.seed}|${key}`] === 'caught' ? 'It\'s quiet now. The legendary Pokémon that lived here travels with you.' : 'The air is still. Whatever was here has gone for now — maybe it will be back tomorrow.');
+    return false;
+  }
+  if (!game.data.party.some((m) => m.hp > 0)) { showMessage('You sense something powerful… but your Pokémon need healing first.'); return false; }
+  showMessage(SHRINE_HINTS[kind]);
+  if (!game.startLegendBattle(speciesId, key)) return false;
+  lastLegendKey = key;
+  panel = null;
+  audio.play('encounter');
+  renderBattle();
+  save();
+  return true;
+}
+
+function nearbySummit(): { key: string; x: number; z: number } | null {
+  if (game.data.inside) return null;
+  const cx = Math.floor(game.data.x / 32), cz = Math.floor(game.data.z / 32);
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    const site = world.summitShrine(cx + dx, cz + dz);
+    const key = site && `summit:${site.x},${site.z}`;
+    if (site && key && legendFor(game.data.seed, 'summit', key) && game.legendHere(key) && Math.hypot(site.x + 0.5 - game.data.x, site.z + 0.5 - game.data.z) < 1.6) return { key, x: site.x, z: site.z };
+  }
+  return null;
+}
+
+let churchChill = -1;
+let lastLegendKey: string | null = null;
+/** Around midnight in a churchyard that holds a legendary, it rises as you walk among the graves. */
+function churchyardLegend(tile: Tile): void {
+  const hour = (game.data.time ?? 9) % 24;
+  if (!(hour >= 23 || hour < 1) || game.battle || panel || !tile.settlement) return;
+  const church = world.buildings(tile.settlement).find((b) => b.kind === 'church');
+  if (!church || specialPlace(tile) !== 'churchyard') return;
+  const key = `church:${church.x},${church.z}`;
+  const day = Math.floor((game.data.time ?? 0) / 24);
+  if (churchChill === day) return;
+  churchChill = day;
+  shrine('churchyard', key, true);
 }
 
 // ───────── Hidden items ─────────
@@ -648,7 +700,7 @@ function renderBattle(): void {
   const foeArt = `<div class="${wild.shiny ? 'shiny-art' : ''}">${portrait(wild.speciesId, 'portrait', wild.shiny)}</div>`;
   if (phase === 'silhouette' || phase === 'reveal') {
     const trainer = battle.trainer;
-    const banner = trainer ? (phase === 'silhouette' ? `${trainer.title} ${trainer.name} wants to battle!` : `${trainer.name} sent out ${monName(wild)}!`) : phase === 'silhouette' ? 'Something stirs…' : `${wild.shiny ? '✦ ' : ''}A wild ${monName(wild)} appeared!`;
+    const banner = battle.legend ? (phase === 'silhouette' ? 'A powerful presence…' : `${wild.shiny ? '✦ ' : ''}The legendary ${monName(wild)} appeared!`) : trainer ? (phase === 'silhouette' ? `${trainer.title} ${trainer.name} wants to battle!` : `${trainer.name} sent out ${monName(wild)}!`) : phase === 'silhouette' ? 'Something stirs…' : `${wild.shiny ? '✦ ' : ''}A wild ${monName(wild)} appeared!`;
     dialogElement.innerHTML = `<div class="battle${battleClasses()}" style="${battleStyle()}">${backdropMarkup}
       <div class="battle-field">
         <div class="battle-stage foe"><div class="platform"></div><div class="battle-mon ${phase === 'silhouette' ? 'enter-foe silhouette' : 'reveal'}">${foeArt}</div>${phase === 'reveal' && wild.shiny ? sparkleBurst(9) : ''}</div>
@@ -717,6 +769,7 @@ async function endBattleSequence(result: string, foeFainted: boolean): Promise<v
   // Whited out with a tent up: wake inside it.
   if (game.data.inside?.tent) { restoreInterior(); audio.play('door'); save(); }
   else if (!game.data.inside && view.hasInterior) view.exitBuilding();
+  if (lastLegendKey && !game.legendHere(lastLegendKey)) { view.hideGlint(lastLegendKey); lastLegendKey = null; }
   // A new badge: show it off.
   if (badgesBefore < game.badgeCount) { badgesBefore = game.badgeCount; audio.play('evolve'); panel = 'badges'; renderPanel(); }
   showMessage(result);
@@ -1606,6 +1659,8 @@ function interact(): void {
     if (building && interaction) {
       activeBuilding = building;
       activeTrader = null;
+      if (interaction === 'statue' || interaction === 'crystal') { shrine(interaction === 'statue' ? 'ruins' : 'cave', `${building.kind}:${building.x},${building.z}`); return; }
+      if (interaction === 'keeper' && weatherNow === 'storm' && weatherStrength > 0.4 && shrine('storm', `lighthouse:${building.x},${building.z}`, true)) return;
       if (interaction === 'gym-trainer-0' || interaction === 'gym-trainer-1' || interaction === 'gym-leader') { gymPick = interaction === 'gym-leader' ? 2 : Number(interaction.slice(-1)); panel = 'gym'; }
       else if (interaction === 'slots' || interaction === 'blackjack') { casinoTab = interaction; panel = 'casino'; }
       else panel = interaction === 'nurse' ? 'centre' : interaction;
@@ -1618,6 +1673,8 @@ function interact(): void {
   const camp = game.data.camp;
   if (camp && nearChair(camp, game.data.x, game.data.z)) { sitDown(camp); return; }
   if (camp && nearPack(camp, game.data.x, game.data.z)) { panel = 'camp'; audio.play('menu'); renderPanel(); return; }
+  const summit = nearbySummit();
+  if (summit) { shrine('summit', summit.key); return; }
   const item = nearbyItem();
   if (item) {
     const text = game.pickUp(item);
@@ -2611,6 +2668,7 @@ function frame(now: number): void {
   updateFishing(dt);
   revealAround();
   updateRouteTrainers(dt);
+  if (!game.data.inside) churchyardLegend(tile);
   audio.update();
   // Wild Pokémon jump out of tall grass, or take the bait trailing off your raft.
   if (baitWaiting && (game.data.inside || tile.kind !== 'water')) setBait(false);
@@ -2622,6 +2680,10 @@ function frame(now: number): void {
     if (encounterDistance >= 1) {
       encounterDistance = 0;
       const habitat = tile.kind === 'water' ? 'water' : 'grass';
+      // Far out on the open sea at night, the bait might draw something legendary.
+      if (tile.kind === 'water' && baitWaiting && tile.biome === 'ocean' && isNight() && Math.hypot(game.data.x, game.data.z) > 150 && Math.random() < 0.06) {
+        if (shrine('ocean', `ocean:${Math.round(game.data.x / 480)},${Math.round(game.data.z / 480)}`, true)) { setBait(false); return; }
+      }
       const chance = tile.kind === 'grass' || tile.kind === 'water' ? 0.12 : 0.07;
       if (Math.random() < chance && game.beginEncounter(Math.round(game.data.x / 96), Math.round(game.data.z / 96), habitat, tile.biome, isNight(), { weather: weatherStrength > 0.4 ? weatherNow : 'clear', hour: (game.data.time ?? 9) % 24, place })) {
         if (tile.kind === 'water') setBait(false); // The bait got taken.
@@ -2651,14 +2713,15 @@ function frame(now: number): void {
     else if (moodLabel(tile)) setPlace(biomeName, moodLabel(tile)!, tile.biome, BIOME_ACCENTS[tile.biome]);
     else setPlace(biomeName, tile.kind === 'grass' ? 'Tall grass — wild Pokémon!' : tile.kind === 'water' ? baitWaiting ? 'Rafting — bait out, paddle to attract Pokémon' : 'Rafting — dangle bait to find Pokémon' : tile.kind === 'road' ? 'Route' : tile.kind === 'bridge' ? 'Bridge' : 'Wilds', tile.biome, BIOME_ACCENTS[tile.biome]);
     const trader = view.nearbyTrader(game.data.x, game.data.z);
-    const itemHere = trader ? null : nearbyItem();
+    const summitHere = trader ? null : nearbySummit();
+    const itemHere = trader || summitHere ? null : nearbyItem();
     const petHere = trader || itemHere ? null : nearbyPet();
     const routeSite = trader || petHere ? null : nearbyRouteTrainer();
     const bush = trader || routeSite ? null : nearbyBush();
     const campHere = game.data.camp;
     const chair = campHere && !view.sitting && nearChair(campHere, game.data.x, game.data.z);
     const pack = campHere && !chair && nearPack(campHere, game.data.x, game.data.z);
-    hintLabel = view.sitting ? 'Get up' : chair ? 'Sit in the camping chair' : pack ? 'Pack up camp' : trader ? 'Talk to the trader' : itemHere ? 'Pick up the item' : petHere ? `Pick up ${displayName(species(petHere.speciesId!).name)}` : routeSite ? (game.beat(routeSite.key) ? 'Chat' : 'Challenge the trainer') : bush ? (bush.ripe ? 'Pick berries' : 'Check the bush') : '';
+    hintLabel = view.sitting ? 'Get up' : chair ? 'Sit in the camping chair' : pack ? 'Pack up camp' : trader ? 'Talk to the trader' : summitHere ? 'Approach the shimmer' : itemHere ? 'Pick up the item' : petHere ? `Pick up ${displayName(species(petHere.speciesId!).name)}` : routeSite ? (game.beat(routeSite.key) ? 'Chat' : 'Challenge the trainer') : bush ? (bush.ripe ? 'Pick berries' : 'Check the bush') : '';
     const sailing = tile.kind === 'water';
     if (baitButton.hidden === sailing) baitButton.hidden = !sailing;
     const byWater = !sailing && !game.data.inside && (fishing !== null || castSpot() !== null);
@@ -2821,6 +2884,17 @@ if (import.meta.env.DEV) {
         this.teleport(l.x + 0.5 + fx * 7, l.z + 0.5 + fz * 7, Math.atan2(-fx, -fz));
         if (enter) { game.data.inside = { x: l.x, z: l.z, px: 0, pz: 2.2 }; prepareBuilding(l); view.enterBuilding(l); }
         return `${kind} at ${l.x},${l.z}`;
+      }
+      return 'none';
+    },
+    goToSummit(this: { teleport(x: number, z: number, heading?: number): void }) {
+      const cx = Math.floor(game.data.x / 32), cz = Math.floor(game.data.z / 32);
+      for (let r = 1; r < 60; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+        const s = world.summitShrine(cx + dx, cz + dz);
+        if (!s || !legendFor(game.data.seed, 'summit', `summit:${s.x},${s.z}`)) continue;
+        this.teleport(s.x + 0.5, s.z + 4, Math.PI);
+        return `summit ${s.x},${s.z} ${species(legendFor(game.data.seed, 'summit', `summit:${s.x},${s.z}`)!).name}`;
       }
       return 'none';
     },
