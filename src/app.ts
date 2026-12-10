@@ -214,6 +214,12 @@ function syncUnlocks(): void {
   const locked = !game.hasPokedex;
   if (dexButtonElement.hidden !== locked) { dexButtonElement.hidden = locked; mapButtonElement.hidden = locked; }
 }
+/** Rooms are laid out with the door behind you, whichever way the building faces outside, so step in facing the room. */
+function faceIntoRoom(): void {
+  game.data.heading = Math.PI;
+  view.setFacing(Math.PI, true);
+}
+
 /** Your house in the starting town (new games begin inside it). */
 function homeBuilding(seed = game.data.seed): Building | null {
   const homeWorld = seed === world.seed ? world : new World(seed);
@@ -2744,6 +2750,7 @@ function frame(now: number): void {
         game.data.inside = { x: tent.x, z: tent.z, px: 0, pz: 1.95, tent: true };
         view.enterBuilding(tent);
         game.data.inside.pz = view.interiorEntryZ;
+        faceIntoRoom();
         audio.play('door');
         showMessage('Inside your tent. Sleep on the camp bed, or rest your Pokémon at the table.');
         save();
@@ -2754,6 +2761,7 @@ function frame(now: number): void {
         game.data.inside = { x: door.x, z: door.z, px: 0, pz: 2.7 };
         prepareBuilding(door);
         view.enterBuilding(door);
+        faceIntoRoom();
         audio.play('door');
         showMessage(door.kind === 'centre' ? 'Visit the nurse to heal or use the PC on the right.' : door.kind === 'shop' ? 'Walk up to the shopkeeper at the counter.' : door.kind === 'church' ? 'A quiet little church. The vicar is by the altar.' : door.kind === 'gym' ? gymWelcome(door) : door.kind === 'cave' ? 'A dark, echoing cave. Wild Pokémon lurk in here — Rock, Ground, Poison, Dark and Steel types.' : door.kind === 'ruins' ? 'Ancient ruins. Strange Psychic, Ghost and Rock types haunt these halls.' : door.kind === 'lighthouse' ? 'The lighthouse. The keeper is at the desk by the window.' : door.kind === 'lab' ? (game.hasPokemon ? 'Professor Oak\'s lab.' : 'Professor Oak\'s lab. He\'s waiting at the table with three Poké Balls.') : door.home ? 'Home sweet home. Mum is in the kitchen.' : 'Walk up to the resident to talk.');
         encounterDistance = 0;
@@ -2891,6 +2899,15 @@ if (import.meta.env.DEV) {
     game: () => game,
     world: () => world,
     view: () => view,
+    /** Stand outside a house door whose front faces the given way (0–3), looking at the door. */
+    goToDoor(this: { teleport(x: number, z: number, heading?: number): void }, facing: number) {
+      for (let r = 0; r < 6; r++) for (let gz = -r; gz <= r; gz++) for (let gx = -r; gx <= r; gx++) {
+        const town = world.settlementAtGrid(gx, gz);
+        const b = town && world.buildings(town).find((entry) => entry.kind === 'house' && entry.facing === facing);
+        if (b) { const step = doorstep(b); this.teleport(step.x, step.z, step.heading + Math.PI); return `${b.x},${b.z}`; }
+      }
+      return null;
+    },
     /** Stand a few steps inside the starting town's edge, facing out along a clear line. */
     goToTownEdge(this: { teleport(x: number, z: number, heading?: number): void }) {
       for (let degrees = 0; degrees < 360; degrees += 3) {
@@ -2921,6 +2938,7 @@ if (import.meta.env.DEV) {
       const tent = tentBuilding(camp);
       game.data.inside = { x: tent.x, z: tent.z, px: 0, pz: 1.95, tent: true };
       view.enterBuilding(tent);
+      faceIntoRoom();
       return true;
     },
     /** Jump to the nearest town with a style or landmark: 'green', 'highstreet', 'stagger', 'crossroads', 'grid', 'square', 'church', 'river', 'windmill'. */
@@ -2993,6 +3011,7 @@ if (import.meta.env.DEV) {
           game.data.x = b.x + 0.5; game.data.z = b.z + 3.5;
           game.data.inside = { x: b.x, z: b.z, px: 1.5, pz: -0.3 };
           view.enterBuilding(b);
+          faceIntoRoom();
           activeBuilding = b; panel = 'house'; renderPanel();
           return `${s.name} ${b.x},${b.z}`;
         }
@@ -3006,7 +3025,7 @@ if (import.meta.env.DEV) {
         if (!l || l.kind !== kind) continue;
         const [fx, fz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][l.facing];
         this.teleport(l.x + 0.5 + fx * 7, l.z + 0.5 + fz * 7, Math.atan2(-fx, -fz));
-        if (enter) { game.data.inside = { x: l.x, z: l.z, px: 0, pz: 2.2 }; prepareBuilding(l); view.enterBuilding(l); }
+        if (enter) { game.data.inside = { x: l.x, z: l.z, px: 0, pz: 2.2 }; prepareBuilding(l); view.enterBuilding(l); faceIntoRoom(); }
         return `${kind} at ${l.x},${l.z}`;
       }
       return 'none';
@@ -3058,7 +3077,7 @@ if (import.meta.env.DEV) {
       for (let r = 0; r < 40; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
         const b = world.buildingAt(Math.floor(game.data.x) + dx, Math.floor(game.data.z) + dz);
         if (b?.kind === kind) {
-          if (!panelName) { game.data.inside = { x: b.x, z: b.z, px: 0, pz: 1.6 }; prepareBuilding(b); view.enterBuilding(b); return true; }
+          if (!panelName) { game.data.inside = { x: b.x, z: b.z, px: 0, pz: 1.6 }; prepareBuilding(b); view.enterBuilding(b); faceIntoRoom(); return true; }
           activeBuilding = b; panel = panelName; renderPanel(); return true;
         }
       }
