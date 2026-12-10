@@ -354,11 +354,19 @@ try {
     const { gymFor, gymTrainers, routeTrainer } = await import(`data:text/javascript;base64,${Buffer.from(trainersResult.outputFiles[0].contents).toString('base64')}`);
     const gym = gymFor('seed-a', { x: 96, z: 0, name: 'Testopolis' });
     assert.equal(gym.key, gymFor('seed-a', { x: 96, z: 0, name: 'Testopolis' }).key);
-    const [t1, t2, leader] = gymTrainers('seed-a', gym, 0);
+    const [t1, t2, leader] = gymTrainers('seed-a', gym, 0, 12);
     assert.equal(leader.kind, 'gym-leader');
     assert.ok(leader.badge && leader.team.length >= 3 && t1.team.length >= 2 && t2.kind === 'gym-trainer');
     for (const [id] of leader.team) assert.ok(species(id).types.includes(gym.type), `Gym ${gym.type} has off-type ${species(id).name}`);
-    assert.ok(gymTrainers('seed-a', gym, 5)[2].team[0][1] > leader.team[0][1], 'Gyms should get tougher with more badges');
+    assert.ok(gymTrainers('seed-a', gym, 6, 12)[2].team.length > leader.team.length, 'Leaders bring more Pokémon as badges add up');
+    // Trainer levels follow the wild system: within two of your strongest Pokémon, and only species legal at that level.
+    for (const level of [5, 12, 30, 60]) for (let i = 0; i < 25; i++) {
+      const teams = [...gymTrainers(`lv-${i}`, gymFor(`lv-${i}`, { x: 96 * i, z: 0, name: 'T' }), i % 8, level), routeTrainer(`lv-${i}`, i * 48, 7, level, 'grass')];
+      for (const spec of teams) for (const [id, lv] of spec.team) {
+        assert.ok(lv >= Math.max(2, level - 2) && lv <= level + 2, `${spec.title} Lv ${lv} outside ${level}±2`);
+        assert.ok(minimumWildLevel(species(id)) <= lv, `${spec.title} has ${species(id).name} at Lv ${lv}`);
+      }
+    }
     const route = routeTrainer('seed-a', 10, 20, 15, 'grass');
     assert.ok(route.team.length >= 1 && route.prize > 0);
     const champ = Game.fresh('trainer-test', 4);

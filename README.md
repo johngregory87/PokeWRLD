@@ -148,3 +148,7 @@ Pokémon can also **hold an item** (pick it from the dropdown on the Party scree
 Firstfield now has **your house** and **Professor Oak's lab** (the white building with the blue roof). A new game starts at home with no Pokémon. The Pokédex and Map buttons stay hidden until Oak gives them to you. Mum is in the kitchen: before you have a Pokémon she points you to the lab, and afterwards she heals your team. In the lab, talk to Oak at his table of three Poké Balls to choose your partner (any generation). He also gives you the Pokédex and Town Map. If you try to leave Firstfield without a Pokémon, Oak stops you ("Wait! Don't go out!") and walks you back to his lab.
 
 **Developer tools → Wild encounters** turns grass, cave and bait encounters off (or back on) for testing. Fishing, trainers and legendaries still work.
+
+## Trainers: you challenge them, once each (preview)
+
+Route trainers no longer spot you and force a battle. Walk up to one (they turn to face you) and press talk to challenge them. Every trainer, including Gym trainers and Gym Leaders, can only be beaten once. After that they just chat. Trainer teams follow the same levels as wild Pokémon: within two levels of your strongest Pokémon, and only species you could meet in the wild at that level (no level-7 Charizards). A Gym Leader's ace sits at the top of that range, and leaders bring more Pokémon as your badge count grows.

@@ -508,9 +508,6 @@ function questPins(): Array<{ x: number; z: number; label: string }> {
 // ───────── Route trainers ─────────
 type RouteSite = { x: number; z: number; facing: number; key: string };
 const trainerAlert = document.querySelector<HTMLDivElement>('#trainer-alert')!;
-/** A trainer who has spotted you: "!" over their head, then the battle. */
-let spotted: { site: RouteSite; t: number } | null = null;
-let trainerCooldown = 0;
 
 function routeSitesNear(x: number, z: number): RouteSite[] {
   const out: RouteSite[] = [];
@@ -524,56 +521,29 @@ function nearbyRouteTrainer(): RouteSite | null {
   return routeSitesNear(game.data.x, game.data.z).find((s) => Math.hypot(s.x + 0.5 - game.data.x, s.z + 0.5 - game.data.z) < 1.7) ?? null;
 }
 
+/** Your strongest Pokémon's level: trainers match it, just like wild Pokémon. */
+function partyLevel(): number { return Math.max(5, ...game.data.party.map((m) => m.level)); }
+
+/** Each route trainer can only be battled once. */
+function routeBeaten(site: RouteSite): boolean { return game.beat(`route:${site.x},${site.z}`) || game.beat(`route:${Math.floor(site.x / 48)},${Math.floor(site.z / 48)}`); }
+
 function routeSpec(site: RouteSite): TrainerSpec {
-  const level = Math.max(...game.data.party.map((m) => m.level));
-  return routeTrainer(game.data.seed, site.x, site.z, level, BIOME_TYPE[world.tile(site.x, site.z).biome] ?? null);
+  return routeTrainer(game.data.seed, site.x, site.z, partyLevel(), BIOME_TYPE[world.tile(site.x, site.z).biome] ?? null);
 }
 
-function challengeRouteTrainer(site: RouteSite, ambush: boolean): void {
+function challengeRouteTrainer(site: RouteSite): void {
   const spec = routeSpec(site);
-  if (game.beat(spec.key)) { showMessage(`${spec.title} ${spec.name}: "${spec.defeat} Good luck out there!"`); return; }
+  if (routeBeaten(site)) { showMessage(`${spec.title} ${spec.name}: "${spec.defeat} Good luck out there!"`); return; }
   if (!game.data.party.some((m) => m.hp > 0)) { showMessage(`${spec.title} ${spec.name}: "Your Pokémon look worn out. Heal up and come back!"`); return; }
   showMessage(`${spec.title} ${spec.name}: "${spec.intro}"`);
-  if (ambush) audio.play('encounter');
   startTrainerFight(spec);
 }
 
-function updateRouteTrainers(dt: number): void {
-  trainerCooldown = Math.max(0, trainerCooldown - dt);
-  if (spotted) {
-    spotted.t += dt;
-    const p = view.project(spotted.site.x + 0.5, view.groundHeight(spotted.site.x + 0.5, spotted.site.z + 0.5) + 1.75, spotted.site.z + 0.5);
-    trainerAlert.hidden = false;
-    trainerAlert.style.left = `${p.x}px`;
-    trainerAlert.style.top = `${p.y}px`;
-    if (spotted.t > 0.9) {
-      const site = spotted.site;
-      spotted = null;
-      trainerAlert.hidden = true;
-      view.trainerSpotted = null;
-      trainerCooldown = 4;
-      challengeRouteTrainer(site, true);
-    }
-    return;
-  }
+/** Route trainers wait for you to come and challenge them (walk up and talk). */
+function updateRouteTrainers(_dt: number): void {
   trainerAlert.hidden = true;
-  if (game.battle || panel || game.data.inside || fishing || view.sitting || trainerCooldown > 0) return;
-  const here = world.tile(Math.floor(game.data.x), Math.floor(game.data.z));
-  if (here.kind === 'water' || !game.data.party.some((m) => m.hp > 0)) return;
-  for (const site of routeSitesNear(game.data.x, game.data.z)) {
-    const dx = game.data.x - (site.x + 0.5), dz = game.data.z - (site.z + 0.5), d = Math.hypot(dx, dz);
-    if (d > 5.5 || d < 0.6) continue;
-    const facing = trainerFacing(site, view.clock);
-    if ((Math.sin(facing) * dx + Math.cos(facing) * dz) / d < 0.8) continue;
-    if (game.beat(`route:${Math.floor(site.x / 48)},${Math.floor(site.z / 48)}`) || game.beat(routeSpec(site).key)) continue;
-    // Spotted! Stop, turn to face them, and get ready.
-    spotted = { site, t: 0 };
-    view.trainerSpotted = site.key;
-    unlockWalk();
-    keys.clear();
-    audio.play('menu');
-    return;
-  }
+  // A trainer you walk up to turns to face you.
+  view.trainerSpotted = nearbyRouteTrainer()?.key ?? null;
 }
 
 // ───────── World map ─────────
@@ -1455,16 +1425,16 @@ function renderPanel(): void {
       footer: `<span class="money-banner" style="margin-right:auto">${icon('coin')}₽${game.data.money.toLocaleString()}</span>` });
   } else if (panel === 'gym' && activeBuilding) {
     const gym = gymAt(activeBuilding);
-    const spec = gymTrainers(game.data.seed, gym, game.badgeCount)[gymPick];
+    const spec = gymTrainers(game.data.seed, gym, game.badgeCount, partyLevel())[gymPick];
     const beaten = game.beat(spec.key);
     const hasBadge = (game.data.badges ?? []).some((b) => b.id === gym.badge.id && b.seed === game.data.seed);
     const leader = spec.kind === 'gym-leader';
-    const line = leader && hasBadge ? `Wear the ${gym.badge.name} with pride. Come back for a rematch any time!` : beaten ? spec.defeat : spec.intro;
+    const line = leader && hasBadge ? `Wear the ${gym.badge.name} with pride. Good luck at the other Gyms!` : beaten ? spec.defeat : spec.intro;
     dialogElement.innerHTML = sheet({ theme: 'gym', icon: leader ? 'trophy' : 'sword', title: `${spec.title} ${spec.name}`, subtitle: `${gym.city} Gym · ${displayName(gym.type)} type`,
       body: `<div class="speech">${line}</div>
         <div class="gym-team">${spec.team.map(() => '<i></i>').join('')}<span>${spec.team.length} Pokémon · around Lv ${spec.team[0][1]}–${Math.max(...spec.team.map((t) => t[1]))}</span></div>
-        ${leader ? `<div class="badge-preview"><span class="badge-medal" style="--badge:${gym.colour}">${icon('trophy')}</span><div><strong>${gym.badge.name}</strong><p class="muted">${hasBadge ? 'Already yours.' : `Beat ${gym.leader} to earn it. Gyms get tougher with every badge you hold (you have ${game.badgeCount}).`}</p></div></div>` : `<p class="muted">Prize ₽${spec.prize.toLocaleString()}${beaten ? ' · already beaten (rematches pay nothing)' : ''}</p>`}`,
-      footer: `<button class="btn-primary" data-action="gym-battle" ${game.data.party.some((m) => m.hp > 0) ? '' : 'disabled'}>${icon('sword')}${beaten || hasBadge ? 'Rematch' : 'Battle!'}</button>` });
+        ${leader ? `<div class="badge-preview"><span class="badge-medal" style="--badge:${gym.colour}">${icon('trophy')}</span><div><strong>${gym.badge.name}</strong><p class="muted">${hasBadge ? 'Already yours.' : `Beat ${gym.leader} to earn it. Gym teams match your strongest Pokémon, and leaders bring more Pokémon as your badges add up (you have ${game.badgeCount}).`}</p></div></div>` : `<p class="muted">Prize ₽${spec.prize.toLocaleString()}${beaten ? ' · already beaten' : ''}</p>`}`,
+      footer: beaten || hasBadge ? '<span class="muted">You\'ve already beaten this trainer.</span>' : `<button class="btn-primary" data-action="gym-battle" ${game.data.party.some((m) => m.hp > 0) ? '' : 'disabled'}>${icon('sword')}Battle!</button>` });
   } else if (panel === 'badges') {
     const badges = (game.data.badges ?? []);
     dialogElement.innerHTML = sheet({ theme: 'gym', icon: 'trophy', title: 'Badges', subtitle: `${badges.length} earned`,
@@ -1780,7 +1750,7 @@ function interact(): void {
     return;
   }
   const routeSite = nearbyRouteTrainer();
-  if (routeSite) { challengeRouteTrainer(routeSite, false); return; }
+  if (routeSite) { challengeRouteTrainer(routeSite); return; }
   const trader = view.nearbyTrader(game.data.x, game.data.z);
   if (trader) {
     activeTrader = trader;
@@ -2197,9 +2167,10 @@ dialogElement.addEventListener('click', (event) => {
   if (action === 'map-zoom-out') { mapView.zoomBy(1 / 1.5); return; }
   if (action === 'map-centre') { mapView.recentre(); return; }
   if (action === 'gym-battle' && activeBuilding) {
-    const spec = gymTrainers(game.data.seed, gymAt(activeBuilding), game.badgeCount)[gymPick];
-    const rematch = game.beat(spec.key);
-    startTrainerFight(rematch ? { ...spec, prize: 0, badge: spec.badge } : spec);
+    const gym = gymAt(activeBuilding);
+    const spec = gymTrainers(game.data.seed, gym, game.badgeCount, partyLevel())[gymPick];
+    if (game.beat(spec.key) || (spec.kind === 'gym-leader' && (game.data.badges ?? []).some((b) => b.id === gym.badge.id && b.seed === game.data.seed))) return;
+    startTrainerFight(spec);
     return;
   }
   if (action === 'badges') { panel = 'badges'; renderPanel(); return; }
@@ -2700,7 +2671,7 @@ function frame(now: number): void {
   lastTime = now;
   const turnInput = Math.max(-1, Math.min(1, joystickTurn + buttonTurn() + Number(keys.has('d') || keys.has('arrowright')) - Number(keys.has('a') || keys.has('arrowleft'))));
   if (walkLocked && (game.battle || panel || settings.controls !== 'buttons')) unlockWalk();
-  const forwardInput = spotted ? 0 : Math.max(-1, Math.min(1, joystickForward + buttonForward + Number(keys.has('w') || keys.has('arrowup')) - Number(keys.has('s') || keys.has('arrowdown'))));
+  const forwardInput = Math.max(-1, Math.min(1, joystickForward + buttonForward + Number(keys.has('w') || keys.has('arrowup')) - Number(keys.has('s') || keys.has('arrowdown'))));
   const motion = !game.battle && !panel ? steer(game.data.heading, turnInput, forwardInput, dt) : { heading: game.data.heading, x: 0, z: 0 };
   game.data.heading = motion.heading;
   const mx = motion.x, mz = motion.z;
@@ -2850,7 +2821,7 @@ function frame(now: number): void {
     const campHere = game.data.camp;
     const chair = campHere && !view.sitting && nearChair(campHere, game.data.x, game.data.z);
     const pack = campHere && !chair && nearPack(campHere, game.data.x, game.data.z);
-    hintLabel = view.sitting ? 'Get up' : chair ? 'Sit in the camping chair' : pack ? 'Pack up camp' : trader ? 'Talk to the trader' : summitHere ? 'Approach the shimmer' : itemHere ? 'Pick up the item' : petHere ? `Pick up ${displayName(species(petHere.speciesId!).name)}` : routeSite ? (game.beat(routeSite.key) ? 'Chat' : 'Challenge the trainer') : bush ? (bush.ripe ? 'Pick berries' : 'Check the bush') : '';
+    hintLabel = view.sitting ? 'Get up' : chair ? 'Sit in the camping chair' : pack ? 'Pack up camp' : trader ? 'Talk to the trader' : summitHere ? 'Approach the shimmer' : itemHere ? 'Pick up the item' : petHere ? `Pick up ${displayName(species(petHere.speciesId!).name)}` : routeSite ? (routeBeaten(routeSite) ? 'Chat' : 'Challenge the trainer') : bush ? (bush.ripe ? 'Pick berries' : 'Check the bush') : '';
     const sailing = tile.kind === 'water';
     if (baitButton.hidden === sailing) baitButton.hidden = !sailing;
     const byWater = !sailing && !game.data.inside && (fishing !== null || castSpot() !== null);

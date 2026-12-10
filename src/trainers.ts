@@ -83,7 +83,7 @@ function pickSpecies(random: () => number, level: number, type: string | null, a
     .filter((s) => minimumWildLevel(s) <= level && !avoid.has(s.id));
   // Prefer the most evolved stage a trainer could have at this level.
   const evolved = pool.filter((s) => !pool.some((other) => other.evolvesFrom === s.id && minimumWildLevel(other) <= level));
-  const list = evolved.length ? evolved : pool.length ? pool : RELEASED_SPECIES.slice(0, 151);
+  const list = evolved.length ? evolved : pool.length ? pool : RELEASED_SPECIES.filter((s) => !s.legendary && !s.mythical && !s.provisional && minimumWildLevel(s) <= level);
   const chosen = list[Math.floor(random() * list.length)];
   avoid.add(chosen.id);
   return chosen.id;
@@ -98,19 +98,23 @@ export function gymFor(seed: string, city: { x: number; z: number; name: string 
   return { key, city: city.name, type, leader, colour: theme.colour, badge: { id: key, name: `${theme.badge} Badge`, type, colour: theme.colour, city: city.name } };
 }
 
-/** Gym battles scale with how many badges you already hold, so any gym can be your first. */
-export function gymLevel(badges: number): number { return Math.min(78, 13 + badges * 8); }
+/**
+ * Trainers follow the same levels as wild Pokémon: within two levels either side of your strongest Pokémon
+ * (never below 2), and only species that could be met at that level.
+ */
+export function trainerLevel(random: () => number, partyLevel: number, min = -2, max = 2): number {
+  return Math.max(2, Math.min(100, partyLevel + min + Math.floor(random() * (max - min + 1))));
+}
 
-export function gymTrainers(seed: string, gym: Gym, badges: number): TrainerSpec[] {
-  const base = gymLevel(badges);
+export function gymTrainers(seed: string, gym: Gym, badges: number, partyLevel: number): TrainerSpec[] {
   const random = rng(`${seed}:${gym.key}:team`);
   const theme = GYM_TYPES[gym.type];
   const trainers: TrainerSpec[] = [];
   for (let i = 0; i < 2; i++) {
     const avoid = new Set<number>();
-    const level = base - 4 + i;
     const team: TrainerSpec['team'] = [];
-    for (let k = 0; k < 2 + (badges >= 4 ? 1 : 0); k++) team.push([pickSpecies(random, level, gym.type, avoid), level + k]);
+    for (let k = 0; k < 2 + (badges >= 4 ? 1 : 0); k++) { const level = trainerLevel(random, partyLevel, -2, 0); team.push([pickSpecies(random, level, gym.type, avoid), level]); }
+    const level = Math.max(...team.map((t) => t[1]));
     const name = FIRST[Math.floor(random() * FIRST.length)];
     trainers.push({
       key: `${gym.key}:trainer:${i}`, name, title: 'Gym Trainer', outfit: 2 + i * 3, team, prize: 40 * level, kind: 'gym-trainer',
@@ -121,9 +125,10 @@ export function gymTrainers(seed: string, gym: Gym, badges: number): TrainerSpec
   const avoid = new Set<number>();
   const count = Math.min(6, 3 + Math.floor(badges / 3));
   const team: TrainerSpec['team'] = [];
-  for (let k = 0; k < count; k++) team.push([pickSpecies(random, base + k, gym.type, avoid), base + Math.min(k, 3) + (k === count - 1 ? 2 : 0)]);
+  // The leader's team sits at the top of the wild range; their ace is the strongest.
+  for (let k = 0; k < count; k++) { const level = k === count - 1 ? Math.max(2, Math.min(100, partyLevel + 2)) : trainerLevel(random, partyLevel, 0, 1); team.push([pickSpecies(random, level, gym.type, avoid), level]); }
   trainers.push({
-    key: `${gym.key}:leader`, name: gym.leader, title: 'Gym Leader', outfit: 8, team, prize: 100 * (base + 2), kind: 'gym-leader', badge: gym.badge,
+    key: `${gym.key}:leader`, name: gym.leader, title: 'Gym Leader', outfit: 8, team, prize: 100 * Math.max(...team.map((t) => t[1])), kind: 'gym-leader', badge: gym.badge,
     intro: `I'm ${gym.leader}, leader of the ${gym.city} Gym. ${theme.motto} Show me what you've got!`,
     defeat: `You've beaten me fair and square. The ${gym.badge.name} is yours!`,
   });
@@ -135,13 +140,13 @@ export function routeTrainer(seed: string, x: number, z: number, partyLevel: num
   const random = rng(`${seed}:route:${x},${z}`);
   const title = ROUTE_TITLES[Math.floor(random() * ROUTE_TITLES.length)];
   const name = FIRST[Math.floor(random() * FIRST.length)];
-  const level = Math.max(3, partyLevel - 2 + Math.floor(random() * 3));
   const avoid = new Set<number>();
   const team: TrainerSpec['team'] = [];
-  const count = 1 + Math.floor(random() * (level > 25 ? 3 : 2));
-  for (let k = 0; k < count; k++) team.push([pickSpecies(random, level, random() < 0.6 ? biomeType : null, avoid), level - (count - 1 - k)]);
+  const count = 1 + Math.floor(random() * (partyLevel > 25 ? 3 : 2));
+  for (let k = 0; k < count; k++) { const level = trainerLevel(random, partyLevel); team.push([pickSpecies(random, level, random() < 0.6 ? biomeType : null, avoid), level]); }
+  const level = Math.max(...team.map((t) => t[1]));
   const lines = [
-    ['Hey! Our eyes met — that means a battle!', 'Aww, I lost…'],
+    ['You want to battle? You\'re on!', 'Aww, I lost…'],
     ['You look strong. Let\'s see!', 'You really are strong!'],
     ['I\'ve been training out here all week!', 'Back to training, I guess.'],
     ['Nobody passes without a battle!', 'Fine, fine, you can pass.'],
