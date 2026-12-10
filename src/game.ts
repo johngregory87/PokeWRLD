@@ -1,4 +1,4 @@
-import { RELEASED_SPECIES, availableEncounterPool, availableMoves, displayName, encounterPool, livesIn, homeRegion, minimumWildLevel, move, randomStarter, RARITY_WEIGHT, rarityOf, ROSTER_VERSION, SPECIES, species, STARTER_IDS, typeEffectiveness, type Move, type Species } from './species';
+import { RELEASED_SPECIES, availableEncounterPool, availableMoves, displayName, encounterPool, livesIn, homeRegion, minimumWildLevel, move, randomStarter, RARITY_WEIGHT, rarityOf, ROSTER_VERSION, SPECIES, species, STARTER_IDS, typeEffectiveness, type Move, type Species, isStarterFamily } from './species';
 import type { Biome } from './world';
 import { CAMP_KIT_PRICE } from './camp';
 import type { TrainerSpec } from './trainers';
@@ -92,6 +92,8 @@ export interface SaveData {
   homeSeed?: string;
   /** Map cells explored, per world seed. */
   explored?: Record<string, string[]>;
+  /** Towns and cities you've walked into, per world ("gx,gz"), not counting the starting town. */
+  towns?: Record<string, string[]>;
   /** Gym badges earned (badge ids are per world). */
   badges?: Array<{ id: string; name: string; type: string; colour: string; city: string; seed: string }>;
   /** Trainers already beaten, per world: "seed|key". */
@@ -149,6 +151,7 @@ export const SHINY_ODDS = 4096;
 export const ROD_PRICE = 300;
 export const TRACKER_PRICE = 750;
 export const ITEM_FINDER_PRICE = 1500;
+export const WILD_STARTER_TOWNS = 5;
 export const BERRY_HEAL_FRACTION = 0.1;
 export const BERRY_REGROW_HOURS = 24 * 7;
 /** Night-active lines beyond the Ghost and Dark types. */
@@ -350,6 +353,19 @@ export class Game {
     if (big) this.data.bigNuggets = 0; else this.data.nuggets = 0;
     return `Sold ${count} ${big ? 'Big Nugget' : 'Nugget'}${count === 1 ? '' : 's'} for ₽${total.toLocaleString()}.`;
   }
+
+  /** Remember a newly discovered town; returns true the first time. */
+  discoverTown(gx: number, gz: number): boolean {
+    if (gx === 0 && gz === 0) return false;
+    const list = ((this.data.towns ??= {})[this.data.seed] ??= []);
+    const key = `${gx},${gz}`;
+    if (list.includes(key)) return false;
+    list.push(key);
+    return true;
+  }
+  get townsDiscovered(): number { return this.data.towns?.[this.data.seed]?.length ?? 0; }
+  /** Starter Pokémon only start turning up in the wild after you've found this many towns beyond the first. */
+  get wildStartersUnlocked(): boolean { return this.townsDiscovered >= WILD_STARTER_TOWNS; }
 
   get hasPokedex(): boolean { return this.data.pokedex !== false; }
   get hasPokemon(): boolean { return this.data.party.length + this.data.storage.length > 0; }
@@ -880,7 +896,7 @@ export class Game {
     const pool = availableEncounterPool(rx, rz, habitat, highestWildLevel);
     const tracked = this.data.tracker ? this.data.trackedSpeciesId : null;
     const trackedHome = tracked ? this.trackedRegion(tracked) : null;
-    const trackingHere = tracked !== null && trackedHome?.[0] === rx && trackedHome?.[1] === rz && livesIn(tracked, habitat) && minimumWildLevel(species(tracked)) <= highestWildLevel;
+    const trackingHere = tracked !== null && (this.wildStartersUnlocked || !isStarterFamily(tracked)) && trackedHome?.[0] === rx && trackedHome?.[1] === rz && livesIn(tracked, habitat) && minimumWildLevel(species(tracked)) <= highestWildLevel;
     if (trackingHere && !pool.some((entry) => entry.id === tracked)) pool.push(species(tracked));
     // Visitors drawn in by the conditions. They can wander out of their usual habitat (Water types come ashore in the rain).
     const visitorsOf = (types: string[], count: number, salt: number, rareOnly = false) => {
@@ -915,6 +931,13 @@ export class Game {
         const pick = visitors[Math.abs(rx * 73 + rz * 151 + i * 37) % visitors.length];
         if (!pool.some((entry) => entry.id === pick.id)) pool.push(pick);
       }
+    }
+    // Starter Pokémon stay out of the wild until you've discovered enough towns.
+    if (!this.wildStartersUnlocked) {
+      let kept = pool.filter((entry) => !isStarterFamily(entry.id));
+      // An area made up only of starters borrows its neighbours' Pokémon instead.
+      for (let step = 1; !kept.length && step < 12; step++) kept = availableEncounterPool(rx + step, rz - step, habitat, highestWildLevel).filter((entry) => !isStarterFamily(entry.id));
+      if (kept.length) { pool.length = 0; pool.push(...kept); }
     }
     const weights = pool.map((entry) => {
       const rarity = rarityOf(entry);

@@ -192,3 +192,7 @@ You don't sell Pokémon any more. From any Pokémon Centre PC you can **send a P
 ## Party order (preview)
 
 On the Party screen, each Pokémon has a **Make lead** button and arrows to move it one place left or right, so you can reorder your team at any time outside battle. Your lead is the first Pokémon that can still battle. Wild Pokémon and trainers now match the level of your strongest Pokémon that **can still battle**, so if your level-20 ace faints, encounters drop to suit the rest of your team until it's healed.
+
+## Town discovery and wild starters (preview)
+
+The first time you walk into a town or city, a banner shows "**Red discovered Ashford!**" (with your trainer name). Starter Pokémon and their evolutions (Bulbasaur, Charmander, Squirtle and every other generation's starters) don't appear in the wild until you've discovered **5 towns or cities beyond Firstfield**. The banner tells you when they start turning up. Saves from before this count the towns already on their map.

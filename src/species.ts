@@ -73,6 +73,16 @@ const ALL_STARTER_IDS = [
   650, 653, 656, 722, 725, 728, 810, 813, 816, 906, 909, 912, 1026, 1027, 1028,
 ];
 // Generations are offered three at a time, so a generation appears only when all three starters are playable.
+/** Whether a species is one of the starters or evolves from one (Bulbasaur, Ivysaur, Venusaur…). */
+export function isStarterFamily(id: number): boolean {
+  let entry: Species | undefined = species(id);
+  for (let i = 0; entry && i < 4; i++) {
+    if (ALL_STARTER_IDS.includes(entry.id)) return true;
+    entry = entry.evolvesFrom ? species(entry.evolvesFrom) : undefined;
+  }
+  return false;
+}
+
 export const STARTER_IDS: readonly number[] = ALL_STARTER_IDS.filter((_, index, list) => list.slice(index - (index % 3), index - (index % 3) + 3).every(isReleased));
 export type Rarity = 'common' | 'uncommon' | 'rare' | 'very rare' | 'legendary' | 'mythical';
 export const RARITY_WEIGHT: Record<Rarity, number> = {

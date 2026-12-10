@@ -2667,6 +2667,33 @@ function updateEnvironment(dt: number, biome: Biome): void {
   }
 }
 
+/** "Red discovered Ashford!" — shown the first time you walk into a town or city. */
+const discoveryBanner = document.createElement('div');
+discoveryBanner.id = 'discovery-banner';
+discoveryBanner.setAttribute('role', 'status');
+document.body.append(discoveryBanner);
+let discoveryTimer = 0;
+const htmlText = (text: string) => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+function discover(town: Settlement): void {
+  if (!game.hasPokemon) return;
+  // Saves from before this counted the towns already on your map.
+  if (!game.data.towns?.[game.data.seed]) {
+    (game.data.towns ??= {})[game.data.seed] = [];
+    for (const known of discoveredTowns()) game.discoverTown(Math.round(known.x / REGION_SIZE), Math.round(known.z / REGION_SIZE));
+  }
+  const wasLocked = !game.wildStartersUnlocked;
+  if (!game.discoverTown(Math.round(town.x / REGION_SIZE), Math.round(town.z / REGION_SIZE))) return;
+  const unlocked = wasLocked && game.wildStartersUnlocked;
+  discoveryBanner.innerHTML = `<small>${town.kind === 'city' ? 'New city' : 'New town'}</small><strong>${htmlText(game.data.trainerName ?? 'Trainer')} discovered ${htmlText(town.name)}!</strong>${unlocked ? '<em>Word is spreading… starter Pokémon have been spotted in the wild!</em>' : ''}`;
+  discoveryBanner.classList.remove('show');
+  void discoveryBanner.offsetWidth;
+  discoveryBanner.classList.add('show');
+  audio.play('reveal');
+  window.clearTimeout(discoveryTimer);
+  discoveryTimer = window.setTimeout(() => discoveryBanner.classList.remove('show'), unlocked ? 6000 : 4000);
+  save();
+}
+
 function setPlace(name: string, sub: string, iconKey: Biome | 'town' | 'city' | 'inside' | 'centre' | 'shop' | 'inn' | 'casino' | 'travel' | 'trade' | 'tent', accent: string): void {
   const key = `${name}|${sub}|${iconKey}`;
   if (key === placeKey) return;
@@ -2892,6 +2919,7 @@ function frame(now: number): void {
     view.update(game.data.x, game.data.z, dt, running(), panel !== null);
     const biomeName = BIOME_NAMES[tile.biome];
     if (tile.settlement) setPlace(tile.settlement.name, `${tile.settlement.kind === 'city' ? 'City' : 'Town'} · ${biomeName}`, tile.settlement.kind, '#d08a3a');
+    if (tile.settlement) discover(tile.settlement);
     else if (moodLabel(tile)) setPlace(biomeName, moodLabel(tile)!, tile.biome, BIOME_ACCENTS[tile.biome]);
     else setPlace(biomeName, tile.kind === 'grass' ? 'Tall grass — wild Pokémon!' : tile.kind === 'water' ? baitWaiting ? 'Rafting — bait out, paddle to attract Pokémon' : 'Rafting — dangle bait to find Pokémon' : tile.kind === 'road' ? 'Route' : tile.kind === 'bridge' ? 'Bridge' : 'Wilds', tile.biome, BIOME_ACCENTS[tile.biome]);
     const trader = view.nearbyTrader(game.data.x, game.data.z);

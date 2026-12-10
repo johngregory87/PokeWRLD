@@ -150,6 +150,7 @@ try {
     const partyLevel = Math.max(1, minimum - 2);
     const [rx, rz] = homeRegion(entry.id);
     const route = Game.fresh('species-unlock-check', 1);
+    for (let i = 1; i <= 5; i++) route.discoverTown(i, 0);
     route.data.tracker = true;
     route.data.party[0].level = partyLevel;
     route.data.trackedSpeciesId = entry.id;
@@ -185,6 +186,7 @@ try {
   assert.equal(leveled.battle.wild.level, 32);
   Math.random = () => 0;
   const evolutionGate = Game.fresh('evolution-gate', 1);
+  for (let i = 1; i <= 5; i++) evolutionGate.discoverTown(i, 0);
   evolutionGate.data.tracker = true;
   evolutionGate.data.trackedSpeciesId = 3;
   evolutionGate.data.trackedMisses = 12;
@@ -559,6 +561,23 @@ try {
     assert.equal(g.levelBasis, 5, 'a fainted Pokémon no longer sets the level');
     Math.random = originalRandom;
     for (let i = 0; i < 40; i++) { if (g.beginEncounter(i, 2, 'grass')) { assert.ok(g.battle.wild.level <= 7); g.battle = null; } }
+    Math.random = () => 0;
+  }
+  // Starter Pokémon stay out of the wild until you've discovered 5 towns beyond the first.
+  {
+    const { isStarterFamily } = await import(`data:text/javascript;base64,${Buffer.from((await build({ entryPoints: ['src/species.ts'], bundle: true, write: false, platform: 'node', format: 'esm' })).outputFiles[0].contents).toString('base64')}`);
+    assert.ok(isStarterFamily(1) && isStarterFamily(3) && isStarterFamily(6) && isStarterFamily(260) && !isStarterFamily(16));
+    const g = Game.fresh('starters', 4);
+    assert.equal(g.discoverTown(0, 0), false, 'the starting town does not count');
+    assert.ok(g.discoverTown(1, 0));
+    assert.equal(g.discoverTown(1, 0), false, 'each town counts once');
+    assert.ok(!g.wildStartersUnlocked);
+    Math.random = originalRandom;
+    const met = (game) => { const seen = new Set(); for (let rx = -30; rx < 30; rx++) for (let rz = -6; rz < 6; rz++) { game.data.party[0].level = 40; game.data.party[0].hp = 999; if (game.beginEncounter(rx, rz, 'grass')) { seen.add(game.battle.wild.speciesId); game.battle = null; } } return [...seen]; };
+    { const early = met(g).filter(isStarterFamily); assert.ok(!early.length, `starters appeared before the milestone: ${early}`); }
+    for (let i = 2; i <= 5; i++) g.discoverTown(i, 0);
+    assert.ok(g.wildStartersUnlocked);
+    assert.ok(met(g).some(isStarterFamily), 'starters should appear after 5 towns');
     Math.random = () => 0;
   }
   // The Itemfinder is bought once.
