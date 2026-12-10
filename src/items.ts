@@ -1,8 +1,8 @@
-export type ItemKind = 'poke' | 'great' | 'ultra' | 'potion' | 'stone' | 'cable' | 'rod' | 'tracker' | 'raft' | 'berry' | 'camp' | 'nugget' | 'bignugget' | 'finder';
+export type ItemKind = 'poke' | 'great' | 'ultra' | 'potion' | 'stone' | 'cable' | 'rod' | 'tracker' | 'raft' | 'berry' | 'camp' | 'nugget' | 'bignugget' | 'finder' | 'ballreturn';
 
 const names: Record<ItemKind, string> = {
   poke: 'Poké Ball', great: 'Great Ball', ultra: 'Ultra Ball', potion: 'Potion', stone: 'Evolution Item',
-  cable: 'Link Cable', rod: 'Fishing Rod', tracker: 'Pokémon Tracker', raft: 'Raft', berry: 'Berry', camp: 'Camping Kit', nugget: 'Nugget', bignugget: 'Big Nugget', finder: 'Itemfinder',
+  cable: 'Link Cable', rod: 'Fishing Rod', tracker: 'Pokémon Tracker', raft: 'Raft', berry: 'Berry', camp: 'Camping Kit', nugget: 'Nugget', bignugget: 'Big Nugget', finder: 'Itemfinder', ballreturn: 'Ball Return',
 };
 
 function ballArt(top: string, accent: string, detail: string): string {
@@ -24,6 +24,8 @@ const pictures: Record<ItemKind, string> = {
   finder: `<ellipse cx="32" cy="56" rx="20" ry="4" fill="#071621" opacity=".24"/><rect x="17" y="12" width="30" height="40" rx="8" fill="#4a7fc9" stroke="#1f3a5f" stroke-width="3"/>
     <circle cx="32" cy="27" r="9" fill="#bfe8ff" stroke="#1f3a5f" stroke-width="2.5"/><circle cx="32" cy="27" r="3" fill="#ffd84a"/><path d="M32 18v-9M41 27h7M23 27h-7" stroke="#ffd84a" stroke-width="2.5" stroke-linecap="round"/>
     <rect x="23" y="41" width="18" height="5" rx="2.5" fill="#1f3a5f"/>`,
+  ballreturn: `<ellipse cx="32" cy="56" rx="20" ry="4" fill="#071621" opacity=".24"/><path d="M12 30a20 20 0 0 1 36-8" fill="none" stroke="#2f8f5a" stroke-width="5" stroke-linecap="round"/><path d="M50 14l-1 11-10-3" fill="none" stroke="#2f8f5a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="30" cy="38" r="14" fill="#fff" stroke="#1f2430" stroke-width="3"/><path d="M16 38a14 14 0 0 1 28 0z" fill="#e2463f" stroke="#1f2430" stroke-width="3"/><circle cx="30" cy="38" r="4" fill="#fff" stroke="#1f2430" stroke-width="3"/>`,
   nugget: nuggetArt(14),
   bignugget: nuggetArt(20),
   camp: `<ellipse cx="32" cy="55" rx="24" ry="4" fill="#071621" opacity=".24"/>

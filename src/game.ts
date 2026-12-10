@@ -50,6 +50,8 @@ export interface SaveData {
   pokedex?: boolean;
   /** The Itemfinder: hidden items only sparkle (and can be picked up) once you have one. */
   itemFinder?: boolean;
+  /** The Ball Return: sometimes gives back a ball that a Pokémon broke free from. */
+  ballReturn?: boolean;
   /** Valuables to sell at a Poké Mart. */
   nuggets?: number;
   bigNuggets?: number;
@@ -156,8 +158,11 @@ export interface Battle {
 export const RAFT_PRICE = 1000;
 export const SHINY_ODDS = 4096;
 export const ROD_PRICE = 300;
-export const TRACKER_PRICE = 750;
-export const ITEM_FINDER_PRICE = 1500;
+export const TRACKER_PRICE = 5000;
+export const ITEM_FINDER_PRICE = 750;
+export const BALL_RETURN_PRICE = 800;
+/** With a Ball Return, the chance of getting a ball back when a Pokémon breaks free. */
+export const BALL_RETURN_ODDS: Record<BallKind, number> = { poke: 1 / 5, great: 1 / 7, ultra: 1 / 12 };
 export const WILD_STARTER_TOWNS = 5;
 export const BERRY_HEAL_FRACTION = 0.1;
 export const BERRY_REGROW_HOURS = 24 * 7;
@@ -1423,7 +1428,9 @@ export class Game {
       this.battle = null;
       return `Caught ${monName(wild)}! ${this.data.party.includes(wild) ? 'Added to your party.' : 'Sent to storage.'}`;
     }
-    const log = this.endTurn(`${monName(wild)} broke free! ${this.enemyTurn()}`);
+    const returned = this.data.ballReturn && Math.random() < BALL_RETURN_ODDS[kind];
+    if (returned) this.data[ball.inventory]++;
+    const log = this.endTurn(`${monName(wild)} broke free!${returned ? ` Your Ball Return caught the ${ball.name} — it's back in your Bag!` : ''} ${this.enemyTurn()}`);
     if (this.battle) this.battle.log = log;
     return log;
   }
@@ -1544,6 +1551,14 @@ export class Game {
     return 'Fishing rod purchased! Stand beside water and press F or tap Fish.';
   }
 
+  buyBallReturn(): string {
+    if (this.data.ballReturn) return 'You already own a Ball Return.';
+    if (this.data.money < BALL_RETURN_PRICE) return `A Ball Return costs ₽${BALL_RETURN_PRICE.toLocaleString()}.`;
+    this.data.money -= BALL_RETURN_PRICE;
+    this.data.ballReturn = true;
+    return 'Ball Return purchased! When a Pokémon breaks free, you\'ll sometimes get your ball back (1 in 5 Poké Balls, 1 in 7 Great Balls, 1 in 12 Ultra Balls).';
+  }
+
   buyItemFinder(): string {
     if (this.data.itemFinder) return 'You already own an Itemfinder.';
     if (this.data.money < ITEM_FINDER_PRICE) return `An Itemfinder costs ₽${ITEM_FINDER_PRICE.toLocaleString()}.`;
@@ -1554,7 +1569,7 @@ export class Game {
 
   buyTracker(): string {
     if (this.data.tracker) return 'You already own a tracker.';
-    if (this.data.money < TRACKER_PRICE) return `A tracker costs ₽${TRACKER_PRICE}.`;
+    if (this.data.money < TRACKER_PRICE) return `A tracker costs ₽${TRACKER_PRICE.toLocaleString()}.`;
     this.data.money -= TRACKER_PRICE;
     this.data.tracker = true;
     return 'Tracker purchased! Choose a Pokémon in the Pokédex to track.';

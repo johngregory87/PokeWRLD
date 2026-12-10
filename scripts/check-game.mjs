@@ -79,11 +79,11 @@ try {
   assert.match(fisher.buyRod(), /purchased/);
   assert.equal(fisher.data.money, 200);
   const buyer = Game.fresh('tracker-purchase-check', 7);
-  assert.equal(TRACKER_PRICE, 750);
+  assert.equal(TRACKER_PRICE, 5000);
   assert.match(buyer.trackSpecies(20), /Buy a tracker/);
   assert.equal(buyer.data.trackedSpeciesId, null);
-  assert.match(buyer.buyTracker(), /costs ₽750/);
-  buyer.data.money = 1000;
+  assert.match(buyer.buyTracker(), /costs ₽5,000/);
+  buyer.data.money = 5250;
   assert.match(buyer.buyTracker(), /purchased/);
   assert.equal(buyer.data.money, 250);
   assert.match(buyer.buyTracker(), /already own/);
@@ -583,11 +583,11 @@ try {
   // The Itemfinder is bought once.
   {
     const g = Game.fresh('finder', 4);
-    g.data.money = 1000;
+    g.data.money = 500;
     assert.match(g.buyItemFinder(), /costs/);
-    g.data.money = 2000;
+    g.data.money = 1000;
     assert.match(g.buyItemFinder(), /purchased/);
-    assert.equal(g.data.money, 500);
+    assert.equal(g.data.money, 250);
     assert.equal(g.data.itemFinder, true);
     assert.match(g.buyItemFinder(), /already/);
   }
@@ -644,6 +644,26 @@ try {
     // Prankster status moves go first.
     const prank = duel(302, 2, 16, 0);
     assert.equal(prank.movePriority(prank.data.party[0], named('confuse-ray')), 1);
+    Math.random = () => 0;
+  }
+  // Ball Return: sometimes gives back a ball that a Pokémon broke free from.
+  {
+    Math.random = originalRandom;
+    let back = 0, thrown = 0;
+    for (let i = 0; i < 600; i++) {
+      const g = Game.fresh('ball-return', 4);
+      g.data.ballReturn = true; g.data.balls = 1;
+      g.startWildBattle(species(150)); // Mewtwo: almost never caught
+      g.battle.wild.hp = maxHp(g.battle.wild);
+      g.throwBall('poke');
+      if (g.battle) { thrown++; if (g.data.balls === 1) back++; }
+    }
+    assert.ok(back / thrown > 0.13 && back / thrown < 0.27, `Poké Balls should come back about 1 in 5: ${back}/${thrown}`);
+    const none = Game.fresh('no-return', 4); none.data.balls = 1; none.startWildBattle(species(150)); none.throwBall('poke');
+    assert.equal(none.data.balls, 0);
+    const shop = Game.fresh('buy-return', 4); shop.data.money = 1000;
+    assert.match(shop.buyBallReturn(), /purchased/);
+    assert.equal(shop.data.money, 200);
     Math.random = () => 0;
   }
   // Nuggets go in the bag and are sold at a Poké Mart.
