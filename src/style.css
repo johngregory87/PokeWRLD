@@ -813,3 +813,19 @@ body.reduced-motion #fish-alert .fish-alert-mark { animation: none; }
 .ability-chip.hidden-ability { background: #f3e6ff !important; color: #6a3a9a; }
 .ability-chip small { font-size: 9px; text-transform: uppercase; letter-spacing: .06em; }
 .ability-chip.inactive { opacity: .7; }
+
+/* ───────── Pokédex details ───────── */
+.dex-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 6px; margin: 8px 0; }
+.dex-facts > div { background: var(--paper-2, #f4ecdc); border-radius: 12px; padding: 6px 9px; display: grid; }
+.dex-facts small, .dex-abilities > small { font-size: 10px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; color: var(--muted, #6b6258); }
+.dex-facts b { font-size: 14px; }
+.dex-facts em { font-style: normal; font-size: 11px; color: var(--muted, #6b6258); }
+.dex-colour { display: inline-flex; align-items: center; gap: 5px; }
+.dex-colour i { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid rgba(0,0,0,.35); }
+.dex-abilities { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin: 4px 0 8px; font-size: 12px; font-weight: 800; }
+.dex-abilities .ability-chip { background: var(--paper-2, #f4ecdc); padding: 2px 9px; border-radius: 999px; cursor: help; }
+.dex-entry { background: #fffdf6; border: 2px solid var(--ink, #2a2520); border-radius: 14px; padding: 10px 12px; margin-bottom: 8px; }
+.dex-entry p { margin: 0 0 6px; line-height: 1.45; }
+.dex-entry-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11px; font-weight: 800; color: var(--muted, #6b6258); }
+.dex-entry.muted { font-size: 13px; color: var(--muted, #6b6258); }
+.dex-cry { margin-bottom: 8px; }

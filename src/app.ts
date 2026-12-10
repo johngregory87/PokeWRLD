@@ -1,9 +1,9 @@
 import './style.css';
 import { BALLS, BERRY_REGROW_HOURS, encounterMood, Game, isNocturnal, researchGrant, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData, NUGGET_PRICES, xpForLevel, NATURES, natureEffect, STAT_NAMES, stat, EV_TOTAL_MAX, ITEM_FINDER_PRICE } from './game';
-import { dexNumber, displayName, encounterPool, isReleased, minimumWildLevel, rarityOf, RELEASED_COUNT, RELEASED_SPECIES, releasedId, ROSTER_VERSION, SPECIES_COUNT, species, STARTER_IDS } from './species';
+import { type Species, dexNumber, displayName, encounterPool, isReleased, minimumWildLevel, rarityOf, RELEASED_COUNT, RELEASED_SPECIES, releasedId, ROSTER_VERSION, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { doorstep, REGION_SIZE, World, type Settlement, type Biome, type Building, type Tile, type TraderSite } from './world';
 import { MapView, MAP_CELL, cellsAround } from './map';
-import { ABILITIES, ACTIVE_ABILITIES, abilityName, abilityOf, HELD_ITEMS, type HeldItemId } from './abilities';
+import { ABILITIES, ACTIVE_ABILITIES, abilityName, abilityOf, speciesAbilities, HELD_ITEMS, type HeldItemId } from './abilities';
 import { questFor, questSummary, residentName, REWARD_NAMES, type Quest } from './quests';
 import { legendFor, SHRINE_HINTS, type ShrineKind } from './legends';
 import { BIOME_TYPE, gymFor, gymTrainers, GYM_TYPES, routeTrainer, trainerFacing, type TrainerSpec } from './trainers';
@@ -965,6 +965,42 @@ function shopCard(kind: ItemKind, name: string, price: number, detail: string, a
 const STAT_LABELS = ['HP', 'Atk', 'Def', 'SpA', 'SpD', 'Spe'];
 const STAT_COLOURS = ['#ff5959', '#f5ac78', '#fae078', '#9db7f5', '#a7db8d', '#fa92b2'];
 
+/** Pokédex entries, category, height, weight and colour (from PokeAPI), loaded the first time the Pokédex opens. */
+interface DexInfo { genus: string; height: number | null; weight: number | null; colour: string; entries: Array<{ game: string; text: string }> }
+let dexInfo: Record<string, DexInfo> | null = null;
+let dexInfoLoading = false;
+let dexEntryIndex = 0;
+function loadDexInfo(): void {
+  if (dexInfo || dexInfoLoading) return;
+  dexInfoLoading = true;
+  const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './';
+  fetch(`${base}data/dex.json`).then((response) => response.json()).then((data: Record<string, DexInfo>) => {
+    dexInfo = data;
+    if (panel === 'dex') renderDexList();
+  }).catch(() => { dexInfoLoading = false; });
+}
+function dexDetails(selected: Species, seen: boolean, caught: boolean): string {
+  if (!seen) return '';
+  loadDexInfo();
+  const info = dexInfo?.[selected.id];
+  if (!info) return dexInfo ? '' : '<div class="dex-entry muted">Loading Pokédex data…</div>';
+  const feet = info.height !== null ? Math.round(info.height * 3.28084 * 12) : null;
+  const facts = [
+    info.genus ? `<div><small>Category</small><b>${htmlText(info.genus.replace(/ Pokémon$/, ''))}</b></div>` : '',
+    info.height !== null ? `<div><small>Height</small><b>${info.height.toFixed(1)} m</b><em>${Math.floor(feet! / 12)}′${feet! % 12}″</em></div>` : '',
+    info.weight !== null ? `<div><small>Weight</small><b>${info.weight.toFixed(1)} kg</b><em>${(info.weight * 2.20462).toFixed(1)} lb</em></div>` : '',
+    info.colour ? `<div><small>Colour</small><b class="dex-colour"><i style="background:${DEX_COLOURS[info.colour] ?? '#999'}"></i>${info.colour[0].toUpperCase()}${info.colour.slice(1)}</b></div>` : '',
+  ].join('');
+  const abilities = speciesAbilities(selected.id);
+  const abilityList = caught ? `<div class="dex-abilities"><small>Abilities</small>${abilities.map((id, i) => id ? `<span class="ability-chip${i === 2 ? ' hidden-ability' : ''}" title="${htmlText(ABILITIES[id]?.text ?? '')}">${abilityName(id)}${i === 2 ? ' <small>Hidden</small>' : ''}</span>` : '').join('')}</div>` : '';
+  const entry = info.entries.length ? info.entries[dexEntryIndex % info.entries.length] : null;
+  const text = caught
+    ? entry ? `<div class="dex-entry"><p>${htmlText(entry.text)}</p><div class="dex-entry-foot"><span>Pokémon ${htmlText(entry.game)}</span>${info.entries.length > 1 ? `<button class="btn-small" data-action="dex-entry-next">Another entry (${dexEntryIndex % info.entries.length + 1}/${info.entries.length})</button>` : ''}</div></div>` : ''
+    : '<div class="dex-entry muted">Catch one to read its Pokédex entry.</div>';
+  return `<div class="dex-facts">${facts}</div>${abilityList}${text}<button class="btn-small dex-cry" data-action="cry" data-species="${selected.id}">${icon('sound')}Cry</button>`;
+}
+const DEX_COLOURS: Record<string, string> = { black: '#3a3a3a', blue: '#3b7dd8', brown: '#9a6b3f', gray: '#9a9a9a', green: '#4caf50', pink: '#f08fc0', purple: '#8e5bc8', red: '#e0453a', white: '#f4f4f4', yellow: '#f2cd3a' };
+
 function renderDexList(): void {
   const list = dialogElement.querySelector<HTMLDivElement>('#dex-list');
   if (!list) return;
@@ -988,6 +1024,7 @@ function renderDexList(): void {
       <div><span class="dex-no">${dexNumber(selected)}${selected.provisional ? ' · Preview species' : ''}</span><h4>${shinyMark(selectedShiny)}${displayName(selected.name)}</h4></div>
       <div class="types">${selected.types.map(typeChip).join('')}<span class="rarity rarity-${rarityOf(selected).replace(' ', '.')}">${rarityOf(selected)}</span></div>
       <div class="hint-text">${caught ? 'Caught' : seen ? 'Seen in the wild' : 'Not yet seen'}${selectedShiny ? ' · ✦ Shiny caught' : game.data.shinySeen.includes(selected.id) ? ' · ✦ Shiny seen' : ''}</div>
+      ${dexDetails(selected, seen, caught)}
       <div class="stat-rows">${selected.stats.map((value, i) => `<div class="stat-row"><span>${STAT_LABELS[i]}</span><b>${value}</b><div class="stat-track"><span style="width:${Math.min(100, value / 1.6)}%;--stat:${STAT_COLOURS[i]}"></span></div></div>`).join('')}</div>
       <div class="dex-note">${tracked ? game.locationHint(selected.id) : game.data.tracker ? 'Track this Pokémon to find where it lives.' : 'Buy a Tracker at a Poké Mart to locate Pokémon.'}${isNocturnal(selected) ? '<br>☾ More common at night' : ''}${minimumWildLevel(selected) > 1 ? `<br>Wild from Lv ${minimumWildLevel(selected)} · appears once your party reaches Lv ${Math.max(1, minimumWildLevel(selected) - 2)}` : ''}</div>
       <button class="${tracked ? '' : 'btn-primary'} btn-wide" data-action="track" data-species="${selected.id}" ${game.data.tracker ? '' : 'disabled'}>${icon('target')}${tracked ? 'Stop tracking' : 'Track'}</button>`;
@@ -2297,7 +2334,13 @@ dialogElement.addEventListener('click', (event) => {
   if (action === 'track') {
     showMessage(game.trackSpecies(Number(target.dataset.species)));
   }
-  if (action === 'dex-view') dexSelected = Number(target.dataset.species);
+  if (action === 'dex-view') {
+    const id = Number(target.dataset.species);
+    if (id !== dexSelected) dexEntryIndex = 0;
+    dexSelected = id;
+    if (game.data.seen.includes(id)) void audio.cry(id);
+  }
+  if (action === 'dex-entry-next') { dexEntryIndex++; renderDexList(); return; }
   if (action === 'dex-prev') dexPage = Math.max(0, dexPage - 1);
   if (action === 'dex-next') dexPage++;
   if (action === 'evolve') { const result = game.evolve(target.dataset.uid!, Number(target.dataset.target)); if (result.includes(' evolved into ')) audio.play('evolve'); showMessage(result); }

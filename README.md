@@ -215,3 +215,7 @@ About 130 abilities work in battle (`ACTIVE_ABILITIES` in `src/abilities.ts`):
 - **Turn order and other**: Prankster, Gale Wings, Triage, No Guard, Compound Eyes, Skill Link, Serene Grace, Regenerator, Natural Cure, Poison Heal, Shed Skin, Pressure, and Pickup (sometimes finds an item after a wild battle).
 
 The rest, mostly abilities that need weather, double battles or held items the game doesn't have, show their description with a note that they have no effect in battle yet.
+
+## Pokédex entries (preview)
+
+Selecting a Pokémon in the Pokédex plays its cry and shows its **category** (e.g. "Lizard"), **height**, **weight** and **colour**. For Pokémon you've caught, it also shows their **abilities** (hidden one marked) and their **Pokédex entry** from the games. "Another entry" cycles through up to four entries from different games. Unseen Pokémon stay silhouettes, and seen-but-not-caught ones show the basics only. The data comes from PokeAPI via `scripts/import-extras.mjs` into `public/data/dex.json`, which loads the first time you open the Pokédex.
