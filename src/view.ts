@@ -134,6 +134,9 @@ export class WorldView {
   private camp: { data: Camp; model: CampModel } | null = null;
   /** True while the trainer sits in the camping chair. */
   sitting = false;
+  /** Lost Pokémon from quests, shown as their picture hopping in the grass. */
+  private pets = new Map<string, { sprite: THREE.Sprite; x: number; z: number }>();
+  private readonly petLoader = new THREE.TextureLoader();
   /** The route trainer who has just spotted you turns to face you. */
   trainerSpotted: string | null = null;
   /** Dev-only camera overrides for screenshots. */
@@ -191,6 +194,34 @@ export class WorldView {
 
   /** A berry tied to the edge of the raft, hanging in the water. */
   setBait(on: boolean): void { this.raftBait.visible = on; }
+
+  /** Show these lost Pokémon (key → spot and species); anything not listed is removed. */
+  setPets(list: Array<{ key: string; x: number; z: number; speciesId: number }>): void {
+    const keep = new Set(list.map((p) => p.key));
+    for (const [key, pet] of this.pets) if (!keep.has(key)) {
+      this.scene.remove(pet.sprite);
+      (pet.sprite.material as THREE.SpriteMaterial).map?.dispose();
+      pet.sprite.material.dispose();
+      this.pets.delete(key);
+    }
+    for (const p of list) {
+      if (this.pets.has(p.key)) continue;
+      const material = new THREE.SpriteMaterial({ transparent: true, depthWrite: false, opacity: 0 });
+      const sprite = new THREE.Sprite(material);
+      sprite.scale.set(1.1, 1.1, 1);
+      sprite.center.set(0.5, 0);
+      this.petLoader.load(`${import.meta.env.BASE_URL}sprites/home/${p.speciesId}.webp`, (texture) => {
+        texture.colorSpace = THREE.SRGBColorSpace;
+        material.map = texture;
+        material.opacity = 1;
+        material.needsUpdate = true;
+        const aspect = texture.image.width / texture.image.height;
+        sprite.scale.set(1.1 * Math.min(1, aspect), 1.1 / Math.max(1, aspect), 1);
+      });
+      this.scene.add(sprite);
+      this.pets.set(p.key, { sprite, x: p.x + 0.5, z: p.z + 0.5 });
+    }
+  }
 
   setCamp(camp: Camp | null): void {
     // Level (or un-level) the ground under the camp and rebuild the terrain there.
@@ -1056,6 +1087,11 @@ export class WorldView {
       boat.group.position.set(boat.x + (still ? 0 : Math.sin(phase) * 0.12), WATER_LEVEL - 0.08 + (still ? 0 : Math.sin(phase * 1.7) * 0.035), boat.z + (still ? 0 : Math.cos(phase) * 0.12));
       boat.group.rotation.set(still ? 0 : Math.sin(phase * 1.3) * 0.04, boat.phase + (still ? 0 : Math.sin(phase * 0.45) * 0.08), still ? 0 : Math.cos(phase * 1.1) * 0.05);
       this.characters.pose(boat.rig, phase, still ? 0 : 0.18);
+    }
+    for (const pet of this.pets.values()) {
+      const hop = this.reducedMotion ? 0 : Math.max(0, Math.sin(this.npcTime * 5 + pet.x)) * 0.25;
+      pet.sprite.position.set(pet.x, this.groundHeight(pet.x, pet.z) + 0.05 + hop, pet.z);
+      pet.sprite.visible = !this.interior && Math.abs(pet.x - x) < 40 && Math.abs(pet.z - z) < 40;
     }
     for (const chunk of this.chunks.values()) for (const t of chunk.trainers) {
       const tx = t.site.x + 0.5, tz = t.site.z + 0.5;

@@ -121,6 +121,32 @@ for (let rz = -20; rz <= 20; rz++) {
   }
 }
 assert.ok(towns > 0 && cities > 0 && cities < towns / 4, `Unexpected settlement ratio: ${towns} towns, ${cities} cities`);
+// Townsfolk quests: about three in five houses; parcels go to real houses elsewhere, lost Pokémon hide on open ground.
+{
+  const { questFor } = await importSource('src/quests.ts');
+  const kinds = { show: 0, deliver: 0, lost: 0 };
+  let houses = 0;
+  for (let rz = -6; rz <= 6; rz++) for (let rx = -6; rx <= 6; rx++) {
+    const s = world.settlementAtGrid(rx, rz);
+    if (!s) continue;
+    for (const b of world.buildings(s).filter((b) => b.kind === 'house')) {
+      houses++;
+      const q = questFor('validation-seed', world, b);
+      if (!q) continue;
+      kinds[q.kind]++;
+      assert.deepEqual(q, questFor('validation-seed', world, b), 'Quests must be deterministic');
+      if (q.kind === 'deliver') {
+        const to = world.buildingAt(q.target.x, q.target.z);
+        assert.ok(to && to.kind === 'house' && world.settlementNear(to.x, to.z) !== s, 'Parcel must go to a house in another settlement');
+      }
+      if (q.kind === 'lost') {
+        const t = world.tile(q.spot.x, q.spot.z);
+        assert.ok((t.kind === 'ground' || t.kind === 'grass') && !t.settlement && !t.tree && !t.building, 'Lost Pokémon must be reachable');
+      }
+    }
+  }
+  assert.ok(kinds.show > 0 && kinds.deliver > 0 && kinds.lost > 0, `Quest kinds missing: ${JSON.stringify(kinds)} of ${houses} houses`);
+}
 // Route trainers stand on open ground outside towns, and their tile blocks walking.
 {
   let sites = 0;

@@ -99,3 +99,13 @@ Who turns up now depends on the conditions, and the place card tells you when so
 - **Snowy peaks** — above the snowline, Ice types roam the open ground as well as the grass.
 
 Two visiting species of each favoured type join the local mix, so you'll see Pokémon that don't normally live there.
+
+## Townsfolk quests (preview)
+
+About three in five house residents now have a name and a favour to ask (knock on doors in towns):
+
+- **Show me a Pokémon** — they'd love to see a Pokémon of a certain type. Catch one (party or storage counts) and come back.
+- **Delivery** — take a parcel to a named resident of a house in a nearby town or city, and hand it over there.
+- **Lost Pokémon** — their Pokémon ran off into the countryside near town. It's out there hopping about in the grass (you'll see it); walk up and pick it up, then take it home.
+
+You can have three quests at a time. Quest destinations show on the map as purple diamonds, even in places you haven't explored yet, and the Bag has a Quests list (tap "quests in progress"). Rewards are money plus Poké Balls, Great Balls, Potions or Berries — deliveries pay more the further you go. Each resident's quest can only be done once per world.

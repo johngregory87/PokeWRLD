@@ -739,6 +739,7 @@ body.reduced-motion #fish-alert .fish-alert-mark { animation: none; }
 .map-key i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #2a2420; vertical-align: -2px; margin-left: 6px; }
 .map-key .key-city { background: #d8453a; } .map-key .key-town { background: #f2b33d; }
 .map-key .key-tent { background: #2f7a46; border-radius: 2px; clip-path: polygon(50% 0, 100% 100%, 0 100%); border: 0; }
+.map-key .key-quest { background: #8a4ae0; border: 0; border-radius: 1px; transform: rotate(45deg) scale(.8); }
 .map-key .key-you { background: #2f6fe0; border-radius: 2px; clip-path: polygon(50% 0, 100% 100%, 50% 75%, 0 100%); border: 0; }
 @media (max-width: 700px) { #overlay.map-mode #dialog { width: 100vw; height: 100dvh; border-radius: 0; } }
 
@@ -770,3 +771,12 @@ body.reduced-motion #fish-alert .fish-alert-mark { animation: none; }
 #trainer-alert[hidden] { display: none; }
 #trainer-alert::after { content: ''; position: absolute; bottom: -11px; left: 50%; transform: translateX(-50%); border: 7px solid transparent; border-top: 8px solid var(--ink); }
 @keyframes trainer-alert { from { transform: translate(-50%, -60%) scale(.3); } to { transform: translate(-50%, -100%) scale(1); } }
+
+/* ───────── Quests ───────── */
+#dialog.sheet-quests { --theme: #8a4ae0; }
+.quest-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
+.quest-item { display: flex; gap: 12px; padding: 12px; border-radius: 16px; background: var(--paper-2, #f4ecdc); }
+.quest-item p { margin: 3px 0; }
+.quest-item small { color: var(--muted, #6b6258); font-weight: 700; }
+.quest-kind { font-size: 22px; line-height: 1; }
+.quest-strip .quest-kind { margin-right: 2px; }

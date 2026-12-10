@@ -45,7 +45,8 @@ function tileColour(tile: Tile): [number, number, number] {
   return [r, g, b];
 }
 
-interface Marker { x: number; z: number; kind: 'town' | 'city' | 'tent'; label?: string }
+interface Marker { x: number; z: number; kind: 'town' | 'city' | 'tent' | 'pin'; label?: string }
+export interface MapPin { x: number; z: number; label: string }
 
 /**
  * A pannable, zoomable map of everywhere you've been. Unexplored ground stays
@@ -65,7 +66,7 @@ export class MapView {
   private dirty = true;
   private world: World;
 
-  constructor(world: World, private readonly state: () => { x: number; z: number; heading: number; explored: Set<string>; camp: { x: number; z: number } | null }) {
+  constructor(world: World, private readonly state: () => { x: number; z: number; heading: number; explored: Set<string>; camp: { x: number; z: number } | null; pins?: MapPin[] }) {
     this.world = world;
     this.canvas.className = 'map-canvas';
     this.canvas.addEventListener('pointerdown', (e) => { this.canvas.setPointerCapture(e.pointerId); this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); this.pinch = 0; });
@@ -229,11 +230,18 @@ export class MapView {
       if (town && s.explored.has(cellKey(Math.floor(town.x / MAP_CELL), Math.floor(town.z / MAP_CELL)))) markers.push({ x: town.x + 0.5, z: town.z + 0.5, kind: town.kind, label: town.name });
     }
     if (s.camp) markers.push({ x: s.camp.x, z: s.camp.z, kind: 'tent', label: 'Your camp' });
+    for (const pin of s.pins ?? []) markers.push({ x: pin.x, z: pin.z, kind: 'pin', label: pin.label });
     ctx.textAlign = 'center';
     for (const m of markers) {
       const [x, y] = toScreen(m.x, m.z);
       if (x < -80 || y < -40 || x > w + 80 || y > h + 40) continue;
-      if (m.kind === 'tent') {
+      if (m.kind === 'pin') {
+        // Quest pin: a purple diamond (shown even in unexplored areas).
+        ctx.fillStyle = '#8a4ae0';
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(x, y - 10); ctx.lineTo(x + 7, y); ctx.lineTo(x, y + 10); ctx.lineTo(x - 7, y); ctx.closePath(); ctx.fill(); ctx.stroke();
+      } else if (m.kind === 'tent') {
         ctx.fillStyle = '#2f7a46';
         ctx.strokeStyle = '#fff';
         ctx.lineWidth = 2;

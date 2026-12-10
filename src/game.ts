@@ -2,6 +2,7 @@ import { RELEASED_SPECIES, availableEncounterPool, availableMoves, displayName, 
 import type { Biome } from './world';
 import { CAMP_KIT_PRICE } from './camp';
 import type { TrainerSpec } from './trainers';
+import type { Quest } from './quests';
 import type { Rarity } from './species';
 
 const SELL_BASE: Record<Rarity, number> = { common: 60, uncommon: 120, rare: 250, 'very rare': 500, legendary: 2500, mythical: 4000 };
@@ -78,6 +79,9 @@ export interface SaveData {
   badges?: Array<{ id: string; name: string; type: string; colour: string; city: string; seed: string }>;
   /** Trainers already beaten, per world: "seed|key". */
   beaten?: string[];
+  /** Townsfolk quests in progress, and the ids of those finished. */
+  quests?: Quest[];
+  questsDone?: string[];
   visitedWorlds?: string[];
 }
 
@@ -602,6 +606,31 @@ export class Game {
       this.battle.wild = wild;
       this.battle.log = `A wild ${monName(wild)} appeared!`;
     }
+  }
+
+  questDone(id: string): boolean { return (this.data.questsDone ?? []).includes(id); }
+  activeQuest(id: string): Quest | undefined { return (this.data.quests ?? []).find((q) => q.id === id); }
+
+  acceptQuest(quest: Quest): string {
+    const active = this.data.quests ??= [];
+    if (this.questDone(quest.id) || active.some((q) => q.id === quest.id)) return 'You\'re already on it.';
+    if (active.length >= 3) return 'You can only take on three jobs at once. Finish one first.';
+    active.push(quest);
+    return quest.kind === 'deliver' ? `You took ${quest.giver.name}'s parcel.` : 'Quest accepted.';
+  }
+
+  /** Does the player own a Pokémon of this type (party or storage)? */
+  ownsType(type: string): boolean { return [...this.data.party, ...this.data.storage].some((mon) => species(mon.speciesId).types.includes(type)); }
+
+  completeQuest(id: string): string {
+    const active = this.data.quests ?? [];
+    const quest = active.find((q) => q.id === id);
+    if (!quest) return '';
+    this.data.quests = active.filter((q) => q !== quest);
+    (this.data.questsDone ??= []).push(id);
+    this.data.money += quest.reward.money;
+    this.data[quest.reward.item] = (this.data[quest.reward.item] ?? 0) + quest.reward.count;
+    return `Quest complete! You received ₽${quest.reward.money.toLocaleString()} and ${quest.reward.count} ${({ balls: 'Poké Balls', greatBalls: 'Great Balls', ultraBalls: 'Ultra Balls', potions: 'Potions', berries: 'Berries' })[quest.reward.item]}.`;
   }
 
   /** Has this trainer (in this world) already been beaten? */

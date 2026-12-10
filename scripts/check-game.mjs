@@ -376,6 +376,20 @@ try {
     assert.equal(champ.badgeCount, 1);
     assert.ok(!champ.beat(leader.key.replace('leader', 'trainer:0')));
   }
+  // Quests: accept up to three, complete for money and items.
+  {
+    const q = Game.fresh('quest-test', 4);
+    const quest = { id: 'quest-test|1,1', kind: 'show', type: 'fire', giver: { x: 1, z: 1, town: 'T', name: 'N' }, reward: { money: 350, item: 'berries', count: 5 } };
+    assert.match(q.acceptQuest(quest), /accepted/);
+    for (let i = 2; i <= 3; i++) q.acceptQuest({ ...quest, id: `quest-test|${i},1` });
+    assert.match(q.acceptQuest({ ...quest, id: 'quest-test|9,9' }), /three/);
+    assert.ok(q.ownsType('fire'), 'Charmander is a Fire type');
+    const money = q.data.money;
+    assert.match(q.completeQuest(quest.id), /complete/);
+    assert.equal(q.data.money, money + 350);
+    assert.equal(q.data.berries, 5);
+    assert.ok(q.questDone(quest.id) && !q.activeQuest(quest.id));
+  }
   // Weather, hour and place change who turns up.
   {
     const { encounterMood } = await import(`data:text/javascript;base64,${encoded}`);

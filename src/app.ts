@@ -3,6 +3,7 @@ import { BALLS, BERRY_REGROW_HOURS, encounterMood, Game, isNocturnal, sellPrice,
 import { dexNumber, displayName, encounterPool, habitat as speciesHabitat, isReleased, minimumWildLevel, rarityOf, RELEASED_COUNT, RELEASED_SPECIES, releasedId, ROSTER_VERSION, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { doorstep, World, type Biome, type Building, type Tile, type TraderSite } from './world';
 import { MapView, cellsAround } from './map';
+import { questFor, questSummary, residentName, REWARD_NAMES, type Quest } from './quests';
 import { BIOME_TYPE, gymFor, gymTrainers, GYM_TYPES, routeTrainer, trainerFacing, type TrainerSpec } from './trainers';
 import { WorldView, type GraphicsQuality } from './view';
 import { WEATHER_LABELS, weatherFor, type Weather } from './render/sky';
@@ -40,7 +41,7 @@ const overlayElement = document.querySelector<HTMLDivElement>('#overlay')!;
 const dialogElement = document.querySelector<HTMLDivElement>('#dialog')!;
 const keys = new Set<string>();
 
-type Panel = 'starter' | 'party' | 'bag' | 'dex' | 'map' | 'gym' | 'badges' | 'centre' | 'pc' | 'shop' | 'house' | 'church' | 'inn' | 'casino' | 'travel' | 'trade' | 'trader' | 'settings' | 'campbed' | 'healtable' | 'camp' | null;
+type Panel = 'starter' | 'party' | 'bag' | 'dex' | 'map' | 'gym' | 'badges' | 'quests' | 'centre' | 'pc' | 'shop' | 'house' | 'church' | 'inn' | 'casino' | 'travel' | 'trade' | 'trader' | 'settings' | 'campbed' | 'healtable' | 'camp' | null;
 let casinoTab: 'slots' | 'blackjack' = 'slots';
 let slotBet = SLOT_BETS[0];
 let blackjackBet = BLACKJACK_BETS[0];
@@ -227,6 +228,7 @@ function rescueFromBlockedSpot(): void {
 }
 restoreInterior();
 rescueFromBlockedSpot();
+queueMicrotask(() => syncPets());
 const settings = loadSettings();
 if (!loadedGame) { settings.quality = 'high'; settings.controls = 'buttons'; }
 const audio = new GameAudio();
@@ -274,6 +276,7 @@ function startSession(data: SaveData): void {
   view.setFacing(game.data.heading, true);
   restoreInterior();
   rescueFromBlockedSpot();
+  syncPets();
   panel = null;
   activeTrader = null;
   activeBuilding = null;
@@ -375,6 +378,24 @@ function moodLabel(tile: Tile): string | null {
   return encounterMood({ weather: weatherStrength > 0.4 ? weatherNow : 'clear', hour: (game.data.time ?? 9) % 24, place }, isNight()).label;
 }
 
+// ───────── Quests ─────────
+/** Lost quest Pokémon still out in the wild. */
+function syncPets(): void {
+  view.setPets((game.data.quests ?? []).filter((q) => q.kind === 'lost' && !q.found && q.id.startsWith(`${game.data.seed}|`)).map((q) => ({ key: q.id, x: q.spot!.x, z: q.spot!.z, speciesId: q.speciesId! })));
+}
+function nearbyPet(): Quest | null {
+  if (game.data.inside) return null;
+  return (game.data.quests ?? []).find((q) => q.kind === 'lost' && !q.found && q.id.startsWith(`${game.data.seed}|`) && Math.hypot(q.spot!.x + 0.5 - game.data.x, q.spot!.z + 0.5 - game.data.z) < 1.6) ?? null;
+}
+/** Map pins: where to go next for each quest in this world. */
+function questPins(): Array<{ x: number; z: number; label: string }> {
+  return (game.data.quests ?? []).filter((q) => q.id.startsWith(`${game.data.seed}|`)).map((q) => {
+    if (q.kind === 'deliver') return { x: q.target!.x + 0.5, z: q.target!.z + 0.5, label: `Parcel for ${q.target!.name}` };
+    if (q.kind === 'lost' && !q.found) return { x: q.spot!.x + 0.5, z: q.spot!.z + 0.5, label: `Lost ${displayName(species(q.speciesId!).name)}` };
+    return { x: q.giver.x + 0.5, z: q.giver.z + 0.5, label: q.giver.name };
+  });
+}
+
 // ───────── Route trainers ─────────
 type RouteSite = { x: number; z: number; facing: number; key: string };
 const trainerAlert = document.querySelector<HTMLDivElement>('#trainer-alert')!;
@@ -468,7 +489,7 @@ function revealAround(): void {
   for (const key of cellsAround(game.data.x, game.data.z)) if (!cells.has(key)) { cells.add(key); added = true; }
   if (added) (game.data.explored ??= {})[game.data.seed] = [...cells];
 }
-const mapView = new MapView(world, () => ({ x: game.data.x, z: game.data.z, heading: game.data.heading, explored: exploredCells(), camp: game.data.camp ?? null }));
+const mapView = new MapView(world, () => ({ x: game.data.x, z: game.data.z, heading: game.data.heading, explored: exploredCells(), camp: game.data.camp ?? null, pins: questPins() }));
 
 function openMap(): void {
   if (game.battle || battleBusy || starterOffer || panel === 'map') return;
@@ -1247,7 +1268,7 @@ function renderPanel(): void {
     dialogElement.innerHTML = sheet({ theme: 'map', icon: 'map', title: 'Map', subtitle: `${here ? `In ${here.name}` : 'Out in the wilds'} · ${tiles >= 1e6 ? `${(tiles / 1e6).toFixed(1)} million` : tiles.toLocaleString()} tiles explored`,
       body: `<div class="map-host"></div>
         <div class="map-tools"><button class="btn-small" data-action="map-zoom-in" aria-label="Zoom in">+</button><button class="btn-small" data-action="map-zoom-out" aria-label="Zoom out">−</button><button class="btn-small" data-action="map-centre">Centre on me</button></div>
-        <p class="map-key"><i class="key-city"></i>City <i class="key-town"></i>Town <i class="key-tent"></i>Camp <i class="key-you"></i>You · drag to move, pinch or scroll to zoom</p>` });
+        <p class="map-key"><i class="key-city"></i>City <i class="key-town"></i>Town <i class="key-tent"></i>Camp <i class="key-quest"></i>Quest <i class="key-you"></i>You · drag to move, pinch or scroll to zoom</p>` });
     mapView.mount(dialogElement.querySelector<HTMLElement>('.map-host')!);
     return;
   } else if (panel === 'dex') {
@@ -1334,6 +1355,7 @@ function renderPanel(): void {
     const keys = keyItems.filter(([, , has]) => has);
     dialogElement.innerHTML = sheet({ theme: 'bag', icon: 'bag', title: 'Bag', subtitle: `${game.data.trainerName}'s belongings`,
       body: `${trainerCard()}
+        <button class="badge-strip quest-strip" data-action="quests"><span class="quest-kind">📜</span><span><strong>${(game.data.quests ?? []).length} quest${(game.data.quests ?? []).length === 1 ? '' : 's'} in progress</strong><small>Help townsfolk for rewards · tap to view</small></span></button>
         <button class="badge-strip" data-action="badges">${(game.data.badges ?? []).slice(0, 8).map((b) => `<span class="badge-medal mini" style="--badge:${b.colour}">${icon('trophy')}</span>`).join('') || `<span class="badge-medal mini empty">${icon('trophy')}</span>`}<span><strong>${game.badgeCount} badge${game.badgeCount === 1 ? '' : 's'}</strong><small>Win them at city Gyms · tap to view</small></span></button>
         <h3>Items</h3>
         ${owned.length ? `<div class="bag-grid-panel">${owned.map(([kind, name, count, detail]) => `<div class="bag-item">${itemArt(kind)}<div><strong>${name}</strong><small>${detail}</small></div><span class="bag-count">× ${count}</span></div>`).join('')}</div>` : '<p class="muted">Your bag is empty. Visit a Poké Mart to stock up.</p>'}
@@ -1365,6 +1387,9 @@ function renderPanel(): void {
         <h3 style="margin-top:20px">Controls</h3>
         <p class="muted"><kbd>W</kbd>/<kbd>↑</kbd> forward · <kbd>S</kbd>/<kbd>↓</kbd> back · <kbd>A</kbd><kbd>D</kbd> steer · <kbd>Shift</kbd> run · <kbd>E</kbd> talk / interact · <kbd>F</kbd> fish · <kbd>Esc</kbd> close. In battle, <kbd>1</kbd>–<kbd>4</kbd> pick moves and <kbd>R</kbd> runs. Walk through a door to go inside; leave through the doorway at the bottom of the room.</p>` });
   } else if (panel === 'house' && activeBuilding) {
+    const house = activeBuilding;
+    const town = world.settlementNear(house.x, house.z)?.name ?? 'Local';
+    const name = residentName(game.data.seed, house);
     const lines = [
       'It\'s good to meet another trainer! The wandering traders near the town centre sometimes have interesting Pokémon to offer.',
       'Tall grass is where wild Pokémon hide. The deeper you go into new biomes, the stranger the Pokémon become.',
@@ -1372,8 +1397,48 @@ function renderPanel(): void {
       'A Pokémon Tracker from the Mart can point you to any species. Very handy for filling a Pokédex!',
       'Some Pokémon only evolve with an item or a trade. The Mart sells Evolution Items and Link Cables for exactly that.',
     ];
-    const line = lines[Math.abs(activeBuilding.x * 7 + activeBuilding.z * 13) % lines.length];
-    dialogElement.innerHTML = sheet({ theme: 'house', icon: 'home', title: 'Resident', subtitle: world.settlementNear(activeBuilding.x, activeBuilding.z)?.name ?? 'Local', body: `<div class="speech">${line}</div>` });
+    const chat = lines[Math.abs(house.x * 7 + house.z * 13) % lines.length];
+    // A parcel addressed to this house?
+    const parcel = (game.data.quests ?? []).find((q) => q.kind === 'deliver' && q.target!.x === house.x && q.target!.z === house.z);
+    const quest = questFor(game.data.seed, world, house);
+    const active = quest ? game.activeQuest(quest.id) : undefined;
+    const done = quest ? game.questDone(quest.id) : false;
+    const rewardText = (q: Quest) => `Reward: ₽${q.reward.money.toLocaleString()} and ${q.reward.count} ${REWARD_NAMES[q.reward.item]}`;
+    let body = '', footer: string | undefined;
+    if (parcel) {
+      body = `<div class="speech">A parcel from ${parcel.giver.name} in ${parcel.giver.town}? How lovely — thank you for bringing it all this way!</div>`;
+      footer = `<button class="btn-primary" data-action="quest-complete" data-id="${parcel.id}">${icon('check')}Hand over the parcel</button>`;
+    } else if (!quest) {
+      body = `<div class="speech">${chat}</div>`;
+    } else if (done) {
+      body = `<div class="speech">Thank you again for your help! ${chat}</div>`;
+    } else if (active) {
+      const ready = active.kind === 'show' ? game.ownsType(active.type!) : active.kind === 'lost' ? !!active.found : false;
+      const pet = active.speciesId ? displayName(species(active.speciesId).name) : '';
+      const status = active.kind === 'show'
+        ? (ready ? `Oh! Is that a ${displayName(active.type!)}-type Pokémon? Wonderful — let me have a look!` : `Still hoping to see a ${displayName(active.type!)}-type Pokémon. Catch one and come back!`)
+        : active.kind === 'lost'
+          ? (ready ? `${pet}! You found them! Come here, you rascal…` : `Any sign of my ${pet}? I've marked where I last saw them on your map.`)
+          : `Have you taken my parcel to ${active.target!.name} in ${active.target!.town} yet? It's marked on your map.`;
+      body = `<div class="speech">${status}</div><p class="muted">${rewardText(active)}</p>`;
+      if (ready) footer = `<button class="btn-primary" data-action="quest-complete" data-id="${active.id}">${icon('check')}${active.kind === 'show' ? 'Show them' : 'Return their Pokémon'}</button>`;
+    } else {
+      const ask = quest.kind === 'show'
+        ? `I've always wanted to see a ${displayName(quest.type!)}-type Pokémon up close. If you catch one, would you come and show me?`
+        : quest.kind === 'deliver'
+          ? `Could you do me a favour? I need this parcel taken to ${quest.target!.name} in ${quest.target!.town}. I'll mark the way on your map.`
+          : `Oh, it's awful — my ${displayName(species(quest.speciesId!).name)} ran off into the countryside! Could you find them? I'll mark where I last saw them on your map.`;
+      body = `<div class="speech">${ask}</div><p class="muted">${rewardText(quest)}</p>`;
+      footer = `<button class="btn-primary" data-action="quest-accept">${icon('check')}${quest.kind === 'deliver' ? 'Take the parcel' : 'I\'ll help'}</button>`;
+    }
+    dialogElement.innerHTML = sheet({ theme: 'house', icon: 'home', title: name, subtitle: town, body, footer });
+  } else if (panel === 'quests') {
+    const quests = game.data.quests ?? [];
+    const doneHere = (game.data.questsDone ?? []).filter((id) => id.startsWith(`${game.data.seed}|`)).length;
+    dialogElement.innerHTML = sheet({ theme: 'quests', icon: 'map', title: 'Quests', subtitle: `${quests.length} of 3 in progress · ${doneHere} completed in this world`,
+      body: quests.length ? `<div class="quest-list">${quests.map((q) => `<div class="quest-item"><span class="quest-kind">${q.kind === 'show' ? '👀' : q.kind === 'deliver' ? '✉️' : '🔍'}</span><div><strong>${q.kind === 'show' ? 'Show a Pokémon' : q.kind === 'deliver' ? 'Delivery' : 'Lost Pokémon'}</strong><p>${questSummary(q, displayName, (id) => displayName(species(id).name))}</p><small>Reward ₽${q.reward.money.toLocaleString()} + ${q.reward.count} ${REWARD_NAMES[q.reward.item]}</small></div></div>`).join('')}</div><p class="muted">Quest locations are marked on your map with purple diamonds.</p>`
+        : '<div class="speech">No quests right now. Knock on doors in towns — lots of residents could use a hand.</div>',
+      footer: `<button class="btn-small" data-action="open-map">${icon('map')}Open map</button>` });
   } else if (panel === 'church' && activeBuilding) {
     const lines = [
       'Welcome, traveller. Sit a while — the old stones keep this place cool even in summer.',
@@ -1531,6 +1596,15 @@ function interact(): void {
   const camp = game.data.camp;
   if (camp && nearChair(camp, game.data.x, game.data.z)) { sitDown(camp); return; }
   if (camp && nearPack(camp, game.data.x, game.data.z)) { panel = 'camp'; audio.play('menu'); renderPanel(); return; }
+  const pet = nearbyPet();
+  if (pet) {
+    pet.found = true;
+    audio.play('evolve');
+    showMessage(`You found ${pet.giver.name}'s ${displayName(species(pet.speciesId!).name)}! It's following you now — take it home to ${pet.giver.town}.`);
+    syncPets();
+    save();
+    return;
+  }
   const routeSite = nearbyRouteTrainer();
   if (routeSite) { challengeRouteTrainer(routeSite, false); return; }
   const trader = view.nearbyTrader(game.data.x, game.data.z);
@@ -1930,6 +2004,18 @@ dialogElement.addEventListener('click', (event) => {
     return;
   }
   if (action === 'badges') { panel = 'badges'; renderPanel(); return; }
+  if (action === 'quests') { panel = 'quests'; renderPanel(); return; }
+  if (action === 'open-map') { closePanel(); openMap(); return; }
+  if (action === 'quest-accept' && activeBuilding) {
+    const quest = questFor(game.data.seed, world, activeBuilding);
+    if (quest) { showMessage(game.acceptQuest(quest)); audio.play('menu'); syncPets(); renderPanel(); save(); }
+    return;
+  }
+  if (action === 'quest-complete') {
+    const text = game.completeQuest(target.dataset.id ?? '');
+    if (text) { audio.play('evolve'); showMessage(text); syncPets(); renderPanel(); save(); }
+    return;
+  }
   if (action === 'fishing-mode') { settings.simpleFishing = target.dataset.value === 'simple'; applySettings(); renderPanel(); return; }
   if (action === 'reduced-motion') { settings.reducedMotion = !settings.reducedMotion; applySettings(); }
   if (action === 'toggle-music') { settings.music = !settings.music; applySettings(); void audio.unlock(); }
@@ -2525,12 +2611,13 @@ function frame(now: number): void {
     else if (moodLabel(tile)) setPlace(biomeName, moodLabel(tile)!, tile.biome, BIOME_ACCENTS[tile.biome]);
     else setPlace(biomeName, tile.kind === 'grass' ? 'Tall grass — wild Pokémon!' : tile.kind === 'water' ? baitWaiting ? 'Rafting — bait out, paddle to attract Pokémon' : 'Rafting — dangle bait to find Pokémon' : tile.kind === 'road' ? 'Route' : tile.kind === 'bridge' ? 'Bridge' : 'Wilds', tile.biome, BIOME_ACCENTS[tile.biome]);
     const trader = view.nearbyTrader(game.data.x, game.data.z);
-    const routeSite = trader ? null : nearbyRouteTrainer();
+    const petHere = trader ? null : nearbyPet();
+    const routeSite = trader || petHere ? null : nearbyRouteTrainer();
     const bush = trader || routeSite ? null : nearbyBush();
     const campHere = game.data.camp;
     const chair = campHere && !view.sitting && nearChair(campHere, game.data.x, game.data.z);
     const pack = campHere && !chair && nearPack(campHere, game.data.x, game.data.z);
-    hintLabel = view.sitting ? 'Get up' : chair ? 'Sit in the camping chair' : pack ? 'Pack up camp' : trader ? 'Talk to the trader' : routeSite ? (game.beat(routeSite.key) ? 'Chat' : 'Challenge the trainer') : bush ? (bush.ripe ? 'Pick berries' : 'Check the bush') : '';
+    hintLabel = view.sitting ? 'Get up' : chair ? 'Sit in the camping chair' : pack ? 'Pack up camp' : trader ? 'Talk to the trader' : petHere ? `Pick up ${displayName(species(petHere.speciesId!).name)}` : routeSite ? (game.beat(routeSite.key) ? 'Chat' : 'Challenge the trainer') : bush ? (bush.ripe ? 'Pick berries' : 'Check the bush') : '';
     const sailing = tile.kind === 'water';
     if (baitButton.hidden === sailing) baitButton.hidden = !sailing;
     const byWater = !sailing && !game.data.inside && (fishing !== null || castSpot() !== null);
@@ -2663,6 +2750,24 @@ if (import.meta.env.DEV) {
       for (let r = 3; r < 300; r++) for (let a = 0; a < 64; a++) {
         const x = Math.round(Math.cos(a / 10) * r), z = Math.round(Math.sin(a / 10) * r);
         if ([[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1]].every(([dx, dz]) => world.tile(x + dx, z + dz).kind === 'water')) { this.teleport(x + 0.5, z + 0.5); return `${x},${z}`; }
+      }
+      return 'none';
+    },
+    /** Open the nearest house whose resident has a quest of this kind. */
+    questHouse(kind: string) {
+      const gx0 = Math.round(game.data.x / 96), gz0 = Math.round(game.data.z / 96);
+      for (let r = 0; r < 8; r++) for (let gz = gz0 - r; gz <= gz0 + r; gz++) for (let gx = gx0 - r; gx <= gx0 + r; gx++) {
+        const s = world.settlementAtGrid(gx, gz);
+        if (!s) continue;
+        for (const b of world.buildings(s)) {
+          const q = questFor(game.data.seed, world, b);
+          if (q?.kind !== kind) continue;
+          game.data.x = b.x + 0.5; game.data.z = b.z + 3.5;
+          game.data.inside = { x: b.x, z: b.z, px: 1.5, pz: -0.3 };
+          view.enterBuilding(b);
+          activeBuilding = b; panel = 'house'; renderPanel();
+          return `${s.name} ${b.x},${b.z}`;
+        }
       }
       return 'none';
     },
