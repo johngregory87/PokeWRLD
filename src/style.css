@@ -786,4 +786,7 @@ body.reduced-motion #fish-alert .fish-alert-mark { animation: none; }
 .mon-extra { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11px; font-weight: 800; color: var(--muted, #6b6258); margin: 3px 0 2px; }
 .mon-extra span { background: var(--paper-2, #f4ecdc); padding: 1px 7px; border-radius: 999px; cursor: help; }
 .held-select { font: inherit; font-size: 12px; font-weight: 800; padding: 5px 8px; border-radius: 10px; border: 2px solid var(--ink); background: #fff; max-width: 160px; }
-.held-card .held-icon { font-size: 26px; }
+.held-card .held-icon { font-size: 34px; line-height: 48px; height: 48px; display: block; text-align: center; }
+
+.sell-row { display: grid; gap: 8px; margin: 4px 0 12px; padding: 10px; border-radius: 14px; background: #fff6d8; border: 2px solid #e8c36a; }
+.sell-row .bag-item button { margin-left: auto; }

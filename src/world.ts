@@ -723,10 +723,10 @@ export class World {
       if (site) {
         const r = this.hash(cx, cz, 1460), high = site.height > 9, hill = site.height > 4;
         site.kind = high
-          ? (r < 0.25 ? 'ultra' : r < 0.45 ? 'stone' : r < 0.65 ? 'bignugget' : r < 0.85 ? 'rareheld' : 'great')
+          ? (r < 0.3 ? 'ultra' : r < 0.52 ? 'stone' : r < 0.55 ? 'bignugget' : r < 0.58 ? 'nugget' : r < 0.8 ? 'rareheld' : 'great')
           : hill
-            ? (r < 0.2 ? 'great' : r < 0.35 ? 'nugget' : r < 0.5 ? 'stone' : r < 0.65 ? 'booster' : r < 0.82 ? 'potion' : 'berries')
-            : (r < 0.3 ? 'potion' : r < 0.55 ? 'poke' : r < 0.75 ? 'berries' : r < 0.9 ? 'great' : 'nugget');
+            ? (r < 0.25 ? 'great' : r < 0.28 ? 'nugget' : r < 0.45 ? 'stone' : r < 0.62 ? 'booster' : r < 0.81 ? 'potion' : 'berries')
+            : (r < 0.32 ? 'potion' : r < 0.58 ? 'poke' : r < 0.8 ? 'berries' : r < 0.98 ? 'great' : 'nugget');
       }
     }
     this.itemCache.set(key, site);

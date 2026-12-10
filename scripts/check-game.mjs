@@ -424,6 +424,19 @@ try {
     assert.equal(g.chooseStarter(7), false, 'only one starter');
     assert.equal(Game.fresh('old', 1).hasPokedex, true, 'older saves keep their Pokédex');
   }
+  // Nuggets go in the bag and are sold at a Poké Mart.
+  {
+    const g = Game.fresh('nugget-test', 4);
+    const money = g.data.money;
+    assert.match(g.pickUp({ key: 'item:1,1', kind: 'nugget' }), /Nugget/);
+    assert.match(g.pickUp({ key: 'item:2,2', kind: 'bignugget' }), /Big Nugget/);
+    assert.equal(g.data.money, money, 'nuggets are not cash until sold');
+    assert.equal(g.data.nuggets, 1);
+    assert.match(g.sellNuggets('nugget'), /5,000/);
+    assert.match(g.sellNuggets('bignugget'), /20,000/);
+    assert.equal(g.data.money, money + 25000);
+    assert.equal(g.sellNuggets('nugget'), '');
+  }
   // Abilities and held items.
   {
     const abilitiesBuild = await build({ entryPoints: ['src/abilities.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });

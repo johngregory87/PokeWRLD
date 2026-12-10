@@ -39,6 +39,9 @@ export interface SaveData {
   heading: number;
   /** False until Professor Oak hands over the Pokédex and map (new games start without them). */
   pokedex?: boolean;
+  /** Valuables to sell at a Poké Mart. */
+  nuggets?: number;
+  bigNuggets?: number;
   inside?: { x: number; z: number; px: number; pz: number; tent?: boolean };
   /** Owns the camping kit, and where the tent is pitched (if it is). */
   campKit?: boolean;
@@ -203,6 +206,9 @@ export function xpProgress(mon: Pokemon): { earned: number; needed: number; perc
   return { earned, needed, percent: earned / needed * 100 };
 }
 
+/** What a Poké Mart pays for treasure. Nuggets are rare finds, so they're worth a lot. */
+export const NUGGET_PRICES = { nugget: 5000, bignugget: 20000 } as const;
+
 export class Game {
   data: SaveData;
   battle: Battle | null = null;
@@ -218,6 +224,17 @@ export class Game {
     }
     if (!(STARTER_IDS as readonly number[]).includes(starterId)) throw new Error(`Invalid starter ${starterId}`);
     return new Game({ version: 2, rosterVersion: ROSTER_VERSION, seed, x: 1.5, z: 1.5, heading: Math.PI, money: 500, balls: 8, greatBalls: 0, ultraBalls: 0, potions: 3, stones: 0, linkCables: 0, surf: false, rod: false, tracker: false, party: [makePokemon(starterId, 5, starterShiny)], storage: [], seen: [starterId], caught: [starterId], shinySeen: starterShiny ? [starterId] : [], shinyCaught: starterShiny ? [starterId] : [], trades: [], trackedSpeciesId: null, trackedMisses: 0, trackedLocationIndex: 0 , trainerName: trainerName.trim().slice(0, 14) || 'Trainer', distance: 0, playTime: 0, createdAt: Date.now(), time: 8, berries: 0, harvested: {} });
+  }
+
+  /** Sell all your Nuggets (₽5,000) or Big Nuggets (₽20,000) at a Poké Mart. */
+  sellNuggets(kind: 'nugget' | 'bignugget'): string {
+    const big = kind === 'bignugget';
+    const count = (big ? this.data.bigNuggets : this.data.nuggets) ?? 0;
+    if (count <= 0) return '';
+    const total = count * (big ? NUGGET_PRICES.bignugget : NUGGET_PRICES.nugget);
+    this.data.money += total;
+    if (big) this.data.bigNuggets = 0; else this.data.nuggets = 0;
+    return `Sold ${count} ${big ? 'Big Nugget' : 'Nugget'}${count === 1 ? '' : 's'} for ₽${total.toLocaleString()}.`;
   }
 
   get hasPokedex(): boolean { return this.data.pokedex !== false; }
@@ -726,7 +743,7 @@ export class Game {
       case 'potion': this.data.potions += 2; return 'You found 2 Potions!';
       case 'berries': this.data.berries = (this.data.berries ?? 0) + 4; return 'You found 4 Berries!';
       case 'stone': this.data.stones += 1; return 'You found an Evolution Item!';
-      case 'nugget': this.data.money += 500; return 'You found a Nugget! It sold for ₽500.';
+      case 'nugget': this.data.nuggets = (this.data.nuggets ?? 0) + 1; return 'You found a Nugget! A Poké Mart will buy it for ₽5,000.';
       case 'booster': case 'rareheld': {
         const pool: HeldItemId[] = site.kind === 'rareheld' ? ['leftovers', 'focus-sash', 'quick-claw', 'lucky-egg'] : (Object.keys(HELD_ITEMS) as HeldItemId[]).filter((id) => HELD_ITEMS[id].boosts || id === 'oran-berry');
         let h = 0;
@@ -735,7 +752,7 @@ export class Game {
         this.addHeld(item);
         return `You found a ${HELD_ITEMS[item].name}! Give it to a Pokémon to hold from the Party screen.`;
       }
-      default: this.data.money += 2000; return 'You found a Big Nugget! It sold for ₽2,000.';
+      default: this.data.bigNuggets = (this.data.bigNuggets ?? 0) + 1; return 'You found a Big Nugget! A Poké Mart will buy it for ₽20,000.';
     }
   }
 

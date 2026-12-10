@@ -1,5 +1,5 @@
 import './style.css';
-import { BALLS, BERRY_REGROW_HOURS, encounterMood, Game, isNocturnal, sellPrice, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData } from './game';
+import { BALLS, BERRY_REGROW_HOURS, encounterMood, Game, isNocturnal, sellPrice, makePokemon, maxHp, monName, RAFT_PRICE, ROD_PRICE, SHINY_ODDS, TRACKER_PRICE, xpProgress, type BallKind, type Battle, type Pokemon, type SaveData, NUGGET_PRICES } from './game';
 import { dexNumber, displayName, encounterPool, habitat as speciesHabitat, isReleased, minimumWildLevel, rarityOf, RELEASED_COUNT, RELEASED_SPECIES, releasedId, ROSTER_VERSION, SPECIES_COUNT, species, STARTER_IDS } from './species';
 import { doorstep, World, type Biome, type Building, type Tile, type TraderSite } from './world';
 import { MapView, cellsAround } from './map';
@@ -872,6 +872,13 @@ function monCard(mon: Pokemon, actions: string, options: { moves?: boolean; lead
   </article>`;
 }
 
+/** Nuggets you can sell to the shopkeeper. */
+function treasureToSell(): string {
+  const rows = ([['nugget', 'Nugget', game.data.nuggets ?? 0], ['bignugget', 'Big Nugget', game.data.bigNuggets ?? 0]] as const).filter(([, , count]) => count > 0);
+  if (!rows.length) return '';
+  return `<div class="sell-row"><strong>Sell</strong>${rows.map(([kind, name, count]) => `<div class="bag-item">${itemArt(kind)}<div><strong>${name} × ${count}</strong><small>₽${NUGGET_PRICES[kind].toLocaleString()} each</small></div><button class="btn-small btn-blue" data-action="sell-nuggets" data-item="${kind}">Sell · ₽${(NUGGET_PRICES[kind] * count).toLocaleString()}</button></div>`).join('')}</div>`;
+}
+
 /** Choose what a Pokémon holds (from the bag). */
 function heldPicker(mon: Pokemon): string {
   const bag = game.data.heldItems ?? {};
@@ -1409,11 +1416,12 @@ function renderPanel(): void {
   } else if (panel === 'shop') {
     dialogElement.innerHTML = sheet({ theme: 'shop', icon: 'shop', title: 'Poké Mart', subtitle: 'Supplies for every trainer',
       body: `<div class="speech">Welcome! What can I get you today?</div>
+        ${treasureToSell()}
         <div class="shop-grid">
         ${shopCard('poke', BALLS.poke.name, BALLS.poke.price, 'Standard catch rate', 'buy-ball', game.data.balls)}
         ${shopCard('great', BALLS.great.name, BALLS.great.price, '1.5× catch rate', 'buy-ball', game.data.greatBalls)}
         ${shopCard('ultra', BALLS.ultra.name, BALLS.ultra.price, '2× catch rate', 'buy-ball', game.data.ultraBalls)}
-        ${shopHeldItems().map((id) => `<div class="shop-card held-card"><span class="held-icon">🎒</span><div><strong>${HELD_ITEMS[id].name}</strong><small>${HELD_ITEMS[id].text}</small></div><div class="price-row"><span class="price">${icon('coin')}${HELD_ITEMS[id].price.toLocaleString()}</span><button class="btn-small ${game.data.money >= HELD_ITEMS[id].price ? 'btn-blue' : ''}" data-action="buy-held" data-item="${id}">Buy</button></div></div>`).join('')}
+        ${shopHeldItems().map((id) => `<article class="shop-card held-card"><span class="held-icon">🎒</span><strong>${HELD_ITEMS[id].name}</strong><small>${HELD_ITEMS[id].text}</small><div class="price-row"><span class="price">${icon('coin')}${HELD_ITEMS[id].price.toLocaleString()}</span><button class="btn-small ${game.data.money >= HELD_ITEMS[id].price ? 'btn-blue' : ''}" data-action="buy-held" data-item="${id}">Buy</button></div><span class="in-bag">In bag: ${game.data.heldItems?.[id] ?? 0}</span></article>`).join('')}
         ${shopCard('potion', 'Potion', 300, 'Restores 20 HP in battle', 'buy-potion', game.data.potions)}
         ${shopCard('stone', 'Evolution Item', 500, 'Evolves item-triggered Pokémon', 'buy-stone', game.data.stones)}
         ${shopCard('cable', 'Link Cable', 500, 'Evolves trade-triggered Pokémon', 'buy-cable', game.data.linkCables)}
@@ -1450,6 +1458,8 @@ function renderPanel(): void {
       ['berry', 'Berry', game.data.berries ?? 0, 'Restores 10% HP · feed from the Party screen'],
       ['stone', 'Evolution Item', game.data.stones, 'Evolves item-triggered Pokémon'],
       ['cable', 'Link Cable', game.data.linkCables, 'Evolves trade-triggered Pokémon'],
+      ['nugget', 'Nugget', game.data.nuggets ?? 0, `Sell at a Poké Mart for ₽${NUGGET_PRICES.nugget.toLocaleString()}`],
+      ['bignugget', 'Big Nugget', game.data.bigNuggets ?? 0, `Sell at a Poké Mart for ₽${NUGGET_PRICES.bignugget.toLocaleString()}`],
     ];
     const keyItems: Array<[ItemKind, string, boolean, string]> = [
       ['rod', 'Fishing Rod', game.data.rod, 'Fish near water with F, then tap the ripples on a bite'],
@@ -2174,6 +2184,7 @@ dialogElement.addEventListener('click', (event) => {
     return;
   }
   if (action === 'badges') { panel = 'badges'; renderPanel(); return; }
+  if (action === 'sell-nuggets') { const text = game.sellNuggets(target.dataset.item === 'bignugget' ? 'bignugget' : 'nugget'); if (text) { audio.play('buy'); showMessage(text); } renderPanel(); save(); return; }
   if (action === 'buy-held') { const text = game.buyHeld(target.dataset.item as HeldItemId); audio.play(text.includes('purchased') ? 'buy' : 'menu'); showMessage(text); renderPanel(); save(); return; }
   if (action === 'quests') { panel = 'quests'; renderPanel(); return; }
   if (action === 'open-map') { closePanel(); openMap(); return; }

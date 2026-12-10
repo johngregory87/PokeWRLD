@@ -152,3 +152,7 @@ Firstfield now has **your house** and **Professor Oak's lab** (the white buildin
 ## Trainers: you challenge them, once each (preview)
 
 Route trainers no longer spot you and force a battle. Walk up to one (they turn to face you) and press talk to challenge them. Every trainer, including Gym trainers and Gym Leaders, can only be beaten once. After that they just chat. Trainer teams follow the same levels as wild Pokémon: within two levels of your strongest Pokémon, and only species you could meet in the wild at that level (no level-7 Charizards). A Gym Leader's ace sits at the top of that range, and leaders bring more Pokémon as your badge count grows.
+
+## Nuggets (preview)
+
+Nuggets and Big Nuggets are now rare finds (only a few percent of hidden items, most likely on high ground). They go in your Bag instead of turning straight into money. Sell them at any Poké Mart: a Nugget is worth ₽5,000 and a Big Nugget ₽20,000.

@@ -1,8 +1,8 @@
-export type ItemKind = 'poke' | 'great' | 'ultra' | 'potion' | 'stone' | 'cable' | 'rod' | 'tracker' | 'raft' | 'berry' | 'camp';
+export type ItemKind = 'poke' | 'great' | 'ultra' | 'potion' | 'stone' | 'cable' | 'rod' | 'tracker' | 'raft' | 'berry' | 'camp' | 'nugget' | 'bignugget';
 
 const names: Record<ItemKind, string> = {
   poke: 'Poké Ball', great: 'Great Ball', ultra: 'Ultra Ball', potion: 'Potion', stone: 'Evolution Item',
-  cable: 'Link Cable', rod: 'Fishing Rod', tracker: 'Pokémon Tracker', raft: 'Raft', berry: 'Berry', camp: 'Camping Kit',
+  cable: 'Link Cable', rod: 'Fishing Rod', tracker: 'Pokémon Tracker', raft: 'Raft', berry: 'Berry', camp: 'Camping Kit', nugget: 'Nugget', bignugget: 'Big Nugget',
 };
 
 function ballArt(top: string, accent: string, detail: string): string {
@@ -15,7 +15,12 @@ function ballArt(top: string, accent: string, detail: string): string {
     <circle cx="32" cy="34" r="8" fill="#192530"/><circle cx="32" cy="34" r="5" fill="${accent}" stroke="#fff" stroke-width="2"/>`;
 }
 
+const nuggetArt = (r: number) => `<ellipse cx="32" cy="55" rx="${r}" ry="4" fill="#071621" opacity=".24"/>
+    <path d="M${32 - r} 44c-2-10 4-${r} ${r * 0.8}-${r + 2}c6-4 ${r}-1 ${r + 4} 3c5 5 4 14-2 18-7 5-${r * 1.4} 4-${r * 1.6}-3z" fill="#f2c13a" stroke="#8a6414" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M${32 - r * 0.4} 30c3-3 8-4 12-2" fill="none" stroke="#fff6c8" stroke-width="3" stroke-linecap="round"/><circle cx="${32 + r * 0.3}" cy="42" r="2" fill="#fff6c8"/>`;
 const pictures: Record<ItemKind, string> = {
+  nugget: nuggetArt(14),
+  bignugget: nuggetArt(20),
   camp: `<ellipse cx="32" cy="55" rx="24" ry="4" fill="#071621" opacity=".24"/>
     <path d="M8 52 L30 14 L52 52 Z" fill="#e8823a" stroke="#7a3a14" stroke-width="2.5" stroke-linejoin="round"/>
     <path d="M30 14 L52 52 L58 50 L36 14 Z" fill="#c86a2a" stroke="#7a3a14" stroke-width="2.5" stroke-linejoin="round"/>
